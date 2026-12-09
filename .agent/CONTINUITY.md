@@ -181,6 +181,30 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 
 ## [DISCOVERIES]
 
+- `2026-12-09T06:55Z` [USER] **Decision: CI moves to GitHub**, so the existing
+  `.github/workflows/*` become live rather than inert. Remotes now: `origin` =
+  `git@github.com:salixbloom/VPP-Project.git`, `gitlab` =
+  `git@gitlab.com:salixbloom/vpp-project.git` (the old origin, renamed, nothing deleted).
+- `2026-12-09T06:55Z` [TOOL] **Two blockers on the GitHub remote, nothing pushed there yet.**
+  (1) `git ls-remote origin` -> **exit 128, "Repository not found"**: the repo does not exist or
+  this key cannot see it. (2) `ssh -T git@github.com` replies **"Hi Sinuboh!"** - the SSH key on
+  this machine authenticates as GitHub user **`Sinuboh`**, NOT `salixbloom` as the remote path
+  assumes. Meanwhile global `user.email` is `salixbloom@users.noreply.github.com`, the noreply form
+  for account `salixbloom`. So there appear to be TWO GitHub identities in play and the correct
+  repo path is unconfirmed. Needs the owner to resolve.
+- `2026-12-09T06:55Z` [CODE] **The authorship rewrite was right for GitLab and is arguably WRONG
+  for GitHub - and it has a privacy cost.** `salixbloom@users.noreply.github.com` is GitHub's
+  privacy address: on GitHub it attributes commits to that account *and* keeps the real address
+  private. Rewriting to `bloomronan02@gmail.com` means all 10 commits now carry a personal email,
+  already published on GitLab and permanently scrapeable if the GitHub repo is public. On GitHub
+  the original noreply address would have attributed correctly with no rewrite needed. GitHub is a
+  fresh remote, so whichever address is chosen can be pushed there WITHOUT a force-push; only the
+  already-pushed GitLab `main` would need one. Decision pending - deliberately NOT pushed further.
+- `2026-12-09T06:55Z` [TOOL] Global config lives at `C:/Users/bloom/.gitconfig`:
+  `user.name=Willow Bloom`, `user.email=salixbloom@users.noreply.github.com`. This repo has a LOCAL
+  override of `user.email=bloomronan02@gmail.com` set this session. Also present globally:
+  `credential.helper=wincred` and a GitLab username hint for `salixbloom`.
+
 - `2026-12-09T06:20Z` [CODE] **BLOCKER: the entire 0.2 CI is GitHub Actions and will NEVER run on
   GitLab.** GitLab does not execute `.github/workflows/*.yml`; it runs `.gitlab-ci.yml`. `PLAN.md`
   0.2 explicitly specifies "GitHub Actions workflow", which conflicts with the remote the owner
