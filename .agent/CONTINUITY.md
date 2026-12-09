@@ -311,6 +311,29 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 
 ## [DISCOVERIES]
 
+- `2026-12-09T14:30Z` [CODE] **0.4 was ticked with a message type untested.** `PLAN.md` 0.4 says
+  "every message type round-trips", and the hand-written tests covered the eight someone thought to
+  list - `MeterBatch` had **no test at all** while the checkbox was ticked. Found by diffing
+  `grep '^message '` against the `.Parser` references in the tests, not by re-reading the tests.
+  Fixed with `SchemaCoverageTests`, which enumerates message types by **reflection** and
+  round-trips each with every singular scalar and enum field populated, so a message added in a
+  later phase is covered the moment it exists. 64 tests now, up from 62.
+  Lesson: "every X" in a checklist should be satisfied by enumeration, not by a hand-written list.
+- `2026-12-09T14:30Z` [CODE] **Two non-vacuity checks were themselves invalid before one worked** -
+  worth recording because the failure mode is silent. Attempt 1 inserted `if (true) { continue; }`,
+  which is unreachable-code `CS0162` and therefore a build **error** under warnings-as-errors; the
+  build failed, `dotnet test --no-build` ran the **stale assembly**, and the result "0 failed"
+  meant nothing. Attempt 2 used an always-null value, rejected by `CA1508`. Attempt 3 filtered
+  reflection to a non-existent type name - valid code, no dead-code analyzer trigger - and the
+  guard fired correctly. **Rule: after mutating code for a non-vacuity check, assert the build
+  exited 0 before trusting the test result.** Strict analyzers (0014) make artificial dead code
+  unbuildable, so mutations must stay semantically valid.
+- `2026-12-09T14:30Z` UNCONFIRMED - the `populated.ShouldBeGreaterThan(0)` guard inside
+  `Every_message_type_round_trips_with_populated_fields` could **not** be mutation-tested: every
+  way of making `Populate` return zero is rejected by the analyzers as dead code. Its logic is
+  trivially inspectable (0 > 0 throws), but it is asserted, not demonstrated. The sibling guard
+  `The_schema_is_discoverable_and_not_empty` **was** demonstrated.
+
 - `2026-12-09T12:00Z` [TOOL] **PR #4 was NOT merged** despite being reported as squashed.
   `git ls-remote` shows `refs/pull/4/head` at `20dbdb5` and a computed `refs/pull/4/merge`, but
   `origin/develop` is still `6fe6e08` and neither `develop` nor `main` contains `docs/decisions/`.
@@ -701,7 +724,7 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   trailing slashes, leading zeroes, signs and out-of-range ids rather than normalising them.
   **Serializer:** `MessageSerializer` + `PooledMessage`, a **`ref struct`** so the compiler forbids
   the borrowed array escaping. Measured **zero** allocated bytes over 1,000 serializations.
-  **Tests: 62 total, all green** (up from 22) - round-trip property tests per message type, Verify
+  **Tests: 64 total, all green** (up from 22) - round-trip property tests per message type, Verify
   byte-layout snapshot, backward-compatibility byte strings, malformed/truncated input, topic
   build-parse across the full `uint` range, and the allocation gate.
   **Non-vacuous:** renumbering `run_id` in `clock.proto` failed three guards at once, including the
