@@ -53,8 +53,23 @@ jobs:
       - name: Lint
         run: buf lint
 
-      # Baseline is develop: feature branches merge into develop, so that is the
-      # history a change must not break. Requires the develop ref to be present,
-      # which fetch-depth: 0 above provides.
+      # buf breaking needs a baseline. On the commit that FIRST introduces the schema there is
+      # none - develop has no buf.yaml and no .proto - and buf fails rather than treating that as
+      # "nothing to compare". That is a bootstrap problem, not a breaking change, so it is detected
+      # explicitly instead of being hidden with continue-on-error.
+      - name: Does a breaking-change baseline exist?
+        id: baseline
+        run: |
+          if git cat-file -e refs/remotes/origin/develop:buf.yaml 2>/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Baseline buf.yaml found on develop; breaking check will run."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No buf.yaml on develop yet, so there is no baseline to compare             against. Skipping buf breaking. This is expected ONLY on the change that first             introduces the schema; once it is on develop the check runs on every later change."
+          fi
+
+      # Baseline is develop: feature branches merge into develop, so that is the history a change
+      # must not break. Requires the develop ref, which fetch-depth: 0 above provides.
       - name: Breaking change check
+        if: steps.baseline.outputs.exists == 'true'
         run: buf breaking --against '.git#branch=develop'

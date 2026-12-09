@@ -730,7 +730,25 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   **Non-vacuous:** renumbering `run_id` in `clock.proto` failed three guards at once, including the
   backward-compatibility parse - the one that proves old data has become unreadable. Reverted
   byte-identically.
-- `2026-12-09T14:00Z` [CODE] **`buf` has still never run** - no CLI locally and the container route
+- `2026-12-09T15:00Z` [USER] **Repository made PUBLIC**, which removes the CI blind spot this
+  session had been working around: workflow runs, conclusions and job steps are now readable
+  unauthenticated via `api.github.com`. Raw job **logs still need auth (HTTP 403)**, so step-level
+  conclusions are visible but error text is not. Two consequences recorded in
+  [0027]: Actions minutes are now free and unlimited, and [0025]'s ID-based noreply authorship is
+  what keeps a personal email out of a world-readable history.
+- `2026-12-09T15:00Z` [TOOL] **`buf` HAD already run, and failed - unnoticed because the repo was
+  private.** `Proto breaking change check` on `980e0c2`: step 4 **`Lint` succeeded**, step 5
+  **`Breaking change check` failed**. So the v2 `buf.yaml` and `STANDARD` lint config are
+  **verified good**, and the offline hand-check of the lint rules was correct. The breaking failure
+  is the **bootstrap** case: the baseline is `develop`, which has **0 `.proto` and no `buf.yaml`**
+  (verified with `git ls-tree`), so there is nothing to compare against. Fixed by having
+  `proto.yml` test for a baseline and skip the breaking step with a `::warning::` when absent -
+  not `continue-on-error`, which would mask real breakage later. Diagnosis is **inferred** from the
+  step boundary plus the empty baseline; the log text was not readable.
+- `2026-12-09T15:00Z` [TOOL] `proto.yml`'s path filter is confirmed working: it ran on `980e0c2`
+  (which added `.proto` and `buf.yaml`) and correctly did **not** run on `08ce067`, which touched
+  only a test `.cs` file and this continuity file.
+- ~~`2026-12-09T14:00Z` [CODE] **`buf` has still never run**~~ **SUPERSEDED - it had run; see above.** - no CLI locally and the container route
   is unavailable with the Docker engine down. `buf.yaml` (v2, `STANDARD` lint, `FILE` breaking) is
   therefore **unproven**, and this change is the first to touch `**/*.proto` and `buf.yaml`, so it
   is the first thing that will ever trigger `proto.yml`. The `STANDARD` rules were hand-checked

@@ -47,11 +47,21 @@ netted figure cannot be settled. `Units.ToGridImportKw`/`ToGridExportKw` perform
 - Pooled serialization is verified to allocate **zero** bytes over 1,000 messages. Note that
   measuring this requires no allocating assertion inside the loop - an earlier version of the test
   called Shouldly there and measured 128 bytes per iteration of its own overhead.
-- `buf` has **never actually run**. It cannot run locally - no `buf` CLI, and the container route is
-  unavailable with the Docker engine down - so `proto.yml` executing on this change is its first
-  real exercise. Until it passes, the lint and breaking configuration is unproven. The `STANDARD`
-  rules were hand-checked offline: package/directory match, `_UNSPECIFIED` zero values, enum value
-  prefixes, lower_snake_case fields.
+- **`buf lint` PASSED on the first real run** (`proto.yml`, commit `980e0c2`), confirming the v2
+  `buf.yaml` and the `STANDARD` ruleset. The offline hand-check - package/directory match,
+  `_UNSPECIFIED` zero values, enum value prefixes, lower_snake_case - turned out to be correct.
+- **`buf breaking` FAILED on that run, for a bootstrap reason rather than a real breakage.** The
+  baseline is `develop`, and on the commit that first introduces the schema `develop` has **zero
+  `.proto` files and no `buf.yaml`** - so there is nothing to compare against and buf errors rather
+  than treating it as empty. Same shape as the `pull_request`-trigger trap in
+  [0024](0024-ci-tiering.md): a check that cannot pass until the thing it checks is already on the
+  base branch. `proto.yml` now tests for a baseline (`git cat-file -e
+  refs/remotes/origin/develop:buf.yaml`) and skips the breaking step with a `::warning::` when
+  there is none, rather than hiding it with `continue-on-error`. Once the schema is on `develop`
+  the check runs on every later change.
+  Note the diagnosis is **inferred** from the step boundary (lint succeeded, breaking failed) plus
+  the verified-empty baseline: the raw job log needs authentication (HTTP 403) even on a public
+  repo, so the error text was not read.
 
 ## Enforcement
 
