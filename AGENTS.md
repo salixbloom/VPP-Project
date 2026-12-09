@@ -95,6 +95,23 @@ Changing any of them requires a decision record in `docs/decisions/`.
   starts (`PLAN.md` 1.14). The fast engine is proven against the reference engine, never the
   reverse.
 
+## Branching and merge policy (REQUIRED)
+
+- **`main`** is the stable branch. **`develop`** is the integration branch. **Never commit
+  directly to either.**
+- All work happens on a **feature branch** cut from `develop`, named `feature/<short-slug>`.
+- Feature branches merge into `develop` **squashed** - one commit per feature on `develop`. The
+  squash commit message carries the full rationale; the branch's intermediate commits are not
+  preserved.
+- `develop` merges into `main` for releases.
+- CI covers this flow: `.github/workflows/ci.yml` and `proto.yml` trigger on pushes to `main`,
+  `develop` and `feature/**`, and on pull requests targeting `main` or `develop`. If a new
+  long-lived branch pattern is introduced, update those triggers or it will run no CI.
+- `buf breaking` baselines against **`develop`**, not `main`, since that is what feature work
+  merges into.
+- Scheduled workflows (`nightly.yml`) run only on the repository's **default branch** - a GitHub
+  constraint, not a choice. Whichever branch is default is the one the nightly suite tests.
+
 ## Testing obligations
 
 `PLAN.md` holds the full strategy. Non-negotiable in review:

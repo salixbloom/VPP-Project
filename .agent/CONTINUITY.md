@@ -3,7 +3,9 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** `PLAN.md` 0.1 and 0.2 committed on `main`. Primary remote is **GitHub**:
+**Current state:** branching policy is now `feature/** -> develop (squash) -> main`; see
+`AGENTS.md` "Branching and merge policy". `develop` is pushed and tracks `origin/develop`.
+`PLAN.md` 0.1 and 0.2 committed on `main`. Primary remote is **GitHub**:
 `origin` = `git@github.com-salixbloom:salixbloom/VPP-Project.git`, so the `.github/workflows/*`
 from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendment after all.
 `gitlab` remains as a secondary remote whose `main` has DIVERGED - see [DECISIONS].
@@ -30,6 +32,31 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   a `.proto` and `buf.yaml` exist.
 
 ## [DECISIONS]
+
+- `2026-12-09T08:40Z` [USER] **Commit attribution CONFIRMED working.** The owner reports all 16
+  commits render with their name and profile on GitHub, so the ID-based noreply
+  (`122841232+salixbloom@users.noreply.github.com`) attributes correctly. The three rewrite backup
+  branches were therefore deleted: `backup-pre-author-rewrite` (910c598),
+  `backup-gmail-authorship` (6f4b679), `backup-legacy-noreply` (cdbb97f). This closes the whole
+  authorship thread.
+- `2026-12-09T08:40Z` [USER] **Branching policy: `feature/** -> develop (squash) -> main`.** No
+  direct commits to `main` or `develop`. Recorded in `AGENTS.md` as a REQUIRED working agreement.
+  `develop` created from `main` at `54d665b` and pushed.
+- `2026-12-09T08:40Z` [CODE] **The policy change silently broke CI coverage, now fixed.**
+  `ci.yml` and `proto.yml` triggered only on `main`, so under the new flow a feature-branch push
+  and a PR into `develop` would have run **no CI whatsoever** - the normal working path would have
+  been completely unguarded. Triggers widened to `push: [main, develop, 'feature/**']` and
+  `pull_request: [main, develop]`. `buf breaking` baseline moved from `main` to **`develop`**,
+  since that is the history feature work must not break.
+- `2026-12-09T08:40Z` [ASSUMPTION] **`main` is still the repository default branch**, so
+  `nightly.yml` - which GitHub runs only on the default branch - tests `main`, not `develop`. That
+  may be wrong for a develop-centric flow: nightly would then never exercise integrated work until
+  release. Switching the default to `develop` is a GitHub repo setting this session cannot change.
+  Not decided.
+- `2026-12-09T08:40Z` [ASSUMPTION] **Squash-merge must also be enabled in GitHub's repo settings**
+  ("Allow squash merging", ideally with the other merge types disabled so the policy is enforced
+  rather than remembered). Cannot be set from here - needs the repo owner in Settings > General >
+  Pull Requests.
 
 - `2026-12-09T08:00Z` [TOOL] **CORRECTION - the first noreply rewrite used an invalid address.**
   `api.github.com/users/salixbloom` (public even though the repo is private) gives

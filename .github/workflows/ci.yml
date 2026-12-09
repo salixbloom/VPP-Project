@@ -5,10 +5,14 @@ name: CI
 # PR adds the Docker-dependent tiers and a benchmark smoke run.
 
 on:
+  # Branching policy (AGENTS.md): work happens on feature branches, which merge
+  # into develop with a squash; develop merges into main. CI must therefore cover
+  # feature pushes and PRs into develop, not just main - otherwise the normal
+  # working path would run no CI at all.
   push:
-    branches: [main]
+    branches: [main, develop, 'feature/**']
   pull_request:
-    branches: [main]
+    branches: [main, develop]
 
 permissions:
   contents: read
