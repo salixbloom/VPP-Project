@@ -607,8 +607,24 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
 
 ## [OUTCOMES]
 
-- `2026-12-09T10:20Z` [USER] **`PLAN.md` 0.2 is COMPLETE and verified on real runners, except
-  `proto.yml`.** Final evidence from the owner: (1) the `develop` push run executed **three jobs,
+- `2026-12-09T10:20Z` [USER] **`PLAN.md` 0.2: the workflows that exist are verified green on real
+  runners, but 0.2 as specified is NOT complete - roughly 2 of its 5 checkboxes.** Corrected from
+  an earlier "0.2 is COMPLETE" claim, which conflated "my workflows run" with "the plan's
+  requirements are met". Against the checklist:
+  1. push/PR restore->build->format->tests->coverage report - **DONE**, except the "coverage
+     report" is raw Cobertura XML with no ReportGenerator and no threshold enforced.
+  2. PR adds integration tests (Testcontainers), end-to-end tests (Aspire testing), **benchmark
+     smoke run** - **PARTIAL**: the jobs run, but Integration/EndToEnd contain ZERO tests (they
+     pass via `--ignore-exit-code 8`), there is no Testcontainers or Aspire.Hosting.Testing code
+     yet, and `benchmark-smoke` only **builds** the project - it runs no benchmark, because none
+     is defined. `PLAN.md` says "smoke run".
+  3. Nightly: full benchmarks with regression comparison, Stryker, large equivalence/statistical/
+     validation - **PARTIAL**: `full-suite` runs and passes, but the `benchmarks` and `mutation`
+     jobs are `if: false`, so two of the three things the plan asks nightly to do do not exist.
+  4. Publish coverage, mutation and benchmark reports as artifacts - **PARTIAL**: coverage only.
+  5. `buf breaking` - **WRITTEN, NEVER RUN**, and deliberately baselined against `develop` rather
+     than `main`.
+  What IS verified on runners: (1) the `develop` push run executed **three jobs,
   all passed, none skipped** - confirming the `github.ref` safety-net gating; (2) the PR run
   executed all three jobs (4 passed / 2 skipped across the PR's two runs) - confirming the
   `pull_request` path and giving `docker-tests` and `benchmark-smoke` their first real execution;
