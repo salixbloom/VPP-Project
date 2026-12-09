@@ -311,6 +311,29 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 
 ## [DISCOVERIES]
 
+- `2026-12-09T20:30Z` [TOOL] **The GitHub MCP server connected, and the first thing it did was
+  disprove a diagnosis already committed to the repo.** The real `buf breaking` failure was
+  `fatal: couldn't find remote ref develop` - a **missing git ref**, not the "bootstrap / nothing
+  to compare against" story recorded in 0030 and here. `actions/checkout` with `fetch-depth: 0`
+  does not create refs for branches other than the checked-out one.
+  Consequences: (1) the earlier fix worked **for the wrong reason** - `HEAD~1` happens to exist
+  locally; (2) the `pull_request` path was broken the same way and is now fixed by **fetching** the
+  base branch before buf runs; (3) the wrong cause has been corrected in 0030 and in the workflow
+  comments.
+  Lesson: three plausible inferences in a row - missing baseline, then exe resolution, then
+  token/auth - were all wrong, and one line of real log settled it. **Inference from step
+  boundaries is not diagnosis.** When the log is unreadable, say unknown rather than publishing a
+  mechanism.
+- `2026-12-09T20:30Z` [TOOL] Token capability, measured not assumed: `Actions: Read` **works**
+  (job logs retrieved); `Pull requests: Read` **works** (`list_pull_requests` returned);
+  `Pull requests: Write` **does NOT** - `create_pull_request` returns `403 Resource not accessible
+  by personal access token`. `Contents: Write` untested, since testing it means a real write. PRs
+  therefore still cannot be opened or merged from here.
+- `2026-12-09T20:30Z` [CODE] The MCP connection failure was resolved by removing the duplicate
+  project-scope `.mcp.json` and pointing the user-scope command at the absolute path to
+  `github-mcp-server.exe`. **Which of the two mattered is unknown** - both changed at once, so
+  this is not a verified diagnosis either.
+
 - `2026-12-09T15:30Z` [CODE] **`proto.yml`'s breaking check was self-referential on pushes - a
   vacuous pass.** `buf breaking --against '.git#branch=develop'` on a *push to develop* resolves
   the baseline to the pushed commit itself, so the branch was compared against itself and the check

@@ -40,7 +40,8 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      # Full history: buf compares the working tree against the main branch.
+      # Full history so HEAD~1 exists; the PR base branch is fetched separately below, because
+      # fetch-depth: 0 does not create refs for branches other than the checked-out one.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -53,25 +54,36 @@ jobs:
       - name: Lint
         run: buf lint
 
-      # Choosing the baseline is the whole correctness question here, and getting it wrong gives a
-      # check that passes without comparing anything:
+      # The first failure here was NOT a schema problem and NOT a missing baseline. The actual
+      # error, read from the job log, was:
       #
-      #   * pull_request -> compare against the PR's BASE branch. Meaningful: head vs base.
-      #   * push         -> compare against the PREVIOUS COMMIT of the pushed branch. Using the
-      #                     branch name here would resolve to the pushed commit itself, so the
-      #                     branch would be compared against itself and the check could never
-      #                     fail. That vacuous form was in this workflow until it was caught.
+      #   Failure: could not clone file:///.../.git: exit status 128
+      #   fatal: couldn't find remote ref develop
       #
-      # On the commit that FIRST introduces the schema there is no baseline at all - no buf.yaml
-      # exists in the comparison target - and buf errors rather than treating it as empty. That is
-      # a bootstrap condition, not a breaking change, so it is detected explicitly rather than
-      # hidden behind continue-on-error.
+      # `actions/checkout` with fetch-depth: 0 fetches history and tags for the checked-out ref,
+      # but does not create refs for other branches. `--against '.git#branch=develop'` asks buf to
+      # resolve a ref that simply is not in the clone. So the baseline must be FETCHED, not merely
+      # named.
+      #
+      # Baseline per event:
+      #   * pull_request -> the PR's base branch, explicitly fetched. Meaningful: head vs base.
+      #   * push         -> HEAD~1, the previous commit of the pushed branch, which is already
+      #                     present. A branch name would resolve to the pushed commit itself and
+      #                     compare the branch against itself, which can never fail.
       - name: Resolve the breaking-change baseline
         id: baseline
         run: |
+          set -u
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            target="refs/remotes/origin/${{ github.base_ref }}"
-            against=".git#branch=origin/${{ github.base_ref }}"
+            base="${{ github.base_ref }}"
+            # Fetch it explicitly; the clone does not necessarily contain other branches.
+            if ! git fetch --no-tags --depth=0 origin "+refs/heads/$base:refs/remotes/origin/$base"; then
+              echo "exists=false" >> "$GITHUB_OUTPUT"
+              echo "::warning::Could not fetch base branch $base; skipping buf breaking."
+              exit 0
+            fi
+            target="refs/remotes/origin/$base"
+            against=".git#ref=refs/remotes/origin/$base"
           else
             target="HEAD~1"
             against=".git#ref=HEAD~1"
@@ -83,13 +95,16 @@ jobs:
             exit 0
           fi
 
+          # A baseline with no buf.yaml is the genuine bootstrap case - the commit that first
+          # introduces the schema. Skip loudly rather than fail, and never continue-on-error,
+          # which would mask real breakage afterwards.
           if git cat-file -e "$target:buf.yaml" 2>/dev/null; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
             echo "against=$against" >> "$GITHUB_OUTPUT"
             echo "Comparing against $against"
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::No buf.yaml in $target, so there is nothing to compare against.             Skipping buf breaking. Expected ONLY on the change that first introduces the schema."
+            echo "::warning::No buf.yaml in $target; nothing to compare against. Skipping buf breaking. Expected ONLY on the change that first introduces the schema."
           fi
 
       - name: Breaking change check

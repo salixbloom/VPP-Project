@@ -50,26 +50,29 @@ netted figure cannot be settled. `Units.ToGridImportKw`/`ToGridExportKw` perform
 - **`buf lint` PASSED on the first real run** (`proto.yml`, commit `980e0c2`), confirming the v2
   `buf.yaml` and the `STANDARD` ruleset. The offline hand-check - package/directory match,
   `_UNSPECIFIED` zero values, enum value prefixes, lower_snake_case - turned out to be correct.
-- **`buf breaking` FAILED on that run, for a bootstrap reason rather than a real breakage.** The
-  baseline is `develop`, and on the commit that first introduces the schema `develop` has **zero
-  `.proto` files and no `buf.yaml`** - so there is nothing to compare against and buf errors rather
-  than treating it as empty. Same shape as the `pull_request`-trigger trap in
-  [0024](0024-ci-tiering.md): a check that cannot pass until the thing it checks is already on the
-  base branch. `proto.yml` now tests for a baseline (`git cat-file -e
-  refs/remotes/origin/develop:buf.yaml`) and skips the breaking step with a `::warning::` when
-  there is none, rather than hiding it with `continue-on-error`. Once the schema is on `develop`
-  the check runs on every later change.
-  Note the diagnosis is **inferred** from the step boundary (lint succeeded, breaking failed) plus
-  the verified-empty baseline: the raw job log needs authentication (HTTP 403) even on a public
-  repo, so the error text was not read.
-- **A second, worse flaw in the same workflow: the baseline was self-referential on pushes.**
-  `--against '.git#branch=develop'` on a *push to develop* resolves to the pushed commit itself, so
-  the branch was compared against itself and the check **could never fail** - a vacuous pass that
-  would have looked green forever once the schema landed. An earlier comment in the workflow
-  asserted "on a push this compares against the previous commit, which is the intended behaviour";
-  that was never verified and was wrong. The baseline is now resolved per event:
-  `pull_request` compares against `origin/<base_ref>`, and `push` against `HEAD~1`. The
-  bootstrap guard checks `buf.yaml` in whichever target was chosen.
+- **`buf breaking` FAILED on that run. The cause recorded here previously was WRONG.** The job
+  log - readable only once the repository was public and a token with `Actions: Read` existed -
+  says:
+
+  ```
+  Failure: could not clone file:///home/runner/work/VPP-Project/VPP-Project/.git: exit status 128
+  fatal: couldn't find remote ref develop
+  ```
+
+  It was **a missing git ref, not a missing baseline**. `actions/checkout` with `fetch-depth: 0`
+  fetches history and tags for the checked-out ref but does **not** create refs for other
+  branches, so `--against '.git#branch=develop'` asked buf to resolve a ref absent from the clone.
+  The earlier entry claimed a bootstrap condition - "develop has no buf.yaml" - inferred from the
+  step boundary plus a verified-empty baseline. It was plausible and it was fiction.
+- **The first fix therefore worked for the wrong reason.** Switching the push baseline to `HEAD~1`
+  succeeded because that commit is already present locally, not because of anything to do with
+  bootstrapping. The `pull_request` path was left resolving `origin/<base_ref>`, subject to the
+  same missing-ref problem.
+- **Current behaviour:** the baseline is **fetched**, not merely named - on a pull request the base
+  branch is fetched explicitly before buf runs; on a push `HEAD~1` is used, since a branch name
+  there resolves to the pushed commit and would compare the branch against itself. A baseline that
+  genuinely lacks `buf.yaml` still skips with a `::warning::`, the real bootstrap case.
+  **The `pull_request` path remains unverified** - it needs an actual pull request to exercise.
 
 ## Enforcement
 
