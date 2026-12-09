@@ -287,6 +287,45 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 
 ## [DISCOVERIES]
 
+- `2026-12-09T12:00Z` [TOOL] **PR #4 was NOT merged** despite being reported as squashed.
+  `git ls-remote` shows `refs/pull/4/head` at `20dbdb5` and a computed `refs/pull/4/merge`, but
+  `origin/develop` is still `6fe6e08` and neither `develop` nor `main` contains `docs/decisions/`.
+  The 28 records and `Units.cs` are therefore **not on develop**. The feature branch was NOT
+  deleted - the content check (`git diff --name-only` -> 34 differing files) caught it, where an
+  ancestry check would have been inconclusive. `feature/evaluate-unit-structs` is branched from
+  `origin/feature/decision-records`, so it depends on #4 landing first.
+- `2026-12-09T12:00Z` [TOOL] **BenchmarkDotNet 0.15.8 cannot run on .NET 11 at all** -
+  `NotImplementedException: GetRuntimeVersion not implemented for NotRecognized` from its SDK
+  validator, before any benchmark executes. `[InProcess]` does not avoid it; multi-targeting the
+  benchmark project to `net10.0` is impossible because it references `net11.0` `Sim.Core`.
+  **Resolved** by pinning the prerelease **0.16.0-preview.2**, which works - verified producing a
+  full table with `MemoryDiagnoser`. Recorded as [0029]. This had blocked `PLAN.md`'s
+  zero-allocation gate, performance-regression gate and throughput floors, not just one benchmark.
+- `2026-12-09T12:30Z` [CODE] **SUPERSEDES the entry below, which was itself wrong.** The
+  "BenchmarkDotNet corrected the stopwatch" story was built on a BDN run using `ShortRunJob` -
+  only **3 iterations**. Re-run with 5 warmup / 15 iterations, the wrapper is a consistent
+  **0.903x / 0.924x** across both jobs with tight error bars, i.e. no measurable penalty, not
+  "within noise". Two conclusions in a row were drawn from data too thin to support them.
+  Actionable rule: **`ShortRunJob` must not back a decision** - `PLAN.md` 1.15's suites should use
+  proper iteration counts.
+- `2026-12-09T12:30Z` [CODE] **UnitsNet was never evaluated in the first pass, and is
+  disqualified.** Record 0002 named "wrapper structs, or a library such as UnitsNet"; only the
+  wrapper was measured and the result presented as "the evaluation" - half the option space.
+  Measured now: `UnitsNet.Power` scalar kernel is **76-78x slower** than raw float (consistent,
+  tight error bars) and `Unsafe.SizeOf<UnitsNet.Power>()` is **24 bytes** against float's 4 - six
+  times the hot-state memory at 1,000,000 homes. Fine for boundary and presentation code; cannot be
+  in a step kernel.
+- `2026-12-09T12:30Z` [CODE] Benchmark defect found and fixed: the `SizeOfWrapper` /
+  `SizeOfUnitsNetPower` "benchmarks" timed a constant-folded `Unsafe.SizeOf<T>()` call and reported
+  ~1 ns, measuring nothing about the types. Sizes are now printed from `GlobalSetup` instead.
+- ~~`2026-12-09T12:00Z` [CODE] A stopwatch stand-in gave the WRONG answer, and BenchmarkDotNet
+  corrected it.~~ **SUPERSEDED - see above.** While BDN was blocked, an interim harness measured the typed-struct scalar kernel
+  at 1.142x the raw-float baseline, which looked like a firm 14% penalty. Proper BDN runs give
+  1.135x on one job and **0.983x** on the other, with +/-11,235 ns error on a 70,208 ns baseline -
+  so the penalty is **within noise and not reproducible**. The harness was deleted. This is a
+  concrete instance of why `PLAN.md` mandates BenchmarkDotNet rather than ad-hoc timing, and why
+  "measure, don't guess" has to mean *measure properly*.
+
 - `2026-12-09T11:20Z` [CODE] **Three claims in the new decision records were unearned and are
   corrected.** Writing 28 records from session memory produced documentation-shaped assertions that
   had no backing - the worst place for them, since a decision record becomes institutional fact.

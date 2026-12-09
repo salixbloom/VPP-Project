@@ -93,7 +93,12 @@ dotnet_diagnostic.CA1707.severity = none
 dotnet_diagnostic.CA1861.severity = none
 
 [benchmarks/**/*.cs]
+# BenchmarkDotNet requires public types and non-static benchmark methods, and underscored method
+# names are idiomatic there because they become column labels in its reports. These suppressions
+# are scoped to the benchmarks tree only; the rules still apply to src/ and tests/.
 dotnet_diagnostic.CA1822.severity = none
+dotnet_diagnostic.CA1515.severity = none
+dotnet_diagnostic.CA1707.severity = none
 
 [src/**/AssemblyMarker.cs]
 # CA1515 wants types in an application assembly to be internal. These markers are the one
