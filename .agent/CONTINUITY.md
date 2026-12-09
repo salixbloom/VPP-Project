@@ -207,6 +207,27 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 
 ## [DISCOVERIES]
 
+- `2026-12-09T07:45Z` [TOOL] **Pushed to GitHub: `main` -> `ad39b7b`**, local and remote match,
+  12 commits all authored `salixbloom@users.noreply.github.com`. This is the first push that can
+  actually trigger the 0.2 workflows.
+- `2026-12-09T07:45Z` [TOOL] **The GitHub repo is PRIVATE, so CI results cannot be verified from
+  here.** `api.github.com/repos/salixbloom/VPP-Project` returns **404** unauthenticated while a
+  known-public repo returns 200, which is how a private repo presents. With no `gh` CLI and no API
+  token, workflow run status is unobservable from this session - the owner must look. 0.2 therefore
+  remains UNVERIFIED in practice, though it is now at least capable of running.
+- `2026-12-09T07:45Z` [TOOL] **The compute-budget worry does NOT carry over from GitLab - correcting
+  the earlier concern.** GitHub Free includes "$12 USD worth of compute usage per month" for
+  private repos, and "$300 USD covers 50,000 minutes on a standard Linux runner at $0.006 USD per
+  minute", i.e. roughly 2,000 standard-Linux minutes/month - about 5x GitLab's 400. Public repos are
+  free and unlimited ("free independently and does not reduce the included compute usage"). So the
+  daily nightly (~150 min/month) plus pushes and PRs fits comfortably, and the "rethink the cadence"
+  item raised for GitLab is moot here. Making the repo public would remove the budget question
+  entirely. Source: <https://docs.github.com/en/billing/managing-billing-for-your-products/about-billing-for-github-actions>.
+- `2026-12-09T07:45Z` [CODE] Privacy note: the GitHub history is clean of the personal email and
+  the repo is private. The **GitLab** copy at `gitlab/main` (`5037b41`) still carries
+  `bloomronan02@gmail.com` in 10 commits. Whether that is exposed depends on the GitLab project's
+  visibility, which has NOT been checked. If it is public, the address is already scrapeable there.
+
 - `2026-12-09T07:10Z` [TOOL] **`salixbloom` and `Sinuboh` are two SEPARATE live GitHub accounts,
   not one renamed account.** `https://github.com/salixbloom` and `https://github.com/Sinuboh` both
   return HTTP **200 with no redirect**; a renamed account redirects the old path. So the identity
