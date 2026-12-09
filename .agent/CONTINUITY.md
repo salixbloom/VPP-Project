@@ -3,7 +3,9 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** branching policy is now `feature/** -> develop (squash) -> main`; see
+**Current state:** `develop` is the GitHub **default branch** and **squash merge is the only
+enabled merge method**, so the branching policy is repo-enforced. Branching policy is
+`feature/** -> develop (squash) -> main`; see
 `AGENTS.md` "Branching and merge policy". `develop` is pushed and tracks `origin/develop`.
 `PLAN.md` 0.1 and 0.2 committed on `main`. Primary remote is **GitHub**:
 `origin` = `git@github.com-salixbloom:salixbloom/VPP-Project.git`, so the `.github/workflows/*`
@@ -266,6 +268,43 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   worked. Use it for multi-line prose files.
 
 ## [DISCOVERIES]
+
+- `2026-12-09T09:20Z` [USER] **First PR observation, and it contradicts the expected behaviour.**
+  On the PR itself **no checks appeared**. In the Actions tab a run existed where
+  `Build, format, Docker-free tests` **passed** and the other two jobs were **skipped**. Skipped is
+  only possible when `github.event_name == 'pull_request'` is false, so that run was the **push**
+  run for the feature branch, and the `pull_request` event produced **no run at all** - even though
+  both base (`develop` @ `cf9ee49`) and head carried `pull_request: branches: [main, develop]`.
+  **Cause UNEXPLAINED**; not diagnosable from here (private repo, no API token, no Actions UI).
+  What this DID verify: the `feature/**` push trigger works, and `build-test` passes on a feature
+  branch.
+- `2026-12-09T09:20Z` [CODE] **Worked around rather than diagnosed.** `docker-tests` and
+  `benchmark-smoke` no longer depend on the `pull_request` event alone - they now also run on
+  pushes to `develop`/`main`, i.e. at the squash-merge integration point. This is a deliberate
+  superset of `PLAN.md` 0.2's "on PR" wording, chosen because a job that silently never runs is
+  worse than one that runs slightly more often. Feature-branch pushes still skip them, keeping the
+  inner loop fast. The underlying `pull_request`-event question remains open and should be revisited
+  if PR checks matter later (e.g. for required status checks on a protected branch, which would NOT
+  work while the pull_request event produces no run).
+- `2026-12-09T09:20Z` [USER] `develop` is now the **default branch**, so `nightly.yml` will run
+  against integrated work rather than `main` - the open question about nightly's target is
+  RESOLVED. Squash merge is the **only enabled merge method**, so the branching policy is enforced
+  by the repo rather than remembered.
+
+- `2026-12-09T09:00Z` [TOOL] **GitHub runs `pull_request` workflows from the BASE branch's
+  workflow file, not the head's** - docs: "the workflow file from the base branch is used". This
+  is a bootstrap trap and it already caught one prediction: after widening the triggers on a
+  feature branch, a PR into `develop` would have run **ZERO checks**, because `develop` still held
+  the old `pull_request: branches: [main]`. The symptom is silence - no failed check, just no
+  checks - which reads as "CI is broken" rather than "trigger not matched". Resolution: the
+  trigger fix was landed on `develop` by direct squash-merge (`cf9ee49`) to bootstrap it;
+  subsequent feature branches go through a PR normally. **Any future change to `pull_request`
+  triggers must reach the base branch before it takes effect.**
+- `2026-12-09T09:00Z` [TOOL] Branch filter globs: `'feature/**'` DOES match names containing
+  slashes, confirmed against the same docs page (the `releases/**` example). `push` events, unlike
+  `pull_request`, use the workflow file from the branch receiving the push - so the
+  `feature/**` push trigger took effect immediately on the feature branch that introduced it.
+  Source: <https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows>.
 
 - `2026-12-09T07:45Z` [TOOL] **Pushed to GitHub: `main` -> `ad39b7b`**, local and remote match,
   12 commits all authored `salixbloom@users.noreply.github.com`. This is the first push that can

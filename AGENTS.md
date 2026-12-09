@@ -109,8 +109,15 @@ Changing any of them requires a decision record in `docs/decisions/`.
   long-lived branch pattern is introduced, update those triggers or it will run no CI.
 - `buf breaking` baselines against **`develop`**, not `main`, since that is what feature work
   merges into.
-- Scheduled workflows (`nightly.yml`) run only on the repository's **default branch** - a GitHub
-  constraint, not a choice. Whichever branch is default is the one the nightly suite tests.
+- **`develop` is the repository default branch**, and **squash merge is the only merge method
+  enabled** - so the policy above is enforced by the repo, not just by convention.
+- Scheduled workflows (`nightly.yml`) run only on the default branch - a GitHub constraint, not a
+  choice. Since `develop` is default, the nightly suite tests integrated work, which is what a
+  develop-centric flow wants.
+- The `docker-tests` and `benchmark-smoke` jobs run on pull requests **and** on pushes to
+  `develop`/`main`. Gating them on the `pull_request` event alone proved unreliable: on the first
+  real PR no `pull_request` run appeared and those jobs were skipped in the push run. Running them
+  at the integration point too makes their execution independent of that.
 
 ## Testing obligations
 

@@ -157,7 +157,17 @@ jobs:
     name: Integration and end-to-end tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    if: github.event_name == 'pull_request'
+    # PLAN.md 0.2 asks for these "on PR". Gating on the pull_request event ALONE
+    # proved fragile: on the first real PR these jobs were skipped because the run
+    # that fired was the push run, and no pull_request run appeared at all. So they
+    # also run on pushes to the integration branches, which is where a squash-merge
+    # lands - that guarantees they execute at the integration point regardless of
+    # whether the pull_request event fires. Feature-branch pushes still skip them,
+    # keeping the inner loop fast.
+    if: >
+      github.event_name == 'pull_request'
+      || github.ref == 'refs/heads/develop'
+      || github.ref == 'refs/heads/main'
 
     steps:
       - uses: actions/checkout@v7
@@ -197,7 +207,11 @@ jobs:
     name: Benchmark smoke
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    if: github.event_name == 'pull_request'
+    # Same reasoning as docker-tests above.
+    if: >
+      github.event_name == 'pull_request'
+      || github.ref == 'refs/heads/develop'
+      || github.ref == 'refs/heads/main'
 
     steps:
       - uses: actions/checkout@v7
