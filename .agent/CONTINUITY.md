@@ -153,6 +153,28 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 
 ## [DISCOVERIES]
 
+- `2026-12-09T06:00Z` [CODE] **CORRECTS the first 0.2 draft: the push tier was mis-tiered.** It
+  excluded only `Integration` and `EndToEnd`, i.e. ran *everything else*, so `Validation` (nightly
+  per `PLAN.md`'s table) and `Performance` (PR smoke / nightly full) would have been dragged onto
+  every push the moment they had tests - silently defeating the tiering the plan designed. The push
+  step now excludes all four.
+- `2026-12-09T06:00Z` [TOOL] **Filter combination semantics, measured** (the help text is
+  ambiguous and the wrong reading would have broken a job): two `--filter-trait` of the SAME type
+  **OR** together - `Category=Architecture` + `Category=Contract` gives 7 (= 5 + 2), so the
+  `docker-tests` job's two trait flags are correct and do not AND to nothing. Two
+  `--filter-not-trait` **AND** together - excluding both gives 0. Corrected push tier: 7/7.
+- `2026-12-09T06:00Z` [CODE] **KNOWN GAP in `PLAN.md`'s tagging scheme, unresolved.** The category
+  table splits two categories by size - `Equivalence`: "Every push (small), nightly (large)", and
+  `Statistical`: "Every push (small samples), nightly (large)". `Category` alone cannot express
+  that; it needs a second trait (e.g. `Size=Small|Large`) which `PLAN.md` does not define. Until it
+  does, BOTH sizes run in the push tier, which will make pushes slow once large cases exist.
+  Decide the trait before 1.14 (`Equivalence`) and 1.6 (`Statistical`) land.
+- `2026-12-09T06:00Z` [CODE] **`PLAN.md` is internally inconsistent about the push tier.** Section
+  0.2's bullet lists "unit, property, analytical, golden, determinism, contract and architecture",
+  but the category table ALSO assigns `Metamorphic`, `Equivalence` (small) and `Statistical`
+  (small) to "Every push". The workflow follows the TABLE, as the fuller specification. Worth
+  reconciling the two in `PLAN.md`.
+
 - `2026-12-09T05:40Z` [TOOL] **MTP test-filter and exit-code facts, all measured** - `PLAN.md` 0.2
   CI tiering depends on them: `--filter-trait "Category=X"` selects; `--filter-not-trait` excludes
   and multiple negations AND together; `--filter-trait-` does not exist ("Unknown option").

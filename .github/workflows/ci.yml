@@ -60,16 +60,33 @@ jobs:
 
       # xunit.v3 runs on Microsoft.Testing.Platform, so the filter flags are
       # --filter-trait / --filter-not-trait, NOT VSTest's --filter.
+      #
+      # Expressed as exclusions of the NON-push categories, per PLAN.md's
+      # "Test categories" table, so this tier is everything except:
+      #   Integration, EndToEnd -> every PR (need a container runtime)
+      #   Validation            -> nightly
+      #   Performance           -> smoke on PR, full nightly
+      # Multiple --filter-not-trait flags AND together (verified), so all four
+      # are excluded.
+      #
+      # KNOWN GAP: the table splits Equivalence and Statistical into "every push
+      # (small)" and "nightly (large)". Category alone cannot express that - it
+      # needs a second trait (e.g. Size=Small|Large) that PLAN.md does not yet
+      # define. Until it does, BOTH sizes run here, which will make pushes slow
+      # once the large cases exist. See .agent/CONTINUITY.md.
+      #
       # No --ignore-exit-code here on purpose: this tier has real tests, so a
       # "zero tests ran" result (MTP exit code 8) SHOULD fail the build.
       # THIS is the test gate. The coverage step below is not - see its comment.
-      - name: Test (Docker-free categories)
+      - name: Test (push-tier categories)
         run: >
           dotnet test SpokaneVpp.sln
           --no-build --configuration Release
           --
           --filter-not-trait "Category=Integration"
           --filter-not-trait "Category=EndToEnd"
+          --filter-not-trait "Category=Validation"
+          --filter-not-trait "Category=Performance"
 
       # coverlet requires an ABSOLUTE path to the target executable; a relative
       # path fails with "The system cannot find the file specified" (verified).
