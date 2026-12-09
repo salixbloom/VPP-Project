@@ -47,7 +47,12 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   locally, none pushed: `backup-pre-author-rewrite`, `backup-gmail-authorship`,
   `backup-legacy-noreply`. The ID-based form also survives a future username change, which the
   username-based form does not.
-- `2026-12-09T08:00Z` [CODE] **BLOCKED: `origin/main` still has the legacy-noreply history.**
+- ~~`2026-12-09T08:00Z` [CODE] BLOCKED: `origin/main` still has the legacy-noreply history ...~~
+  **RESOLVED** `2026-12-09T08:20Z` [USER]: destructive git permitted;
+  `git push --force-with-lease origin main` succeeded (`+ cdbb97f...eaf905f forced update`).
+  Local and remote are IN SYNC at `eaf905f`, 15 commits, all authored
+  `122841232+salixbloom@users.noreply.github.com`.
+- ~~superseded detail~~ `2026-12-09T08:00Z` [CODE] (was: force-push blocked)
   Remote is at `cdbb97f` (12 commits, bare noreply); local `main` is `7aab1aa`+ (14 commits,
   ID-based). Because history was rewritten, a normal push is a non-fast-forward and will be
   rejected - a **force-push is genuinely required**. `git push --force-with-lease origin main` was
@@ -518,6 +523,28 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
 
 ## [OUTCOMES]
 
+- `2026-12-09T08:20Z` [USER] **`PLAN.md` 0.2 is PARTIALLY VERIFIED on real runners - the first
+  genuine proof.** The owner reports both GitHub Actions runs "finished without errors". Those were
+  the two push-triggered runs (commits `ad39b7b` and `cdbb97f`); on a push to `main` the only
+  eligible job is `ci.yml`'s **`build-test`**, since `docker-tests` and `benchmark-smoke` are
+  gated on `github.event_name == 'pull_request'`, `nightly.yml` is cron/dispatch, and `proto.yml`
+  is path-filtered on `**/*.proto`. So what is now proven on GitHub-hosted Linux runners:
+  the workflow YAML parses and is accepted (it had never been parser-validated locally - no
+  parser was installable), `setup-dotnet` honours `global.json`'s pinned 11.0.100,
+  `dotnet tool restore`, `restore --locked-mode` (so the Windows-generated lock files DO restore on
+  Linux), the Release build, the format gate, the push-tier test filter, and the coverlet coverage
+  loop with its Linux apphost path - all green.
+- `2026-12-09T08:20Z` [CODE] **Still UNVERIFIED in 0.2**, and each needs a specific trigger:
+  `docker-tests` and `benchmark-smoke` have never run - they need an actual **pull request**;
+  `nightly.yml` has never run - it needs a `workflow_dispatch` or the first 09:00 UTC cron;
+  `proto.yml` has never run - it needs a `.proto`/`buf.yaml`, which arrives with 0.4. The
+  force-push will have triggered a third `build-test` run on identical file content (tree hash
+  unchanged by the rewrite), so it should pass as the first two did, but that is an expectation,
+  not an observation - the repo is private and this session has no API token.
+- `2026-12-09T08:20Z` [USER] **GitLab left stale deliberately.** `gitlab/main` stays at `5037b41`
+  with 10 commits authored `bloomronan02@gmail.com`. The owner's call: the project is private, so
+  the personal-email exposure does not matter. The `gitlab` remote is kept but will not be pushed;
+  treat GitHub `origin` as the only live remote. This closes the privacy item.
 - `2026-12-09T02:40Z` [TOOL] `PLAN.md` **0.1 complete** except its CI wiring, which is 0.2:
   solution, layout, build props, central package management, analyzers, format gate and all four
   architecture rules are in place and verified green. Remaining in Phase 0: 0.2 CI pipeline,
