@@ -107,7 +107,33 @@ ergonomic:
   the arithmetic happens. The benefit lands on signatures, message mapping and ingest conversion -
   which is, to be fair, where unit mistakes actually get made.
 
-**Recommendation:** if unit types are adopted, use **hand-rolled single-field wrappers**, never
-UnitsNet, and apply them at public API and message boundaries while keeping raw `float`/`double`
-arrays inside kernels. **Not yet decided** whether to adopt at all - the measurement removes the
-performance objection but not the boilerplate cost.
+### Outcome: unit types are NOT adopted
+
+**Decided 2026-12-09.** Quantities stay plain `float`/`double` with the naming conventions above
+and the `Units` helpers. The owner's instruction was to pick whichever is easier once performance
+was ruled out, and that is unambiguously the status quo:
+
+- Nothing to build - `Units` already exists.
+- A wrapper per quantity (kW, kWh, degrees C, seconds) each needs operators **plus** CA2225 named
+  alternates, and a `MemoryMarshal.Cast` at every kernel boundary.
+- The safety would not reach the place the arithmetic happens, since vectorised kernels compute on
+  `Span<float>` regardless.
+
+**What this costs, stated plainly:** there is **no compile-time protection against a unit mix-up**.
+A `double` holding watts is indistinguishable from one holding kilowatts, and nothing will catch it
+at build time. The mitigations are the single-conversion-at-ingest rule above, the `powerKw` /
+`energyKwh` / `tempC` naming suffixes, the `Units` helpers, and - most substantially - the
+analytical and conservation tests `PLAN.md` requires for every physical model, which would fail
+loudly on a 1000x error. That is weaker than a type system. It is the accepted trade.
+
+Revisit only if a unit bug actually reaches a test or a result; the evidence above means the
+performance question need not be re-litigated.
+
+### Reproducing the UnitsNet numbers
+
+The `UnitsNet` package and its benchmark were **removed** after the evaluation rather than carried
+as a dependency for a rejected option. To re-verify: add `UnitsNet` 5.75.1 to
+`benchmarks/Sim.Benchmarks`, add a `Scalar_UnitsNet` kernel over `UnitsNet.Power[]`, and print
+`Unsafe.SizeOf<UnitsNet.Power>()` from `GlobalSetup`. The `PowerKw` wrapper variants are kept in
+`UnitStructBenchmarks` as the live evidence, and double as the repo's first step-kernel benchmark
+(`net = base + hvac - pv` is stage 6 of the `PLAN.md` 1.2 step order).
