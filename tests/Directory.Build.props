@@ -20,14 +20,21 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
 
-  <!--
-    NOT referenced: Verify.XunitV3. PLAN.md names Verify for snapshot/approval tests, but every
-    available version fails the build with SponsorCheck SC021 ("No license specified") until one
-    of a GitHub sponsorship, a time-bounded license, a publisher exemption (OpenSource /
-    SmallRevenue / MaintainerConsulting) or Verify_SponsorshipLicenseIgnored is declared. That is
-    a licensing decision for the repo owner, not a technical default. Needed from PLAN.md 0.4
-    onward - decide before then. See .agent/CONTINUITY.md.
-  -->
+  <PropertyGroup>
+    <!--
+      Verify (snapshot/approval tests, PLAN.md) charges a maintenance fee and fails the build with
+      SponsorCheck SC021 unless a license property is declared. Declared exemption, per the
+      publisher's own terms: "SmallRevenue: Consumers under US$10,000 annual gross revenue are
+      exempt." This is a non-commercial personal project with no revenue.
+
+      TIME-BOUNDED: SponsorshipExemptionUntil may be at most 12 months out and MUST be renewed
+      or replaced before it lapses, or every build starts failing SC021 again.
+      Fee terms: https://github.com/VerifyTests/Verify/blob/main/docs/maintenance-fee.md
+    -->
+    <Verify_SponsorshipExemption>SmallRevenue</Verify_SponsorshipExemption>
+    <Verify_SponsorshipExemptionUntil>2027-12</Verify_SponsorshipExemptionUntil>
+  </PropertyGroup>
+
   <ItemGroup>
     <!--
       xunit.v3 requires OutputType=Exe, so it goes only to the actual test projects.
@@ -39,11 +46,11 @@
                       Condition="'$(MSBuildProjectName)' != 'Tests.Shared'" />
     <PackageReference Include="xunit.v3.extensibility.core"
                       Condition="'$(MSBuildProjectName)' == 'Tests.Shared'" />
+    <PackageReference Include="Verify.XunitV3"
+                      Condition="'$(MSBuildProjectName)' != 'Tests.Shared'" />
     <PackageReference Include="Shouldly" />
     <PackageReference Include="CsCheck" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
-    <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage"
-                      Condition="'$(MSBuildProjectName)' != 'Tests.Shared'" />
   </ItemGroup>
 
 </Project>

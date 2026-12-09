@@ -136,6 +136,34 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 
 ## [DISCOVERIES]
 
+- `2026-12-09T04:50Z` [USER] **RESOLVED - supersedes the Verify blocker below.** The owner states
+  this is a personal resume project with no revenue, so the publisher's own `SmallRevenue`
+  exemption applies ("Consumers under US$10,000 annual gross revenue are exempt"). Declared in
+  `tests/Directory.Build.props`: `Verify_SponsorshipExemption=SmallRevenue` with
+  `Verify_SponsorshipExemptionUntil=2027-12`. `Verify.XunitV3` **33.9.0** (latest) now builds clean
+  - 0 SC021 lines, 22 assemblies, tests 5/5. `OpenSource` would also have fitted if the repo is
+  public, but `SmallRevenue` does not depend on that.
+- `2026-12-09T04:50Z` [CODE] **RENEWAL DEADLINE: 2027-12.** `Verify_SponsorshipExemptionUntil` is
+  capped at 12 months out. When it lapses every build fails SC021 again. Renew the date, switch to
+  `OpenSource`, sponsor, or pin back to `Verify.XunitV3` 32.0.0 (pre-SponsorCheck, verified
+  building). Put this in CI as a dated reminder when 0.2 lands.
+- `2026-12-09T04:50Z` [USER] **coverlet works under MTP - `PLAN.md`'s coverage tooling stands.**
+  Authorised and installed `coverlet.console` 10.1.1 as a **local** tool (manifest at
+  `dotnet-tools.json`, pinned, in-repo - nothing installed to the host's global tool set). Verified
+  end to end: it instrumented the MTP xunit.v3 test executable and produced a 15 KB cobertura
+  report. This supersedes the earlier "coverlet cannot work under MTP" claim completely.
+  `Microsoft.Testing.Extensions.CodeCoverage` was therefore REMOVED as redundant - `PLAN.md` names
+  coverlet, and it works.
+  Verified command (absolute Windows paths are required; a relative POSIX path fails with
+  "The system cannot find the file specified"):
+  `dotnet coverlet 'C:\Code\VPP	ests\Architecture.Testsin\Debug
+et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura --output '...rch.cobertura.xml'`
+- `2026-12-09T04:50Z` [CODE] Still missing from `PLAN.md`'s coverage tooling: **ReportGenerator**.
+  Not installed - the authorisation given covered `coverlet.console` only. Add to the local tool
+  manifest when wanted.
+- `2026-12-09T04:50Z` [TOOL] Coverage numbers are currently meaningless (assemblies hold only
+  `AssemblyMarker` types); the mechanism is proven, the figures are not a baseline.
+  `artifacts/` is gitignored, so reports are not committed - confirmed via `git check-ignore`.
 - `2026-12-09T04:10Z` [TOOL] **BLOCKER for `PLAN.md` 0.4 - needs a user licensing decision.**
   `Verify.XunitV3` (snapshot/approval tests, named by `PLAN.md`) fails every build with
   SponsorCheck **SC021**: "No license specified. Package 'Verify' requires a SponsorCheck license
