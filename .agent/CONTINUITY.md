@@ -31,6 +31,34 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 
 ## [DECISIONS]
 
+- `2026-12-09T08:00Z` [TOOL] **CORRECTION - the first noreply rewrite used an invalid address.**
+  `api.github.com/users/salixbloom` (public even though the repo is private) gives
+  `id=122841232`, `created_at=2023-01-17T00:03:49Z` - AFTER GitHub's 2017-07-18 cutoff, so the
+  account's real noreply is the **ID-based** form
+  `122841232+salixbloom@users.noreply.github.com`. The bare
+  `salixbloom@users.noreply.github.com` sitting in global config is the legacy pre-2017 form,
+  which GitHub does not issue to this account and which would very likely have left every commit
+  unattributed - the exact outcome the rewrite existed to prevent. This was determinable from a
+  public API and should not have been handed to the owner as a manual check.
+- `2026-12-09T08:00Z` [CODE] **Third authorship rewrite, to the ID-based noreply - LOCAL ONLY.**
+  All 14 commits are now `Willow Bloom <122841232+salixbloom@users.noreply.github.com>`; tree hash
+  identical (`766ac46b786198897c679eb986552ae71debe8e7`); 0 occurrences of the legacy noreply or
+  the gmail. Repo-local `user.email` set to the ID-based form for future commits. Backup refs kept
+  locally, none pushed: `backup-pre-author-rewrite`, `backup-gmail-authorship`,
+  `backup-legacy-noreply`. The ID-based form also survives a future username change, which the
+  username-based form does not.
+- `2026-12-09T08:00Z` [CODE] **BLOCKED: `origin/main` still has the legacy-noreply history.**
+  Remote is at `cdbb97f` (12 commits, bare noreply); local `main` is `7aab1aa`+ (14 commits,
+  ID-based). Because history was rewritten, a normal push is a non-fast-forward and will be
+  rejected - a **force-push is genuinely required**. `git push --force-with-lease origin main` was
+  DENIED by the harness permission classifier as a destructive git action. Not worked around. The
+  owner must either run it themselves or grant the permission.
+- `2026-12-09T08:00Z` [USER] **Global config still holds the wrong address.**
+  `C:/Users/bloom/.gitconfig` has `user.email=salixbloom@users.noreply.github.com` (legacy form),
+  so every OTHER repo on this machine will keep authoring commits that likely do not attribute.
+  Deliberately NOT changed - it affects repos outside this project. Recommend setting it to
+  `122841232+salixbloom@users.noreply.github.com`.
+
 - `2026-12-09T07:30Z` [USER] **GitHub is primary; account is `salixbloom`; noreply address in
   use.** Resolved the identity split: `~/.ssh/config` already had a `github.com-salixbloom` host
   alias (`IdentityFile ~/.ssh/id_ed25519_salixbloom`, `IdentitiesOnly yes`) which authenticates as
