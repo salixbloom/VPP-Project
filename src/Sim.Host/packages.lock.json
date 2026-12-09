@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Sim.Core": "[1.0.0, )"
+        }
+      },
+      "servicedefaults": {
+        "type": "Project"
+      },
+      "sim.core": {
+        "type": "Project"
+      },
+      "sim.grid": {
+        "type": "Project",
+        "dependencies": {
+          "Sim.Core": "[1.0.0, )"
+        }
+      },
+      "sim.weather": {
+        "type": "Project"
+      }
+    }
+  }
+}

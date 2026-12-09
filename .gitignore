@@ -1,0 +1,33 @@
+## .NET build output
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+artifacts/
+*.user
+*.suo
+.vs/
+.idea/
+
+## Test / coverage / benchmark output
+TestResults/
+coverage*.json
+coverage*.xml
+coverage*.info
+BenchmarkDotNet.Artifacts/
+StrykerOutput/
+
+## Raw input data is NOT committed (PLAN.md 1.7: "raw data is git-ignored,
+## outputs are reproducible"). Build scripts under data/ ARE committed.
+data/raw/
+data/cache/
+*.csv.gz
+*.zip
+
+## Generated city files and snapshots
+*.city
+*.snapshot
+
+## OS
+Thumbs.db
+.DS_Store

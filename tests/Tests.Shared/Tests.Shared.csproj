@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Shared helpers for the test projects, not a test project itself: it has no tests,
+         so `dotnet test` must not try to run it. Overrides tests/Directory.Build.props. -->
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+</Project>

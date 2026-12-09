@@ -1,0 +1,14 @@
+# Normalize to LF in the repo and in working trees. .editorconfig sets end_of_line = lf
+# and `dotnet format --verify-no-changes` enforces it, so Windows checkouts must not
+# rewrite to CRLF (see also: git config core.autocrlf false).
+* text=auto eol=lf
+
+# Binary: never touched.
+*.png binary
+*.jpg binary
+*.gz  binary
+*.zip binary
+
+# Generated city files and snapshots are binary (PLAN.md 1.1, 1.12).
+*.city     binary
+*.snapshot binary

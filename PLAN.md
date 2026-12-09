@@ -1,0 +1,497 @@
+# Spokane VPP — Plan: Phase 0 & Phase 1
+
+A C# / .NET simulation of a Spokane-scale city (~100,000 homes, scaling to 1,000,000) with behind-the-meter devices (batteries, EVs, solar, heat pumps, water heaters), plus a virtual power plant (VPP) server that pools those devices and sells grid services under BAAJA Section 2108-style rules.
+
+This document covers:
+
+- **Phase 0 — Foundations:** repo, orchestration, contracts, conventions, test infrastructure.
+- **Phase 1 — Simulation:** the city, device physics, occupants, grid, comms, telemetry, and the fast event-driven engine.
+
+Later phases (VPP server, market + settlement, dashboard, scale proof) are out of scope here, but Phase 0 and 1 are designed so those phases plug in without rework.
+
+---
+
+## Guiding principles
+
+1. **Testing is the product.** Every model, rule and pipeline stage ships with tests proving it is correct. Untested code isn't done. See [Testing strategy](#testing-strategy).
+2. **Contracts first.** Message formats and conventions are fixed before model code. Everyone else depends on them.
+3. **Determinism everywhere.** Same scenario + same seed = bit-identical results, regardless of thread count or engine.
+4. **Reference before fast.** A simple brute-force engine is built and trusted first. The optimized event-driven engine must match it.
+5. **Measure, don't guess.** Performance claims come from benchmarks and live metrics, tracked over time.
+6. **Write decisions down.** Conventions and trade-offs live in `docs/decisions/`, not in chat history.
+
+---
+
+## Testing strategy
+
+This applies to the **entire project**, not just Phases 0 and 1.
+
+### Tooling
+
+| Purpose | Tool |
+|---|---|
+| Test framework | xUnit |
+| Assertions | Shouldly |
+| Property-based testing | CsCheck |
+| Snapshot / approval tests | Verify |
+| Fake time | `FakeTimeProvider` (Microsoft.Extensions.TimeProvider.Testing) |
+| Integration with real infrastructure | Testcontainers for .NET (Mosquitto, TimescaleDB) |
+| End-to-end across services | Aspire.Hosting.Testing (`DistributedApplicationTestingBuilder`) |
+| Architecture rules | NetArchTest (or ArchUnitNET) |
+| Mutation testing | Stryker.NET |
+| Coverage | coverlet + ReportGenerator |
+| Benchmarks | BenchmarkDotNet (with `MemoryDiagnoser`) |
+| Protobuf breaking-change checks | `buf breaking` |
+
+### Test categories
+
+Every test is tagged with `[Trait("Category", "...")]` so CI can run the categories separately.
+
+| Category | What it proves | When it runs |
+|---|---|---|
+| `Unit` | A single function or model behaves correctly | Every push |
+| `Property` | Invariants hold for thousands of generated inputs | Every push |
+| `Analytical` | Models match known closed-form answers | Every push |
+| `Golden` | Fixed-seed scenarios still produce the recorded outputs | Every push |
+| `Determinism` | Same seed → identical bytes, across runs and thread counts | Every push |
+| `Equivalence` | Event-driven engine matches the reference engine | Every push (small), nightly (large) |
+| `Metamorphic` | Changing an input in a known way changes the output in the expected direction | Every push |
+| `Statistical` | Random behaviors match their target distributions | Every push (small samples), nightly (large) |
+| `Integration` | Services work with real MQTT / Timescale in containers | Every PR |
+| `EndToEnd` | The full Aspire app starts and data flows through it | Every PR |
+| `Architecture` | Project dependency rules are respected | Every push |
+| `Contract` | Messages round-trip, stay backward compatible, survive malformed input | Every push |
+| `Validation` | Simulated city matches real-world load shapes and sanity ranges | Nightly |
+| `Performance` | Throughput and allocation targets hold; no regressions | Smoke on every PR, full nightly |
+| Mutation (Stryker) | The tests actually catch bugs | Nightly on core model projects |
+
+### Rules
+
+- **Every PR includes tests** for what it changes. Reviewers reject PRs without them.
+- **Every physical model ships with three kinds of test:** an analytical test (known answer), a property test (invariants), and a conservation test (energy/mass balance).
+- **Every bug fix starts with a failing test** that reproduces it.
+- **Golden files are never updated silently.** Updating them needs an explicit command and a PR note explaining why the outputs changed.
+- **Coverage gate:** core model projects (`Sim.Core`, `Sim.Grid`, `Contracts`) stay at or above a set line and branch coverage. Coverage is a floor, not the goal; mutation score is the stronger signal.
+- **Mutation score gate** on `Sim.Core` and `Sim.Grid`, raised over time.
+- **Zero-allocation gate:** step kernels must show zero allocations per step in BenchmarkDotNet.
+- **Performance regression gate:** CI fails if a tracked benchmark slows down more than a set threshold against the stored baseline.
+- **No `Thread.Sleep` or wall-clock time in tests.** Use `FakeTimeProvider` or sim time.
+- **No randomness in tests without a fixed seed.** Property tests log their seed on failure so the case can be replayed.
+
+### Shared test infrastructure (`Tests.Shared`)
+
+- **`TestCityBuilder`**: a fluent builder for tiny hand-specified cities, e.g. "3 homes on 1 transformer; home 2 has a 10 kWh battery".
+- **Generators** for CsCheck: valid homes, devices, weather traces, scenarios and messages.
+- **Assertions** for tolerance comparison of trajectories and totals.
+- **Golden file helpers**: run a scenario, hash state at checkpoints, compare to stored hashes and stored CSV traces.
+- **Container fixtures** for Mosquitto and TimescaleDB, shared across integration tests.
+
+---
+
+## Phase 0 — Foundations
+
+Goal: a skeleton where every service starts, connects and passes a fake message end to end, with conventions fixed and test infrastructure in place before model code is written.
+
+### 0.1 Repository and build
+
+- [ ] Create `SpokaneVpp.sln` with the project layout below.
+- [ ] `Directory.Build.props`: nullable enabled, warnings as errors, shared `LangVersion`, deterministic builds.
+- [ ] `Directory.Packages.props`: central package management for all NuGet versions.
+- [ ] `.editorconfig` with formatting and analyzer rules; `dotnet format --verify-no-changes` in CI.
+- [ ] Enable .NET analyzers at a strict level.
+
+```
+SpokaneVpp.sln
+├─ src/
+│  ├─ Contracts            shared protobuf messages + conventions
+│  ├─ Sim.Core             homes, thermal, devices, occupants, RNG, engines
+│  ├─ Sim.Grid             substations → circuits → transformers, limits
+│  ├─ Sim.Weather          historical + synthetic weather
+│  ├─ Sim.CityBuilder      offline tool that builds the city file
+│  ├─ Sim.Host             clock, scenario runner, publisher
+│  ├─ Market.Sim           (stub in Phase 0/1)
+│  ├─ Vpp.Ingest           (stub in Phase 0/1)
+│  ├─ Dashboard            (stub in Phase 0/1)
+│  ├─ ServiceDefaults      OpenTelemetry, health checks, shared config
+│  └─ AppHost              .NET Aspire orchestration
+├─ tests/
+│  ├─ Tests.Shared
+│  ├─ Contracts.Tests
+│  ├─ Sim.Core.Tests
+│  ├─ Sim.Grid.Tests
+│  ├─ Sim.Weather.Tests
+│  ├─ Sim.CityBuilder.Tests
+│  ├─ Sim.Host.Tests
+│  ├─ Integration.Tests
+│  ├─ EndToEnd.Tests
+│  └─ Architecture.Tests
+├─ benchmarks/
+│  └─ Sim.Benchmarks
+├─ scenarios/              scenario files (JSON/YAML)
+├─ data/                   raw inputs (git-ignored) + build scripts
+└─ docs/
+   └─ decisions/           decision records
+```
+
+**Tests:**
+- [ ] `Architecture.Tests` enforce dependency rules:
+  - `Contracts` depends on nothing in the solution.
+  - `Sim.*` never references `Vpp.*`, `Market.*` or `Dashboard`.
+  - `Vpp.*` never references `Sim.*`; it only talks through `Contracts`.
+  - `Sim.Core` doesn't reference MQTT, ASP.NET or database packages.
+
+### 0.2 CI pipeline
+
+- [ ] GitHub Actions workflow on push / PR: restore → build → format check → unit, property, analytical, golden, determinism, contract and architecture tests → coverage report.
+- [ ] PR workflow adds: integration tests (Testcontainers), end-to-end tests (Aspire testing), benchmark smoke run.
+- [ ] Nightly workflow: full benchmarks with regression comparison, Stryker mutation testing, large equivalence, statistical and validation suites.
+- [ ] Publish coverage, mutation and benchmark reports as build artifacts.
+- [ ] `buf breaking` against `main` for every change to `.proto` files.
+
+### 0.3 Conventions (write as decision records)
+
+- [ ] **Sign convention**: positive kW = drawing from the grid; negative = exporting.
+- [ ] **Units**: kW, kWh, °C. No other units inside the system.
+- [ ] **Time**: sim time as `long` seconds since a fixed epoch, carried in every message. Never wall-clock time in sim logic.
+- [ ] **Step sizes**: 1 s device physics (reference engine); 5 min market/meter intervals.
+- [ ] **IDs**: `uint` IDs in messages; registry maps IDs to metadata.
+- [ ] **Hierarchy**: device → home (meter) → transformer → circuit (= sim region) → substation.
+- [ ] **Number types**: `float` for state; `double` for long-running accumulators (energy totals, ledgers).
+- [ ] **Randomness**: counter-based RNG (see 1.5).
+- [ ] **Telemetry**: report-by-exception plus heartbeat, batched per region.
+
+**Tests:**
+- [ ] Unit tests for unit/sign helper functions (e.g. `ToGridImportKw`, interval energy from power).
+- [ ] Property test: converting power → energy → average power round-trips within tolerance.
+
+### 0.4 Contracts
+
+- [ ] `.proto` definitions for:
+  - `DeviceInfo` (static metadata, enrollment terms)
+  - `DeviceReading` / `TelemetryBatch` (per-region batches with sequence numbers)
+  - `MeterInterval` (per-home interval import/export energy — what settlement will use)
+  - `DispatchCommand` / `DispatchAck`
+  - `ClockState`
+  - `GridConstraint` (circuit-constrained flag for the future utility agent)
+- [ ] MQTT topic layout constants: `sim/clock`, `sim/registry`, `sim/{circuit}/telemetry`, `sim/{circuit}/meters`, `sim/{circuit}/acks`, `sim/{circuit}/constraints`, `vpp/dispatch/{circuit}`.
+- [ ] Serializer helpers with pooled buffers (no per-message allocations on hot paths).
+
+**Tests (`Contract` category):**
+- [ ] Property: every message type round-trips through serialize → deserialize unchanged.
+- [ ] Verify snapshots of the serialized byte layout for representative messages, so format changes are visible in review.
+- [ ] Backward compatibility: messages serialized by the previous version still deserialize (plus `buf breaking` in CI).
+- [ ] Fuzz: random and truncated byte arrays never crash the deserializer; they produce a clear error.
+- [ ] Topic helpers produce and parse topics correctly for all ID ranges.
+
+### 0.5 Sim time
+
+- [ ] `SimTimeProvider : TimeProvider` that follows `ClockState` messages.
+- [ ] Clock modes: real time, ×N, as fast as possible, paused, single step.
+
+**Tests:**
+- [ ] Unit: each clock mode advances correctly, driven by `FakeTimeProvider`.
+- [ ] Unit: pause/resume and speed changes never make time go backwards.
+- [ ] Property: for any sequence of clock commands, sim time is monotonic.
+- [ ] Unit: timers scheduled against `SimTimeProvider` fire at the correct sim time at any speed.
+
+### 0.6 Aspire orchestration
+
+- [ ] `AppHost` with Mosquitto and TimescaleDB containers, plus `Sim.Host`, `Market.Sim`, `Vpp.Ingest` and `Dashboard` as stubs.
+- [ ] `ServiceDefaults`: OpenTelemetry traces + metrics, health checks, structured logging.
+- [ ] Stub `Sim.Host` publishes a fake `TelemetryBatch` each interval; stub `Vpp.Ingest` receives and logs it.
+
+**Tests:**
+- [ ] `Integration`: publish/subscribe round trip through a real Mosquitto container.
+- [ ] `EndToEnd`: start the whole AppHost with `DistributedApplicationTestingBuilder`, wait for health, assert that a batch published by the sim is received by ingest.
+- [ ] `EndToEnd`: a trace spans sim publish → ingest receive.
+
+### 0.7 Test infrastructure
+
+- [ ] `Tests.Shared` with `TestCityBuilder`, CsCheck generators, tolerance assertions, golden-file helpers and container fixtures (see [Shared test infrastructure](#shared-test-infrastructure-testsshared)).
+- [ ] `Sim.Benchmarks` project with a placeholder benchmark wired into CI and a stored baseline.
+- [ ] Stryker.NET config for `Sim.Core` and `Sim.Grid`.
+- [ ] Coverage thresholds configured.
+
+### Phase 0 done when
+
+- [ ] `dotnet run --project src/AppHost` brings everything up healthy.
+- [ ] The stub sim's batch reaches the stub ingest, visible as a trace in the Aspire dashboard.
+- [ ] All Phase 0 test categories run green in CI.
+- [ ] Decision records exist for every convention in 0.3.
+
+---
+
+## Phase 1 — Simulation
+
+Goal: a deterministic, validated simulation of a Spokane-scale city that publishes realistic per-device telemetry, plus an event-driven engine proven equivalent to the reference engine and able to reach 1,000,000 homes.
+
+Workstreams are listed in rough dependency order.
+
+### 1.1 Synthetic city builder (unblocks engine work)
+
+- [ ] `Sim.CityBuilder` generates a random synthetic city from parameters: home count, circuits, transformers per circuit, homes per transformer, device adoption rates, seed.
+- [ ] Homes sorted by circuit, then transformer, so each region is a contiguous range in every array.
+- [ ] Versioned binary city file format that loads directly into arrays.
+
+**Tests:**
+- [ ] Property: every home belongs to exactly one transformer, every transformer to one circuit, every circuit to one substation.
+- [ ] Property: region ranges are contiguous, non-overlapping and cover all homes.
+- [ ] Property: device adoption counts match the requested rates within tolerance.
+- [ ] Determinism: same parameters + seed → byte-identical city file.
+- [ ] Round trip: write → read → write gives identical bytes.
+- [ ] Versioning: loading a file with the wrong version fails with a clear error.
+
+### 1.2 Reference engine skeleton (brute force, 1 s steps)
+
+- [ ] Struct-of-arrays state: home arrays plus one table per device type, each with `homeIdx[]`.
+- [ ] Fixed step order, documented in code and in a decision record:
+  1. Sample weather
+  2. Occupant events
+  3. Local controllers choose device power
+  4. Apply VPP dispatch overrides
+  5. Integrate physics
+  6. Compute home net load
+  7. Aggregate to transformer → circuit → substation
+  8. Grid checks
+  9. Publisher decides what to report
+- [ ] `Parallel.For` over regions; each region writes only its own ranges.
+- [ ] Zero allocations inside the step loop.
+
+**Tests:**
+- [ ] Unit: a home with no devices has net load equal to its base load.
+- [ ] Conservation (property): every tick, each home's net load equals the sum of its components (with signs).
+- [ ] Conservation (property): transformer totals = sum of their homes; circuit totals = sum of transformers; substation = sum of circuits.
+- [ ] Determinism: same seed with 1, 2, 4 and N threads → identical state hashes at every checkpoint.
+- [ ] Metamorphic: splitting a circuit into two regions doesn't change any home's trajectory or the combined totals.
+- [ ] Benchmark: step kernel with `MemoryDiagnoser` shows zero allocations.
+
+### 1.3 Thermal model and HVAC
+
+- [ ] One-resistance, one-capacitance (1R1C) thermal model per home using the exact exponential update.
+- [ ] Thermostat with deadband and schedules (including setbacks).
+- [ ] Heat pump: efficiency (COP) falls and capacity shrinks with outdoor temperature; backup resistance heat below a cutoff and during setback recovery.
+- [ ] Gas furnace / electric resistance / AC variants, driven by the home's archetype.
+
+**Tests:**
+- [ ] Analytical: with constant inputs, temperature converges to T_out + Q·R.
+- [ ] Analytical: exact update matches the closed-form solution at any step size.
+- [ ] Analytical: a fine-step Euler integration converges to the exact update as the step shrinks.
+- [ ] Property: indoor temperature never moves past the target the physics allows (no overshoot from the update itself).
+- [ ] Property: with HVAC off, indoor temperature moves monotonically toward outdoor temperature.
+- [ ] Unit: thermostat holds temperature within its deadband in steady weather.
+- [ ] Unit: backup heat engages below the cutoff and during recovery, and not otherwise.
+- [ ] Metamorphic: colder outdoor temperature never reduces heating energy; hotter never reduces cooling energy.
+- [ ] Metamorphic: better insulation (higher R) never increases HVAC energy for the same weather and setpoints.
+- [ ] Golden: a single home's 48-hour trajectory under a fixed weather trace matches the stored CSV.
+
+### 1.4 Devices
+
+#### Battery
+- [ ] State of charge, charge/discharge power limits, round-trip efficiency, reserve floor.
+- [ ] Modes: self-consumption, backup, VPP dispatch.
+
+**Tests:**
+- [ ] Conservation (property): energy in × charge efficiency − energy out ÷ discharge efficiency = change in stored energy.
+- [ ] Property: state of charge always stays within [reserve floor, capacity].
+- [ ] Property: power never exceeds rated limits.
+- [ ] Unit: a discharge command at a full battery delivers exactly the rated power until the reserve floor, then stops.
+- [ ] Metamorphic: doubling capacity never reduces the energy deliverable in a dispatch window.
+
+#### EV charger
+- [ ] Arrival/departure times, energy needed, charger level, plugged-in state, departure deadline.
+
+**Tests:**
+- [ ] Property: energy delivered never exceeds what the vehicle needs.
+- [ ] Property: charging only happens while plugged in.
+- [ ] Unit: with no interference, the vehicle meets its departure target.
+- [ ] Unit: pausing charging during a dispatch still meets the departure target when enough time is left.
+
+#### Solar (PV)
+- [ ] Irradiance × capacity × derate, inverter clipping, smoke and snow-cover factors.
+
+**Tests:**
+- [ ] Property: output is never negative and never exceeds inverter rating.
+- [ ] Unit: zero output at night.
+- [ ] Metamorphic: smoke or snow factors never increase output.
+
+#### Water heater
+- [ ] Tank temperature, draw schedule, resistance or heat-pump water heater.
+
+**Tests:**
+- [ ] Conservation: heat added − heat drawn − standby loss = change in tank energy.
+- [ ] Property: tank temperature stays within safe limits.
+- [ ] Unit: tank recovers to setpoint after a draw within the expected time for its element size.
+
+#### Base load
+- [ ] Non-flexible appliance load from ResStock profiles plus noise.
+
+**Tests:**
+- [ ] Statistical: daily energy over many homes matches the profile mean within tolerance.
+- [ ] Property: base load is never negative.
+
+### 1.5 Randomness
+
+- [ ] Counter-based RNG (Philox-style): each value is a pure function of (global seed, home ID, stream/event type, sim time, draw index).
+- [ ] Helpers for uniform, normal, exponential and categorical draws.
+
+**Tests:**
+- [ ] Determinism: same inputs always give the same value, in any call order.
+- [ ] Independence: changing one home's ID or one stream doesn't change any other home's values.
+- [ ] Statistical: uniform output passes chi-square and Kolmogorov–Smirnov tests over large samples; derived distributions match their parameters.
+- [ ] Known-answer tests against published reference vectors for the chosen algorithm.
+
+### 1.6 Occupants
+
+- [ ] Household schedule types (9-to-5, shift work, work-from-home, retired) with random variation.
+- [ ] Override probability rises with discomfort; opt-out probability rises with event length and discomfort.
+- [ ] Vacations and away periods.
+
+**Tests:**
+- [ ] Statistical: arrival/departure time distributions match their targets.
+- [ ] Statistical: across a large population, override and opt-out rates match the configured curves.
+- [ ] Metamorphic: more discomfort never lowers the override probability.
+- [ ] Unit: an away household generates no occupant-driven events.
+
+### 1.7 Real Spokane city builder
+
+- [ ] Ingest Census ACS tract data: units in structure, year built, heating fuel, tenure.
+- [ ] Sample NREL ResStock archetypes for Spokane's PUMAs, weighted to match ACS tract totals.
+- [ ] Ingest NOAA hourly weather for Spokane International (KGEG) and NREL NSRDB solar irradiance.
+- [ ] Optional: OpenStreetMap building footprints for home locations.
+- [ ] Synthetic grid topology: substations → circuits → transformers sized to their homes.
+- [ ] Data download/build scripts in `data/`; raw data is git-ignored, outputs are reproducible.
+
+**Tests:**
+- [ ] Statistical: generated city matches ACS tract totals (housing types, heating fuel, year built) within tolerance.
+- [ ] Unit: parsers handle the real file formats, including missing values and edge cases (Verify snapshots of parsed samples).
+- [ ] Property: no transformer or circuit is assigned more load capacity than its rating allows at design peak.
+- [ ] Determinism: same raw inputs + seed → identical city file.
+- [ ] Validation (nightly): total home count ≈ 100,000; per-tract counts match ACS.
+
+### 1.8 Weather
+
+- [ ] Historical traces from KGEG and NSRDB.
+- [ ] Synthetic extremes: heat dome, multi-day Arctic cold snap, wildfire smoke week.
+- [ ] Interpolation to the engine step size.
+
+**Tests:**
+- [ ] Unit: interpolation reproduces the source values at source timestamps.
+- [ ] Property: interpolated values stay within neighboring source values.
+- [ ] Unit: synthetic overlays apply only within their time windows.
+- [ ] Golden: the heat-dome trace matches its stored version.
+
+### 1.9 Grid layer
+
+- [ ] Ratings for transformers, circuits and substations.
+- [ ] Track loading percent and overload duration (overload-minutes), not just whether a limit was crossed.
+- [ ] `GridConstraint` publication when a circuit is constrained.
+- [ ] Optional: detailed OpenDSS power flow on a few sample circuits for voltage checks.
+
+**Tests:**
+- [ ] Unit: loading percent and overload-minute counters are correct for hand-built load traces.
+- [ ] Property: overload-minutes never decrease over a run and only increase while over the rating.
+- [ ] Unit: constraint messages are published on entering and leaving the constrained state, with no repeated messages while it persists.
+- [ ] Integration (if OpenDSS used): voltages on a sample circuit stay within expected bounds for a known load.
+
+### 1.10 Communications and faults
+
+- [ ] Per-device latency distribution, drop probability, multi-hour outages, stale values.
+- [ ] Vendor quirk profiles: slow ramps, ignoring commands below a charge level, late acknowledgements.
+- [ ] Command path: receive → delay → accept/reject/partial → ramp → acknowledge.
+
+**Tests:**
+- [ ] Statistical: observed drop rate and latency distribution match configured values.
+- [ ] Unit: a device in an outage sends nothing and acknowledges nothing until the outage ends.
+- [ ] Unit: each vendor quirk behaves as configured (e.g. command below the charge threshold is rejected).
+- [ ] Property: every command gets at most one acknowledgement; acknowledgements reference valid command IDs.
+- [ ] Property: a device never reaches a setpoint faster than its ramp rate allows.
+
+### 1.11 Telemetry publisher
+
+- [ ] Report-by-exception per device: per-type change threshold plus heartbeat interval.
+- [ ] Threshold tightens automatically while a device is under dispatch.
+- [ ] One `TelemetryBatch` per region per publish interval; `MeterInterval` for every home every interval.
+- [ ] Backpressure: measure and expose publish lag; never drop silently.
+
+**Tests:**
+- [ ] Property: a device is reported whenever its value moves past the threshold, and at least once per heartbeat interval.
+- [ ] Property: no device is reported twice in the same batch.
+- [ ] Property: batch sequence numbers per region are gapless and increasing.
+- [ ] Conservation: the sum of `MeterInterval` energies equals the integral of each home's simulated net load over the interval.
+- [ ] Unit: dispatched devices report at the tightened rate and return to normal afterward.
+- [ ] Integration: under a deliberately slow broker, publish lag is reported and no batch is lost.
+- [ ] Reconstruction: a subscriber that rebuilds device state from batches tracks the true state within the threshold at all times.
+
+### 1.12 Clock, scenarios and snapshots
+
+- [ ] Scenario files (JSON/YAML): start date, weather source and overrides, adoption levels, scripted events, seed.
+- [ ] Scenario runner applies scripted events at the correct sim time.
+- [ ] Snapshots: dump all state arrays to disk periodically; restore and continue or branch.
+
+**Tests:**
+- [ ] Unit: scenario files parse and validate; invalid files fail with clear errors.
+- [ ] Unit: scripted events fire at exactly their sim time at every clock speed.
+- [ ] Determinism: run to T, snapshot, restore, continue → identical to an uninterrupted run.
+- [ ] Round trip: snapshot → restore → snapshot gives identical bytes.
+- [ ] Unit: branching from a snapshot with a changed event diverges only after that event.
+
+### 1.13 Validation against reality
+
+- [ ] Compare the normalized load shape of the simulated city with EIA-930 hourly demand for Avista's balancing area, especially for June 2021 and January 2024.
+- [ ] Sanity ranges: annual kWh per home, daily peak timing, winter vs summer peak ratio.
+
+**Tests (`Validation` category, nightly):**
+- [ ] Correlation between simulated and real normalized hourly shapes above a set threshold for each validation period.
+- [ ] Simulated daily peak hour within a set window of the real one.
+- [ ] Annual energy per home within the expected range.
+- [ ] Results written to a report artifact with plots, so drift over time is visible.
+
+### 1.14 Event-driven engine
+
+Only start once the reference engine passes all tests above.
+
+- [ ] Per-region `PriorityQueue<int, long>` keyed by each home's next event time.
+- [ ] Next-event calculation per device: time until the thermostat limit (solve the exponential), battery limits, EV departure or full charge, schedule changes.
+- [ ] Weather updates as broadcast events: recalculate next events for all homes in one vectorized pass.
+- [ ] Broadcast dispatch and frequency events handled the same way.
+- [ ] Running totals updated by deltas; recomputed from scratch periodically.
+
+**Tests:**
+- [ ] `Equivalence`: same scenario and seed through both engines; each home's trajectory and every circuit total match at checkpoints within tolerance. Small cases every push; full Spokane nightly.
+- [ ] Analytical: computed next-event times match brute-force stepping to the step size.
+- [ ] Property: no home is ever skipped past one of its real events.
+- [ ] Property: incremental totals match a from-scratch recompute within tolerance at all checkpoints.
+- [ ] Unit: a home with no upcoming events isn't touched between broadcasts.
+- [ ] Determinism: identical results across thread counts.
+
+### 1.15 Performance
+
+- [ ] BenchmarkDotNet suites for each step kernel, the publisher and the event queue.
+- [ ] Live OpenTelemetry metrics: tick duration, home-steps per second, events processed, messages per second, publish lag.
+- [ ] Scale runs at 10,000, 100,000 and 1,000,000 homes, tracked as ongoing benchmarks.
+- [ ] Profiling guides with `dotnet-trace` and `dotnet-counters` in `docs/`.
+
+**Tests:**
+- [ ] Zero-allocation assertions on every step kernel.
+- [ ] Regression gate against the stored baseline (smoke on PRs, full nightly).
+- [ ] Throughput floors for both engines at each scale.
+- [ ] Publish lag stays bounded during a burst scenario (simultaneous dispatch across the city).
+
+### Phase 1 done when
+
+- [ ] The reference engine runs Spokane (~100,000 homes) through a heat-dome week and publishes valid batches end to end.
+- [ ] Every model has analytical, property and conservation tests, all green.
+- [ ] Determinism, golden and snapshot tests pass across thread counts.
+- [ ] The event-driven engine passes the full equivalence suite against the reference engine.
+- [ ] Validation suite shows the simulated load shape lines up with EIA-930 for the validation periods.
+- [ ] A 1,000,000-home run completes with publish lag under control.
+- [ ] Coverage and mutation-score gates are met on `Sim.Core` and `Sim.Grid`.
+
+---
+
+## Open questions
+
+- Market framing for later phases: counterfactual "Spokane in an RTO" with imported RTO prices, or the utility running its own VPP? (Doesn't block Phase 0/1.)
+- Whether smart thermostats count as qualifying devices under BAAJA-style rules: build it as a config toggle.
+- How many real home batteries clear the 5 kW per-device threshold: research before setting adoption defaults.
+- OpenDSS through .NET bindings or a Python pandapower sidecar for detailed power flow.

@@ -1,0 +1,200 @@
+# CONTINUITY — Spokane VPP
+
+Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
+this file (provenance tags, anti-bloat, supersede-don't-rewrite).
+
+**Current state:** `PLAN.md` 0.1 scaffolded and committed on branch `main`.
+`SpokaneVpp.sln` (legacy format, flat) with 22 projects. Verified: `--no-incremental` build
+produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
+`dotnet format --verify-no-changes` exit 0. Phase 0.2 (CI) onward not started.
+
+---
+
+## [PLANS]
+
+- `2026-12-09T01:54Z` [USER] Scope is `PLAN.md` Phase 0 (Foundations) and Phase 1 (Simulation).
+  Later phases — VPP server, market/settlement, dashboard, scale proof — are out of scope but must
+  plug in without rework.
+- ~~`2026-12-09T01:54Z` [CODE] Next unstarted item is `PLAN.md` 0.1 ...~~ **SUPERSEDED**
+  `2026-12-09T02:40Z`: 0.1 is scaffolded and green. See [PROGRESS].
+- ~~`2026-12-09T01:54Z` [ASSUMPTION] Phase 0.1 has not been authorized to start ...~~
+  **SUPERSEDED** `2026-12-09T02:40Z` [USER]: the user authorized continuing with setup.
+- `2026-12-09T02:40Z` [CODE] Next unstarted item is `PLAN.md` 0.2 (CI pipeline: GitHub Actions
+  push/PR/nightly tiers, coverage publication, `buf breaking`). 0.3 decision records should land
+  alongside it - `docs/decisions/` is empty and eight `[ASSUMPTION]` decisions now need records.
+
+## [DECISIONS]
+
+- `2026-12-09T01:54Z` [USER] Replace the inherited `AGENTS.md` with a VPP-specific one and set the
+  toolchain policy. Done — `AGENTS.md` rewritten (255 lines).
+- `2026-12-09T01:54Z` [TOOL] The previous `C:\Code\VPP\AGENTS.md` was **byte-identical** to
+  `C:\Code\ffs-planner\AGENTS.md` (`diff -q` silent). It was that repo's file, carrying its
+  repo-specific sections: native MetaHuman generation via `D:\UE_5.8` and COLMAP dense
+  reconstruction via `tools/metahuman/Dockerfile.*`. Neither applies here — `D:\UE_5.8` does not
+  exist on this machine and `C:\Code\VPP\tools\` does not exist, while
+  `C:\Code\ffs-planner\tools\metahuman\` does. The original remains intact at
+  `C:\Code\ffs-planner\AGENTS.md` (9165 bytes); nothing was lost.
+- `2026-12-09T01:54Z` [ASSUMPTION] **Toolchain policy: .NET host-native, everything else
+  containerized.** Supersedes the inherited blanket container-first rule. Reproducibility for .NET
+  comes from `global.json` (`rollForward: disable`), central package management plus committed
+  `packages.lock.json` restored with `--locked-mode`, and deterministic builds — not from a build
+  container. Containers remain mandatory for Aspire-orchestrated infra (Mosquitto, TimescaleDB),
+  Testcontainers fixtures, `buf`, the Phase 1.7 data pipeline, and Phase 1.9 power flow. Installing
+  non-.NET system packages on the host stays forbidden.
+- `2026-12-09T01:54Z` [ASSUMPTION] **Docker boundary:** the `Unit`, `Property`, `Analytical`,
+  `Golden`, `Determinism`, `Equivalence`, `Metamorphic`, `Statistical`, `Contract` and
+  `Architecture` categories must never require Docker. Motivated by the engine being down while
+  host `dotnet` worked; also keeps `PLAN.md` 0.2's CI tiering honest.
+
+- `2026-12-09T02:40Z` [ASSUMPTION] **TFM `net11.0`; `global.json` pins SDK `11.0.100` with
+  `rollForward: disable`.** Only 9.0.302 and 11.0.100 are installed - there is no .NET 10 SDK on
+  this machine. See the Aspire risk under [DISCOVERIES].
+- `2026-12-09T02:40Z` [ASSUMPTION] **`AnalysisLevel` = `latest-recommended`, not `latest-all`.**
+  `PLAN.md` 0.1 says "strict"; `latest-all` plus `TreatWarningsAsErrors` on an empty repo gives no
+  signal about real noise. Revisit once `Sim.Core` has real code and raise it deliberately.
+- `2026-12-09T02:40Z` [ASSUMPTION] **xUnit v2 (2.9.3), not xunit.v3.** v3 needs `OutputType=Exe`
+  test projects and `Verify.XunitV3`; adopting it mid-scaffold risked a broken combination for no
+  Phase 0.1 benefit. v3 is the actively developed line - worth a decision record before Phase 1
+  test volume makes migration expensive.
+- `2026-12-09T02:40Z` [ASSUMPTION] Test packages are declared once in `tests/Directory.Build.props`
+  and flow to all ten test projects; versions live only in `/Directory.Packages.props`. The `xunit`
+  template hard-codes versions in the csproj, which collides with central package management
+  (NU1008), so test projects were created as `classlib`.
+- `2026-12-09T02:40Z` [ASSUMPTION] **LF line endings everywhere**, enforced by `.editorconfig`
+  (`end_of_line = lf`), `.gitattributes` (`* text=auto eol=lf`) and `git config core.autocrlf false`.
+- `2026-12-09T02:40Z` [ASSUMPTION] `AppHost` and `Dashboard` are plain console stubs. `AppHost`
+  becomes a real Aspire host in 0.6; `Dashboard` becomes a web app when it has content. Creating
+  them as Aspire/web projects now would have pulled tooling that is not yet settled.
+- `2026-12-09T02:40Z` [ASSUMPTION] Per-project `TargetFramework`/`Nullable`/`ImplicitUsings` were
+  stripped from all 22 csproj files; `Directory.Build.props` is the single owner.
+- `2026-12-09T02:40Z` [USER] **Not committed.** Repo initialized but no commit made - the user has
+  not asked for one.
+
+## [PROGRESS]
+
+- `2026-12-09T03:35Z` [USER] **Solution file is `SpokaneVpp.sln` (legacy format), per `PLAN.md` 0.1
+  read literally.** On SDK 11.0.100 `dotnet new sln` now defaults to **`.slnx`** (XML); the first
+  scaffold produced `SpokaneVpp.slnx` and an earlier report of mine wrongly called it `.sln`.
+  Use `-f sln` to get the legacy format.
+- `2026-12-09T03:35Z` [TOOL] **`dotnet sln add` into a legacy `.sln` is unreliable on SDK 11.0.100
+  unless `--in-root` is used.** Default (directory-nested) adds printed "added to the solution" but
+  persisted only 7 of 22, with a bogus `Solution folder 'src' already contains a project with the
+  filename ...` error; `--solution-folder src|tests|benchmarks` silently persisted 10 of 22.
+  `--in-root` persisted all 22. Cost: the solution has no IDE folder grouping. `.slnx` handled
+  nesting correctly with all 22, so switching back is the fix if grouping is ever wanted.
+- `2026-12-09T03:35Z` [TOOL] **Verification lesson.** `dotnet build` reported `exit 0 / 0 Errors`
+  twice against a solution containing 0 and then 10 projects - a pass that means nothing. Always
+  assert the project count (`dotnet sln list | grep -c csproj`) and, on a `--no-incremental` build,
+  the number of produced assemblies (`grep -F -c ' -> '`), not just the exit code.
+
+- `2026-12-09T02:40Z` [TOOL] `PLAN.md` 0.1 scaffolded: `git init` (branch `main`),
+  `SpokaneVpp.sln` + 22 projects in the exact layout from `PLAN.md`, `global.json`,
+  `Directory.Build.props`, `Directory.Packages.props`, `tests/Directory.Build.props`,
+  `.editorconfig`, `.gitignore`, `.gitattributes`, project references wired to the intended
+  layering, and `Architecture.Tests` implementing all four dependency rules from `PLAN.md` 0.1.
+- `2026-12-09T02:40Z` [TOOL] Verified: `dotnet build` exit 0, **0 warnings 0 errors**;
+  `dotnet test` exit 0, **5 passed 0 failed**; `dotnet format --verify-no-changes` exit 0.
+
+- `2026-12-09T01:54Z` [TOOL] Read `PLAN.md` and `AGENTS.md` in full. Verified against source:
+  15 test categories, 5 clock modes, 9 reference-engine step stages.
+- `2026-12-09T01:54Z` [TOOL] Wrote `AGENTS.md` via scratchpad + `cp`. A quoted bash heredoc failed
+  on the file's apostrophes (`unexpected EOF while looking for matching '`); the scratchpad route
+  worked. Use it for multi-line prose files.
+
+## [DISCOVERIES]
+
+- `2026-12-09T02:40Z` [TOOL] **Phase 0.6 risk.** Aspire is at v13 and its docs state "The .NET
+  10.0 SDK is required for C# AppHosts" (<https://aspire.dev/get-started/prerequisites.md>), while
+  "Aspire can run applications targeting .NET 8.0 or later". Installed SDKs are 9.0.302 and
+  11.0.100 - no 10.x. UNCONFIRMED whether 11.0.100 satisfies that requirement (the wording says
+  "10.0", not "10.0 or later"). This supersedes the earlier UNCONFIRMED framing. Resolve before
+  0.6; may require a side-by-side .NET 10 SDK install, which is a user decision.
+- `2026-12-09T02:40Z` [TOOL] The Aspire CLI is not installed and `dotnet new list aspire` finds no
+  templates. Not needed until 0.6.
+- `2026-12-09T03:05Z` [CODE] **SUPERSEDES the entry below.** All FOUR dependency rules are now
+  negative-tested, not just the Sim->Vpp one. Temporary violations made each fail naming its
+  offending type: `Contracts.TempV2` (Contracts depending on Sim.Core), `Vpp.Ingest.TempV3`
+  (Vpp on Sim.Core), `Sim.Core.TempV4` (Sim.Core on System.Data.Common), and
+  `Sim.Core.TempViolation` (Sim on Vpp). All reverted; 5/5 green, build 0W/0E, format exit 0.
+- `2026-12-09T03:05Z` [CODE] `Every_inspected_assembly_contains_types` **cannot fire for a deleted
+  marker**: `typeof(global::Contracts.AssemblyMarker)` makes removal a compile error (verified -
+  `error CS0400`, build exit 1). It is only a live guard if the rules are refactored to resolve
+  assemblies by name. The test's doc comment and all ten marker doc comments overstated this and
+  have been corrected.
+- `2026-12-09T03:05Z` [CODE] Fixed: `tests/Directory.Build.props` set `IsTestProject=true` on
+  `Tests.Shared`, a shared library with no tests, so `dotnet test` probed it. Now overridden to
+  `false` in its csproj; `dotnet test` no longer touches it.
+- ~~`2026-12-09T03:05Z` [ASSUMPTION] Interpretation needing a decision ...~~ **SUPERSEDED**
+  `2026-12-09T03:20Z` [USER]: **enforce `PLAN.md` literally.** `ServiceDefaults` reference removed
+  from `Vpp.Ingest`, which now references `Contracts` only. The rule is renamed
+  `Vpp_talks_only_through_contracts` and forbids every in-solution assembly except `Contracts`
+  (`Sim.*`, `Market.Sim`, `Dashboard`, `ServiceDefaults`). Negative-tested: re-adding the
+  `ServiceDefaults` reference fails the rule with `offending types: Vpp.Ingest.TempSd`; reverted,
+  5/5 green.
+- `2026-12-09T03:20Z` [CODE] **Phase 0.6 consequence of the above, unresolved.** `PLAN.md` 0.6
+  wants `ServiceDefaults` to supply OpenTelemetry, health checks and shared config to the services,
+  and `Vpp.Ingest` is one of them. Under literal enforcement it cannot reference `ServiceDefaults`,
+  so 0.6 must either configure OTel/health inside `Vpp.Ingest` itself, or carve `ServiceDefaults`
+  out as infrastructure with an explicit decision record amending this rule. Do not quietly re-add
+  the reference - the rule will fail and that is intended.
+- `2026-12-09T03:20Z` [CODE] Note: `PLAN.md`'s sentence names only `Vpp.*`, so `Market.Sim` and
+  `Dashboard` keep their `ServiceDefaults` references; no plan rule covers them.
+- `2026-12-09T03:05Z` [ASSUMPTION] `InvariantGlobalization=true` is set in
+  `Directory.Build.props`. Good for determinism, but it changes culture-sensitive string and number
+  behaviour - revisit before Phase 1.7 parses NOAA/Census/ResStock files.
+- `2026-12-09T03:05Z` [TOOL] `packages.lock.json` verified: 22 on disk, 0 matched by
+  `git check-ignore`, so the lock files `AGENTS.md` says must be committed actually will be.
+- `2026-12-09T02:40Z` [CODE] **Architecture rules were proven non-vacuous.** A temporary
+  `Sim.Core -> Vpp.Ingest` reference plus a type touching it made
+  `Sim_never_depends_on_vpp_market_or_dashboard` fail with `offending types: Sim.Core.TempViolation`;
+  reverting restored 5/5 green. NetArchTest reports a rule over zero types as a *pass*, so
+  `Every_inspected_assembly_contains_types` guards the suite and each src project carries an
+  `AssemblyMarker` type.
+- `2026-12-09T02:40Z` [TOOL] The format gate earns its place: it caught a UTF-8 BOM on all six
+  template `Program.cs` files, CRLF endings written by Python, and a `.editorconfig` naming rule of
+  mine that was too broad (`private static readonly` fields flagged IDE1006 for missing `_`).
+  Fixed the rule - specific modifier-bearing naming rules must precede the general private-field
+  rule, because .NET naming rules match in file order.
+- `2026-12-09T02:40Z` [TOOL] `dotnet package search --format json` returns all versions ascending
+  under `searchResult[].packages[].version` - there is no `latestVersion` field. Prefer
+  `dotnet add package`, which resolves latest stable from the feed and writes the version into
+  `Directory.Packages.props` under central package management.
+
+- `2026-12-09T01:54Z` [TOOL] Host toolchain: `dotnet` **11.0.100** working; `git` 2.49.0.windows.1;
+  Docker CLI 28.1.1 present but the **Linux engine is not running** —
+  `open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified`.
+- `2026-12-09T01:54Z` [TOOL] Upstream, on containerizing the .NET side: Microsoft ships
+  `microsoft/aspire-devcontainer` and documents Aspire in Dev Containers via Docker-in-Docker, at a
+  stated cost of startup/IO overhead, extra CPU/memory/storage, elevated privileges, and nested
+  networking dependent on DinD config. Testcontainers documents the sibling-container pattern for
+  running inside a container: mount `/var/run/docker.sock.raw`, set
+  `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal` on Docker Desktop, with
+  `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE` for Ryuk.
+  Sources: <https://learn.microsoft.com/en-us/dotnet/aspire/get-started/dev-containers>,
+  <https://github.com/microsoft/aspire-devcontainer>, <https://dotnet.testcontainers.org/dind/>.
+- `2026-12-09T02:10Z` [TOOL] **SUPERSEDES** the entry above as first written. It originally claimed
+  "Aspire does not run project resources in containers today — only container resources," sourced
+  from a search-result synthesis rather than the primary page. Fetching the primary page
+  contradicts it: the page "assumes resources will run in containers and discusses how to manage
+  Docker-in-Docker for this purpose." The claim is withdrawn and has been removed from `AGENTS.md`.
+  The DinD *cost* quotes above are confirmed verbatim against the primary page, plus one more: "the
+  maintained template requests 8 CPUs, 32 GB of memory, and 64 GB of storage." The host-native
+  decision stands on those costs and on `global.json` reproducibility, not on the withdrawn claim.
+- `2026-12-09T02:10Z` [TOOL] `learn.microsoft.com/en-us/dotnet/aspire/*` now **301-redirects** to
+  `aspire.dev`. Cite `https://aspire.dev/get-started/dev-containers/`; `AGENTS.md` updated.
+- `2026-12-09T01:54Z` UNCONFIRMED — whether current Aspire tooling targets .NET 11.0.100; the
+  material found referenced .NET 10. Resolve against upstream before pinning `global.json`.
+- `2026-12-09T01:54Z` UNCONFIRMED — none of the container paths above have been executed on this
+  machine. With the daemon down, no image pull, DinD or socket-mount run has been validated here.
+
+## [OUTCOMES]
+
+- `2026-12-09T02:40Z` [TOOL] `PLAN.md` **0.1 complete** except its CI wiring, which is 0.2:
+  solution, layout, build props, central package management, analyzers, format gate and all four
+  architecture rules are in place and verified green. Remaining in Phase 0: 0.2 CI pipeline,
+  0.3 decision records for the conventions, 0.4 contracts/protobuf, 0.5 `SimTimeProvider`,
+  0.6 Aspire orchestration, 0.7 `Tests.Shared` content + Stryker + coverage thresholds.
+  `docs/decisions/` exists but is **empty** - every `[ASSUMPTION]` above needs a record there.
+- `2026-12-09T01:54Z` [TOOL] `AGENTS.md` replaced and verified: 255 lines, zero hits for
+  `metahuman|UE_5.8|COLMAP|Codex|ffs-`. `.agent/CONTINUITY.md` created (this file). No source code
+  exists yet, so no build, lint or test has been run — nothing to run them against.

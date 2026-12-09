@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "contracts": {
+        "type": "Project"
+      },
+      "servicedefaults": {
+        "type": "Project"
+      },
+      "sim.core": {
+        "type": "Project",
+        "dependencies": {
+          "Vpp.Ingest": "[1.0.0, )"
+        }
+      },
+      "vpp.ingest": {
+        "type": "Project",
+        "dependencies": {
+          "Contracts": "[1.0.0, )",
+          "ServiceDefaults": "[1.0.0, )"
+        }
+      }
+    }
+  }
+}
