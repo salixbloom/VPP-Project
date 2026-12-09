@@ -612,9 +612,12 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   exactly - a same-repo PR fires both events, so the push run on the feature branch passes
   `build-test` and skips the other two (not a PR event, ref not develop/main), while the
   `pull_request` run executes all three. So **`docker-tests` and `benchmark-smoke` have now
-  actually executed and passed** - the last unverified piece of the PR tier. The `develop` push
-  run (`ff3c95d`) was all green, which also confirms the `github.ref` conditions are right and the
-  multi-line folded-scalar `if:` is valid YAML (both previously flagged as unverified).
+  actually executed and passed** - the last unverified piece of the PR tier. That proves the
+  **`pull_request`** clause. It does NOT prove the `github.ref` push clause: the owner's "all green"
+  on the `develop` push (`ff3c95d`) does not distinguish three jobs passing from one passing and two
+  skipping, and only the latter would mean the `github.ref` conditions are wrong. The folded-scalar
+  `if:` is at least valid YAML, since a malformed job-level `if` would have failed the whole
+  workflow rather than going green. **`github.ref` path still UNCONFIRMED.**
 - `2026-12-09T10:00Z` [USER] **The PR flow works end to end.** The owner squash-merged through the
   UI, producing `36c8b89 Record the bypassed-PR process failure (#1)` on `develop`. Note for
   future cleanup: a squash merge is NOT an ancestor of its feature branch, so
