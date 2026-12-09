@@ -94,11 +94,11 @@ Goal: a skeleton where every service starts, connects and passes a fake message 
 
 ### 0.1 Repository and build
 
-- [ ] Create `SpokaneVpp.sln` with the project layout below.
-- [ ] `Directory.Build.props`: nullable enabled, warnings as errors, shared `LangVersion`, deterministic builds.
-- [ ] `Directory.Packages.props`: central package management for all NuGet versions.
-- [ ] `.editorconfig` with formatting and analyzer rules; `dotnet format --verify-no-changes` in CI.
-- [ ] Enable .NET analyzers at a strict level.
+- [x] Create `SpokaneVpp.sln` with the project layout below.
+- [x] `Directory.Build.props`: nullable enabled, warnings as errors, shared `LangVersion`, deterministic builds.
+- [x] `Directory.Packages.props`: central package management for all NuGet versions.
+- [x] `.editorconfig` with formatting and analyzer rules; `dotnet format --verify-no-changes` in CI.
+- [x] Enable .NET analyzers at a strict level.
 
 ```
 SpokaneVpp.sln
@@ -134,7 +134,7 @@ SpokaneVpp.sln
 ```
 
 **Tests:**
-- [ ] `Architecture.Tests` enforce dependency rules:
+- [x] `Architecture.Tests` enforce dependency rules:
   - `Contracts` depends on nothing in the solution.
   - `Sim.*` never references `Vpp.*`, `Market.*` or `Dashboard`.
   - `Vpp.*` never references `Sim.*`; it only talks through `Contracts`.
@@ -150,19 +150,19 @@ SpokaneVpp.sln
 
 ### 0.3 Conventions (write as decision records)
 
-- [ ] **Sign convention**: positive kW = drawing from the grid; negative = exporting.
-- [ ] **Units**: kW, kWh, °C. No other units inside the system.
-- [ ] **Time**: sim time as `long` seconds since a fixed epoch, carried in every message. Never wall-clock time in sim logic.
-- [ ] **Step sizes**: 1 s device physics (reference engine); 5 min market/meter intervals.
-- [ ] **IDs**: `uint` IDs in messages; registry maps IDs to metadata.
-- [ ] **Hierarchy**: device → home (meter) → transformer → circuit (= sim region) → substation.
-- [ ] **Number types**: `float` for state; `double` for long-running accumulators (energy totals, ledgers).
-- [ ] **Randomness**: counter-based RNG (see 1.5).
-- [ ] **Telemetry**: report-by-exception plus heartbeat, batched per region.
+- [x] **Sign convention**: positive kW = drawing from the grid; negative = exporting.
+- [x] **Units**: kW, kWh, °C. No other units inside the system.
+- [x] **Time**: sim time as `long` seconds since a fixed epoch, carried in every message. Never wall-clock time in sim logic.
+- [x] **Step sizes**: 1 s device physics (reference engine); 5 min market/meter intervals.
+- [x] **IDs**: `uint` IDs in messages; registry maps IDs to metadata.
+- [x] **Hierarchy**: device → home (meter) → transformer → circuit (= sim region) → substation.
+- [x] **Number types**: `float` for state; `double` for long-running accumulators (energy totals, ledgers).
+- [x] **Randomness**: counter-based RNG (see 1.5).
+- [x] **Telemetry**: report-by-exception plus heartbeat, batched per region.
 
 **Tests:**
-- [ ] Unit tests for unit/sign helper functions (e.g. `ToGridImportKw`, interval energy from power).
-- [ ] Property test: converting power → energy → average power round-trips within tolerance.
+- [x] Unit tests for unit/sign helper functions (e.g. `ToGridImportKw`, interval energy from power).
+- [x] Property test: converting power → energy → average power round-trips within tolerance.
 
 ### 0.4 Contracts
 

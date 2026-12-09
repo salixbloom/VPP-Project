@@ -607,6 +607,32 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
 
 ## [OUTCOMES]
 
+- `2026-12-09T11:00Z` [USER] **`PLAN.md` 0.3 COMPLETE** - the fuller scope the owner asked for,
+  covering both halves of the section, not only the records.
+  **Records:** `docs/decisions/` now holds a README index, a template and **28 records**. 0001-0009
+  are the nine conventions `PLAN.md` 0.3 names; 0010-0028 back-fill the toolchain and process
+  decisions taken while building Phase 0 (AGENTS.md ownership, toolchain policy, Docker boundary,
+  TFM/SDK pin, analyzer level, xunit v3/MTP, coverage tooling, Verify licensing, line endings,
+  solution format, package management, assembly markers, the `Vpp.*` rule, branching, CI tiering,
+  commit authorship, InvariantGlobalization, CI host, and the 0.2 deferrals). Verified every index
+  link resolves and no record file is unlinked.
+  **Code and tests:** `PLAN.md` 0.3 also requires unit/sign helpers and two specific tests, which
+  had been easy to overlook as "records only". `src/Sim.Core/Units.cs` provides
+  `EnergyKwhFromPowerKw`, `AveragePowerKwFromEnergyKwh`, `ToGridImportKw`, `ToGridExportKw` and
+  `NetKwFromImportExport`. `tests/Sim.Core.Tests/UnitsTests.cs` adds **11 `Unit`** tests and
+  **4 `Property`** tests (CsCheck), including the required power -> energy -> average power
+  round-trip within a relative tolerance.
+  **Verified:** 22 tests green (11 Unit + 4 Property + 5 Architecture + 2 Contract), filters
+  discriminate per category, build 22 assemblies 0W/0E, format exit 0. **Non-vacuous:** breaking the
+  `ToGridImportKw` clamp failed 4 tests; reverted byte-identically.
+  These are the first `Unit` and `Property` category tests in the repo, so the push tier now
+  exercises more than architecture and contract rules.
+- `2026-12-09T11:00Z` [USER] **0.2's remaining items are deferred by decision**, recorded as
+  [0028](../docs/decisions/0028-phase-0-2-deferrals.md): coverage threshold/ReportGenerator (0.7),
+  Integration/EndToEnd tests having content (0.6), benchmark smoke *run* (1.15), nightly
+  benchmarks-with-regression and Stryker (1.15/0.7), mutation and benchmark artifacts, and
+  `buf breaking` actually running (0.4). `PLAN.md` 0.1 and 0.3 checkboxes are now ticked; **0.2's
+  are deliberately left unticked** because it is roughly 2 of 5.
 - `2026-12-09T10:20Z` [USER] **`PLAN.md` 0.2: the workflows that exist are verified green on real
   runners, but 0.2 as specified is NOT complete - roughly 2 of its 5 checkboxes.** Corrected from
   an earlier "0.2 is COMPLETE" claim, which conflated "my workflows run" with "the plan's
@@ -639,10 +665,10 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   `develop`. GitHub does NOT auto-delete merged head branches here, so feature branches need
   deleting manually - and always compare content (`git diff --name-only`) rather than ancestry
   first, since a squash commit is never an ancestor of its branch.
-- `2026-12-09T10:20Z` [CODE] **Next: `PLAN.md` 0.3** (decision records). `docs/decisions/` is still
-  EMPTY while roughly 25 `[ASSUMPTION]`/`[USER]` decisions are logged in this file - the largest
-  outstanding debt in Phase 0. After that: 0.4 contracts/protobuf (which also unblocks `proto.yml`),
-  0.5 `SimTimeProvider`, 0.6 Aspire orchestration, 0.7 `Tests.Shared` + Stryker + coverage gates.
+- ~~`2026-12-09T10:20Z` [CODE] Next: `PLAN.md` 0.3 (decision records) ...~~ **DONE**
+  `2026-12-09T11:00Z`: see [OUTCOMES]. Next is **0.4** (contracts/protobuf), which also finally
+  triggers `proto.yml`; then 0.5 `SimTimeProvider`, 0.6 Aspire orchestration, 0.7 `Tests.Shared`
+  content + Stryker + coverage gates.
 - `2026-12-09T10:00Z` [USER] **`PLAN.md` 0.2 push and PR tiers are now FULLY VERIFIED on real
   runners.** Owner's report on a PR into `develop`: **4 passed, 2 skipped**, which decomposes
   exactly - a same-repo PR fires both events, so the push run on the feature branch passes

@@ -1,0 +1,55 @@
+# Decision records
+
+One file per decision. Numbered sequentially, never renumbered, never deleted - a decision that
+stops being true is **superseded** by a new record, and the old one is marked as such with a link.
+This mirrors the supersede-don't-rewrite rule in `.agent/CONTINUITY.md`.
+
+`PLAN.md` 0.3 requires records for the project's conventions. This directory also back-fills the
+toolchain and process decisions taken while building Phase 0, because those are the ones a new
+contributor would otherwise have to reverse-engineer from config files.
+
+## Index
+
+### Conventions (PLAN.md 0.3)
+
+| # | Decision |
+|---|---|
+| [0001](0001-sign-convention.md) | Positive kW means drawing from the grid |
+| [0002](0002-units.md) | kW, kWh and degrees Celsius only |
+| [0003](0003-sim-time.md) | Sim time is `long` seconds since a fixed epoch |
+| [0004](0004-step-sizes.md) | 1 s device physics, 5 min market and meter intervals |
+| [0005](0005-ids.md) | `uint` IDs in messages, metadata in a registry |
+| [0006](0006-hierarchy.md) | device to home to transformer to circuit to substation |
+| [0007](0007-number-types.md) | `float` for state, `double` for accumulators |
+| [0008](0008-randomness.md) | Counter-based RNG, not sequential streams |
+| [0009](0009-telemetry.md) | Report-by-exception plus heartbeat, batched per region |
+
+### Toolchain and process (back-filled)
+
+| # | Decision |
+|---|---|
+| [0010](0010-agents-md-ownership.md) | A VPP-specific `AGENTS.md` replaces the inherited one |
+| [0011](0011-toolchain-policy.md) | .NET runs on the host, everything else in a container |
+| [0012](0012-docker-boundary.md) | Core test categories must never require Docker |
+| [0013](0013-target-framework-and-sdk-pin.md) | `net11.0`, SDK pinned to 11.0.100 |
+| [0014](0014-analyzer-level.md) | `AnalysisLevel` is `latest-all` |
+| [0015](0015-test-framework.md) | xUnit v3 on Microsoft.Testing.Platform, no VSTest |
+| [0016](0016-coverage-tooling.md) | Coverage via `coverlet.console` as a pinned local tool |
+| [0017](0017-snapshot-testing.md) | Verify, under the publisher's SmallRevenue exemption |
+| [0018](0018-line-endings.md) | LF everywhere, snapshots exempt from normalisation |
+| [0019](0019-solution-file-format.md) | Legacy `.sln`, projects added flat |
+| [0020](0020-package-management.md) | Central package management with committed lock files |
+| [0021](0021-assembly-markers.md) | An `AssemblyMarker` type per source project |
+| [0022](0022-vpp-contracts-only.md) | `Vpp.*` may reference only `Contracts` |
+| [0023](0023-branching-and-merges.md) | `feature/**` to `develop` (squash) to `main` |
+| [0024](0024-ci-tiering.md) | CI tiers, trait filters and the exit-code-8 problem |
+| [0025](0025-commit-authorship.md) | Commits authored with the ID-based GitHub noreply address |
+| [0026](0026-invariant-globalization.md) | `InvariantGlobalization` is enabled |
+| [0027](0027-ci-host.md) | GitHub is the CI host; GitLab is abandoned in place |
+| [0028](0028-phase-0-2-deferrals.md) | Four `PLAN.md` 0.2 items are deliberately deferred |
+
+## Adding a record
+
+Copy [`0000-template.md`](0000-template.md), take the next number, add a row above. Keep it short:
+the decision and *why*, plus what it costs. If a record changes a rule in `AGENTS.md` or `PLAN.md`,
+update that file in the same commit.
