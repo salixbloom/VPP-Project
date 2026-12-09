@@ -607,6 +607,25 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
 
 ## [OUTCOMES]
 
+- `2026-12-09T10:00Z` [USER] **`PLAN.md` 0.2 push and PR tiers are now FULLY VERIFIED on real
+  runners.** Owner's report on a PR into `develop`: **4 passed, 2 skipped**, which decomposes
+  exactly - a same-repo PR fires both events, so the push run on the feature branch passes
+  `build-test` and skips the other two (not a PR event, ref not develop/main), while the
+  `pull_request` run executes all three. So **`docker-tests` and `benchmark-smoke` have now
+  actually executed and passed** - the last unverified piece of the PR tier. The `develop` push
+  run (`ff3c95d`) was all green, which also confirms the `github.ref` conditions are right and the
+  multi-line folded-scalar `if:` is valid YAML (both previously flagged as unverified).
+- `2026-12-09T10:00Z` [USER] **The PR flow works end to end.** The owner squash-merged through the
+  UI, producing `36c8b89 Record the bypassed-PR process failure (#1)` on `develop`. Note for
+  future cleanup: a squash merge is NOT an ancestor of its feature branch, so
+  `git merge-base --is-ancestor` reports "not merged" even when the content has landed - check
+  `git diff --name-only` instead before deleting a branch. Verified 0 differing files, then
+  deleted `feature/pr-flow-correction` locally and remotely.
+- `2026-12-09T10:00Z` [CODE] **Still unverified in 0.2:** `nightly.yml` has never run (needs a
+  `workflow_dispatch` or the first 09:00 UTC cron; it now targets `develop` since that is default),
+  and `proto.yml` has never triggered (needs a `.proto`/`buf.yaml`, arriving with 0.4). The earlier
+  missing `pull_request` run remains **unexplained** - it is no longer blocking, since both paths
+  are green, but it is not solved and would matter for required status checks.
 - `2026-12-09T08:20Z` [USER] **`PLAN.md` 0.2 is PARTIALLY VERIFIED on real runners - the first
   genuine proof.** The owner reports both GitHub Actions runs "finished without errors". Those were
   the two push-triggered runs (commits `ad39b7b` and `cdbb97f`); on a push to `main` the only
