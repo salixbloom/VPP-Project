@@ -30,13 +30,27 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 
 ## [DECISIONS]
 
+- `2026-12-09T06:35Z` [CODE] **Undoing the authorship rewrite is no longer cheap.** `main` is
+  published at `8b82737`, so reverting to `backup-pre-author-rewrite`, or redoing the rewrite with
+  a different address, now requires a **force-push** to a published branch rather than a local
+  reset. The window in which this was free closed at the first push. If
+  `bloomronan02@gmail.com` turns out not to be the right address for GitLab attribution, that
+  force-push is the cost. The pre-rewrite history exists ONLY on this machine - it was deliberately
+  not pushed, so there is no remote copy of it (file content is identical either way; only author
+  metadata differs).
+
 - `2026-12-09T06:20Z` [USER] Remote is **GitLab**: `git@gitlab.com:salixbloom/vpp-project.git`.
   Local identity set to `Willow Bloom <bloomronan02@gmail.com>`. Pushed `main` -> `31443d0`;
   remote and local HEAD match. SSH auth works; the repo was empty before the push.
 - `2026-12-09T06:20Z` [USER] **Commit authorship rewritten before the first push.** All 8 existing
-  commits had been authored `salixbloom@users.noreply.github.com`. GitLab attributes commits to an
-  account by email, so a GitHub noreply address would have left every commit unattributed - the
-  wrong outcome for a resume project. Rewritten with `git filter-branch --env-filter` to
+  commits had been authored `salixbloom@users.noreply.github.com`. Justification, now checked
+  rather than asserted: GitLab docs confirm email IS used for commit matching - "Making your email
+  non-public does not prevent it from being used for commit matching"
+  (<https://docs.gitlab.com/ee/user/profile/>) - and a `@users.noreply.github.com` address is
+  almost certainly not on the owner's GitLab account, so matching would fail and every commit on a
+  resume project would show unattributed. UNCONFIRMED: whether GitLab requires the address to be
+  *verified* for attribution; the docs do not say. The original claim here stated the attribution
+  mechanism with more certainty than had been established. Rewritten with `git filter-branch --env-filter` to
   `bloomronan02@gmail.com`; the **tree hash is identical before and after**
   (`5fa86b7b63992f04c56d727f453b76ea560f3db7`), so no file content changed. Original history kept
   locally at branch **`backup-pre-author-rewrite`** (old HEAD `910c598`) and NOT pushed. Delete it
