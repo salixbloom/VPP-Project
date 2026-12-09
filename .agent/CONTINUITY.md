@@ -3,7 +3,9 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** `PLAN.md` 0.1 scaffolded and committed on branch `main`.
+**Current state:** `PLAN.md` 0.1 and 0.2 committed and **pushed** to
+`git@gitlab.com:salixbloom/vpp-project.git` (branch `main`). **The 0.2 CI does not run there** -
+see the GitLab/GitHub Actions blocker in [DISCOVERIES]. `PLAN.md` 0.1 scaffolded on branch `main`.
 `SpokaneVpp.sln` (legacy format, flat) with 22 projects. Verified: `--no-incremental` build
 produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 `dotnet format --verify-no-changes` exit 0. Phase 0.2 (CI) onward not started.
@@ -27,6 +29,18 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   a `.proto` and `buf.yaml` exist.
 
 ## [DECISIONS]
+
+- `2026-12-09T06:20Z` [USER] Remote is **GitLab**: `git@gitlab.com:salixbloom/vpp-project.git`.
+  Local identity set to `Willow Bloom <bloomronan02@gmail.com>`. Pushed `main` -> `31443d0`;
+  remote and local HEAD match. SSH auth works; the repo was empty before the push.
+- `2026-12-09T06:20Z` [USER] **Commit authorship rewritten before the first push.** All 8 existing
+  commits had been authored `salixbloom@users.noreply.github.com`. GitLab attributes commits to an
+  account by email, so a GitHub noreply address would have left every commit unattributed - the
+  wrong outcome for a resume project. Rewritten with `git filter-branch --env-filter` to
+  `bloomronan02@gmail.com`; the **tree hash is identical before and after**
+  (`5fa86b7b63992f04c56d727f453b76ea560f3db7`), so no file content changed. Original history kept
+  locally at branch **`backup-pre-author-rewrite`** (old HEAD `910c598`) and NOT pushed. Delete it
+  once the rewrite is confirmed good.
 
 - `2026-12-09T05:40Z` [ASSUMPTION] **Runners are `ubuntu-latest`** (speed and cost) while
   development is on Windows. For a project whose headline guarantee is bit-identical determinism
@@ -152,6 +166,22 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   worked. Use it for multi-line prose files.
 
 ## [DISCOVERIES]
+
+- `2026-12-09T06:20Z` [CODE] **BLOCKER: the entire 0.2 CI is GitHub Actions and will NEVER run on
+  GitLab.** GitLab does not execute `.github/workflows/*.yml`; it runs `.gitlab-ci.yml`. `PLAN.md`
+  0.2 explicitly specifies "GitHub Actions workflow", which conflicts with the remote the owner
+  actually uses. The three workflows are committed and pushed but are inert. Options: translate to
+  `.gitlab-ci.yml` (CI runs where the code lives); mirror to GitHub and let Actions run there; or
+  keep both and pay the double-maintenance cost. `PLAN.md` 0.2 needs amending either way.
+  **Not decided - no work done on a translation yet.**
+- `2026-12-09T06:20Z` [TOOL] **A translation cannot be 1:1 - the compute budget forbids it.**
+  GitLab docs: "Free tier namespaces receive 400 compute minutes per month." The current design is
+  a per-push job, three per-PR jobs, and a **daily** nightly full suite; a ~5-minute nightly alone
+  is ~150 min/month, so pushes plus PRs would exhaust 400 quickly. A GitLab port should reconsider
+  cadence (weekly rather than daily nightly, consolidated jobs) rather than copy the tiering
+  verbatim. Source: <https://docs.gitlab.com/ee/ci/pipelines/compute_minutes.html>.
+  UNCONFIRMED - whether GitLab requires identity/credit-card verification before shared runners
+  work on a free namespace; that page did not say.
 
 - `2026-12-09T06:00Z` [CODE] **CORRECTS the first 0.2 draft: the push tier was mis-tiered.** It
   excluded only `Integration` and `EndToEnd`, i.e. ran *everything else*, so `Validation` (nightly
