@@ -12,3 +12,8 @@
 # Generated city files and snapshots are binary (PLAN.md 1.1, 1.12).
 *.city     binary
 *.snapshot binary
+
+# Verify approved snapshots are compared byte for byte, BOM and line endings included.
+# Exempt them from eol normalisation so git never rewrites a snapshot and breaks the
+# comparison on another platform or after a .gitattributes change.
+*.verified.* -text

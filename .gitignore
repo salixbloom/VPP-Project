@@ -31,3 +31,8 @@ data/cache/
 ## OS
 Thumbs.db
 .DS_Store
+
+## Verify snapshot tooling: *.received.* are transient diffs from a failing snapshot
+## comparison and are never committed. *.verified.* ARE committed - they are the approved
+## snapshots, and PLAN.md forbids updating them silently.
+*.received.*

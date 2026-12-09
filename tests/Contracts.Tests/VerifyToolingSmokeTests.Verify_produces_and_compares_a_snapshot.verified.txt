@@ -1,0 +1,9 @@
+﻿{
+  Convention: positive kW = drawing from the grid,
+  Units: [
+    kW,
+    kWh,
+    degC
+  ],
+  SimTimeSeconds: 1800
+}

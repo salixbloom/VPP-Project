@@ -147,6 +147,21 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   capped at 12 months out. When it lapses every build fails SC021 again. Renew the date, switch to
   `OpenSource`, sponsor, or pin back to `Verify.XunitV3` 32.0.0 (pre-SponsorCheck, verified
   building). Put this in CI as a dated reminder when 0.2 lands.
+- `2026-12-09T05:10Z` [CODE] **Verify is now PROVEN working, not just referenced.** The earlier
+  entry claiming Verify was "enabled" rested only on a clean build - the same
+  "referenced != works" error already corrected for the coverage extension. A real snapshot test
+  (`tests/Contracts.Tests/VerifyToolingSmokeTests.cs`) now exercises the full path: first run
+  failed with `VerifyException` and wrote a `.received.txt` (proving Verify is active), the content
+  was inspected and approved to `.verified.txt`, and the suite went 7/7. Corrupting the approved
+  snapshot makes the test fail, so the comparison discriminates. Delete the smoke test once real
+  0.4 snapshot tests exist.
+- `2026-12-09T05:10Z` [TOOL] **Never hand-edit a Verify snapshot.** Verify emits UTF-8 **with BOM**
+  and **LF** endings, and compares byte for byte. Rewriting the file with Python dropped the BOM
+  and converted LF to CRLF, which kept the test red with identical visible text. The fix is to
+  delete the `.verified.*`, re-run, inspect the regenerated `.received.*`, and `mv` it so the exact
+  bytes are preserved. `.gitattributes` now carries `*.verified.* -text` so git never normalises a
+  snapshot, and `.gitignore` carries `*.received.*` so transient diffs are never committed.
+
 - `2026-12-09T04:50Z` [USER] **coverlet works under MTP - `PLAN.md`'s coverage tooling stands.**
   Authorised and installed `coverlet.console` 10.1.1 as a **local** tool (manifest at
   `dotnet-tools.json`, pinned, in-repo - nothing installed to the host's global tool set). Verified
