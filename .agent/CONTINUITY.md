@@ -3,9 +3,10 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** `PLAN.md` 0.1 and 0.2 committed and **pushed** to
-`git@gitlab.com:salixbloom/vpp-project.git` (branch `main`). **The 0.2 CI does not run there** -
-see the GitLab/GitHub Actions blocker in [DISCOVERIES]. `PLAN.md` 0.1 scaffolded on branch `main`.
+**Current state:** `PLAN.md` 0.1 and 0.2 committed on `main`. Primary remote is **GitHub**:
+`origin` = `git@github.com-salixbloom:salixbloom/VPP-Project.git`, so the `.github/workflows/*`
+from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendment after all.
+`gitlab` remains as a secondary remote whose `main` has DIVERGED - see [DECISIONS].
 `SpokaneVpp.sln` (legacy format, flat) with 22 projects. Verified: `--no-incremental` build
 produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 `dotnet format --verify-no-changes` exit 0. Phase 0.2 (CI) onward not started.
@@ -29,6 +30,31 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   a `.proto` and `buf.yaml` exist.
 
 ## [DECISIONS]
+
+- `2026-12-09T07:30Z` [USER] **GitHub is primary; account is `salixbloom`; noreply address in
+  use.** Resolved the identity split: `~/.ssh/config` already had a `github.com-salixbloom` host
+  alias (`IdentityFile ~/.ssh/id_ed25519_salixbloom`, `IdentitiesOnly yes`) which authenticates as
+  **`salixbloom`**, while the DEFAULT key authenticates as `Sinuboh`. The remote therefore must use
+  the alias host: `git@github.com-salixbloom:salixbloom/VPP-Project.git`. Plain
+  `git@github.com:salixbloom/...` fails, because the default key is the wrong account's.
+  `git ls-remote origin` exit 0, repo empty as expected.
+- `2026-12-09T07:30Z` [USER] **Authorship rewritten a second time: gmail -> noreply.** All 12
+  commits are now `Willow Bloom <salixbloom@users.noreply.github.com>`; the tree hash is identical
+  before and after (`ff62d17864481b80bb5689e3eec32ae2c546954e`) and `bloomronan02@gmail.com` no
+  longer appears anywhere in history (0 matches). The repo-local `user.name`/`user.email` overrides
+  were REMOVED so identity now comes from global `C:/Users/bloom/.gitconfig` - one source of truth.
+  Backup refs kept locally, not pushed: `backup-pre-author-rewrite` (original noreply history, old
+  HEAD `910c598`) and `backup-gmail-authorship` (gmail history, old HEAD `6f4b679`).
+- `2026-12-09T07:30Z` [CODE] **`gitlab/main` has diverged and still contains the personal email.**
+  It sits at `5037b41` with 10 commits authored `bloomronan02@gmail.com`; local `main` is now 12
+  commits with the noreply. Reconciling needs a **force-push** to a published branch. Also note one
+  email cannot attribute on both hosts: a GitHub noreply will not match a GitLab account, so GitLab
+  attribution is being traded away deliberately now that GitHub is primary. **Not decided** -
+  whether to force-push GitLab, leave it stale, or retire that remote.
+- `2026-12-09T07:30Z` [ASSUMPTION] `salixbloom@users.noreply.github.com` is the **legacy
+  username-based** noreply form, which GitHub documents as becoming disassociated if the username
+  ever changes (the ID-based form does not). It is what the owner has and chose. Switching to
+  `ID+salixbloom@users.noreply.github.com` later would need another rewrite.
 
 - `2026-12-09T06:35Z` [CODE] **Undoing the authorship rewrite is no longer cheap.** `main` is
   published at `8b82737`, so reverting to `backup-pre-author-rewrite`, or redoing the rewrite with
