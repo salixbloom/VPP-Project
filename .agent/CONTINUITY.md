@@ -607,6 +607,42 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
 
 ## [OUTCOMES]
 
+- `2026-12-09T10:20Z` [USER] **`PLAN.md` 0.2: the workflows that exist are verified green on real
+  runners, but 0.2 as specified is NOT complete - roughly 2 of its 5 checkboxes.** Corrected from
+  an earlier "0.2 is COMPLETE" claim, which conflated "my workflows run" with "the plan's
+  requirements are met". Against the checklist:
+  1. push/PR restore->build->format->tests->coverage report - **DONE**, except the "coverage
+     report" is raw Cobertura XML with no ReportGenerator and no threshold enforced.
+  2. PR adds integration tests (Testcontainers), end-to-end tests (Aspire testing), **benchmark
+     smoke run** - **PARTIAL**: the jobs run, but Integration/EndToEnd contain ZERO tests (they
+     pass via `--ignore-exit-code 8`), there is no Testcontainers or Aspire.Hosting.Testing code
+     yet, and `benchmark-smoke` only **builds** the project - it runs no benchmark, because none
+     is defined. `PLAN.md` says "smoke run".
+  3. Nightly: full benchmarks with regression comparison, Stryker, large equivalence/statistical/
+     validation - **PARTIAL**: `full-suite` runs and passes, but the `benchmarks` and `mutation`
+     jobs are `if: false`, so two of the three things the plan asks nightly to do do not exist.
+  4. Publish coverage, mutation and benchmark reports as artifacts - **PARTIAL**: coverage only.
+  5. `buf breaking` - **WRITTEN, NEVER RUN**, and deliberately baselined against `develop` rather
+     than `main`.
+  What IS verified on runners: (1) the `develop` push run executed **three jobs,
+  all passed, none skipped** - confirming the `github.ref` safety-net gating; (2) the PR run
+  executed all three jobs (4 passed / 2 skipped across the PR's two runs) - confirming the
+  `pull_request` path and giving `docker-tests` and `benchmark-smoke` their first real execution;
+  (3) **`nightly.yml` ran with the full test suite passing** - its first execution, dispatched
+  manually, now targeting `develop` as the default branch. The `mutation` and `benchmarks` jobs
+  cannot have run, being `if: false` by construction.
+  So verified: push tier, PR tier, develop-push integration tier, nightly tier.
+  **Only `proto.yml` remains unexercised**, and it cannot be until `PLAN.md` 0.4 adds a `.proto`
+  and `buf.yaml` - at which point its `buf lint` / `buf breaking --against develop` steps run for
+  the first time and should be treated as unproven.
+- `2026-12-09T10:20Z` [USER] The squash-merge PR flow is working end to end: `(#1)` and `(#2)` on
+  `develop`. GitHub does NOT auto-delete merged head branches here, so feature branches need
+  deleting manually - and always compare content (`git diff --name-only`) rather than ancestry
+  first, since a squash commit is never an ancestor of its branch.
+- `2026-12-09T10:20Z` [CODE] **Next: `PLAN.md` 0.3** (decision records). `docs/decisions/` is still
+  EMPTY while roughly 25 `[ASSUMPTION]`/`[USER]` decisions are logged in this file - the largest
+  outstanding debt in Phase 0. After that: 0.4 contracts/protobuf (which also unblocks `proto.yml`),
+  0.5 `SimTimeProvider`, 0.6 Aspire orchestration, 0.7 `Tests.Shared` + Stryker + coverage gates.
 - `2026-12-09T10:00Z` [USER] **`PLAN.md` 0.2 push and PR tiers are now FULLY VERIFIED on real
   runners.** Owner's report on a PR into `develop`: **4 passed, 2 skipped**, which decomposes
   exactly - a same-repo PR fires both events, so the push run on the feature branch passes
@@ -617,7 +653,9 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   on the `develop` push (`ff3c95d`) does not distinguish three jobs passing from one passing and two
   skipping, and only the latter would mean the `github.ref` conditions are wrong. The folded-scalar
   `if:` is at least valid YAML, since a malformed job-level `if` would have failed the whole
-  workflow rather than going green. **`github.ref` path still UNCONFIRMED.**
+  workflow rather than going green. **RESOLVED `2026-12-09T10:20Z` [USER]: the `develop` push run
+  showed THREE JOBS PASSED, none skipped - so the `github.ref` gating works and the safety net is
+  real.**
 - `2026-12-09T10:00Z` [USER] **The PR flow works end to end.** The owner squash-merged through the
   UI, producing `36c8b89 Record the bypassed-PR process failure (#1)` on `develop`. Note for
   future cleanup: a squash merge is NOT an ancestor of its feature branch, so
