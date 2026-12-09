@@ -666,21 +666,6 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
 
 ## [OUTCOMES]
 
-- `2026-12-09T12:00Z` [USER] **Unit-struct evaluation done, by measurement.** Record 0002 now
-  carries the numbers. Summary: a single-field `readonly record struct` over `float` costs **4
-  bytes** (identical layout), **zero allocations**, and **no vectorisation barrier** -
-  `MemoryMarshal.Cast<PowerKw, float>` reinterprets in place and the SIMD kernel runs at least as
-  fast as raw float, with byte-identical results, and **no measurable scalar penalty** (0.90-0.92x
-  at 15 iterations). **UnitsNet is disqualified**: 76-78x slower and 24 bytes per value. See
-  [DISCOVERIES] for the two superseded conclusions along the way.
-  **Performance is therefore not the obstacle for a hand-rolled wrapper.** The real costs are ergonomic: each
-  unit type needs operators plus CA2225 named alternates, and - more significantly - the type
-  protects the API boundary but **not the hot loop**, since a vectorised kernel casts to
-  `Span<float>` and does its arithmetic untyped. Recommendation recorded: adopt at API and message
-  boundaries only, keep raw arrays in kernels. **Adopt/do-not-adopt is still open** - the
-  measurement removed the performance objection, not the boilerplate cost.
-- `2026-12-09T12:00Z` [USER] RNG algorithm stays unpinned in `0008-randomness.md` - owner confirmed
-  "fine for now". Revisit at `PLAN.md` 1.5, when known-answer reference vectors must be chosen.
 - `2026-12-09T11:00Z` [USER] **`PLAN.md` 0.3 COMPLETE** - the fuller scope the owner asked for,
   covering both halves of the section, not only the records.
   **Records:** `docs/decisions/` now holds a README index, a template and **28 records**. 0001-0009
