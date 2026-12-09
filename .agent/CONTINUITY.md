@@ -58,10 +58,30 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   those markers must be public for `Architecture.Tests` to resolve the assembly via
   `typeof(AssemblyMarker)`; CA1515 still applies to every real application type.
   All gates green at `latest-all`: 22 assemblies, 0 warnings, 0 errors, tests 5/5, format exit 0.
-- `2026-12-09T02:40Z` [ASSUMPTION] **xUnit v2 (2.9.3), not xunit.v3.** v3 needs `OutputType=Exe`
-  test projects and `Verify.XunitV3`; adopting it mid-scaffold risked a broken combination for no
-  Phase 0.1 benefit. v3 is the actively developed line - worth a decision record before Phase 1
-  test volume makes migration expensive.
+- ~~`2026-12-09T02:40Z` [ASSUMPTION] xUnit v2 (2.9.3), not xunit.v3 ...~~ **SUPERSEDED**
+  `2026-12-09T04:10Z` [USER]: **adopt xunit.v3** (4.0.4). Done; 5/5 green. Knock-on changes below.
+- `2026-12-09T04:10Z` [USER] `Dashboard` stays a console stub for now - confirmed, no change.
+- `2026-12-09T04:10Z` [CODE] **VSTest is gone from this repo.** xunit.v3 is Microsoft.Testing.Platform
+  (MTP) native, and MTP errors out on .NET 10 SDK and later: "Testing with VSTest target is no
+  longer supported by Microsoft.Testing.Platform on .NET 10 SDK and later". So
+  `Microsoft.NET.Test.Sdk` and `xunit.runner.visualstudio` were removed, and `global.json` now
+  carries `"test": { "runner": "Microsoft.Testing.Platform" }` to opt into MTP mode of
+  `dotnet test`. Source: <https://learn.microsoft.com/dotnet/core/testing/unit-testing-with-dotnet-test>.
+- `2026-12-09T04:10Z` [CODE] **Test filter syntax changed - affects PLAN.md 0.2 CI tiering.**
+  xunit.v3/MTP uses `--filter-trait`, not VSTest's `--filter`. Verified both directions:
+  `dotnet test -- --filter-trait "Category=Architecture"` selects 5;
+  `Category=Determinism` selects 0, so the filter discriminates rather than passing vacuously.
+- `2026-12-09T04:10Z` [CODE] `Tests.Shared` must reference **`xunit.v3.extensibility.core`**, not
+  `xunit.v3`: the v3 build target hard-errors on a non-Exe project referencing `xunit.v3`
+  ("test projects must be executable"). The split in `tests/Directory.Build.props` is conditioned
+  on `$(MSBuildProjectName)` because `$(IsTestProject)` is set in the csproj, which MSBuild
+  evaluates after `Directory.Build.props`.
+- `2026-12-09T04:10Z` [ASSUMPTION] **Deviation from `PLAN.md`:** coverage is now
+  `Microsoft.Testing.Extensions.CodeCoverage` 18.12.0, not `coverlet.collector`. coverlet.collector
+  is a VSTest data collector and cannot work under MTP. `PLAN.md` names "coverlet + ReportGenerator";
+  that line needs amending or a different coverage route. Not yet decided.
+- `2026-12-09T04:10Z` [CODE] `using TestResult = NetArchTest.Rules.TestResult;` alias added:
+  xunit.v3 introduces `Xunit.TestResult`, which collides (CS0104).
 - `2026-12-09T02:40Z` [ASSUMPTION] Test packages are declared once in `tests/Directory.Build.props`
   and flow to all ten test projects; versions live only in `/Directory.Packages.props`. The `xunit`
   template hard-codes versions in the csproj, which collides with central package management
@@ -108,6 +128,20 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   worked. Use it for multi-line prose files.
 
 ## [DISCOVERIES]
+
+- `2026-12-09T04:10Z` [TOOL] **BLOCKER for `PLAN.md` 0.4 - needs a user licensing decision.**
+  `Verify.XunitV3` (snapshot/approval tests, named by `PLAN.md`) fails every build with
+  SponsorCheck **SC021**: "No license specified. Package 'Verify' requires a SponsorCheck license
+  property." Pinning back does not help - 33.3.2, the oldest listed v3 version, fails identically
+  (62 SC021 lines). Accepted resolutions are a GitHub sponsorship
+  (`Verify_GitHubSponsorAccount`), a private sponsorship or time-bounded license
+  (`Verify_SponsorshipPrivateUntil` / `Verify_SponsorshipLicensedUntil`), a publisher exemption
+  (`Verify_SponsorshipExemption` = `OpenSource` | `SmallRevenue` | `MaintainerConsulting`, each
+  requiring `Verify_SponsorshipExemptionUntil`), or `Verify_SponsorshipLicenseIgnored` which the
+  package itself describes as accepting that the build is in breach of its license. Each asserts a
+  fact about the owner's revenue or sponsorship status, so **no default was chosen**: Verify is
+  currently absent from the test stack, with the reason recorded in `tests/Directory.Build.props`.
+  Needed from 0.4 onward. Fee docs: <https://github.com/VerifyTests/Verify/blob/main/docs/maintenance-fee.md>.
 
 - `2026-12-09T02:40Z` [TOOL] **Phase 0.6 risk.** Aspire is at v13 and its docs state "The .NET
   10.0 SDK is required for C# AppHosts" (<https://aspire.dev/get-started/prerequisites.md>), while

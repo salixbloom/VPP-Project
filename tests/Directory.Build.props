@@ -9,25 +9,41 @@
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
 
   <PropertyGroup>
+    <!--
+      xunit.v3 test projects must be executables, not libraries - a v3 test assembly is
+      self-executing. Tests.Shared overrides this back to Library: it is a helper project,
+      not a test project.
+      https://xunit.net/docs/getting-started/v3/migration
+    -->
+    <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
 
+  <!--
+    NOT referenced: Verify.XunitV3. PLAN.md names Verify for snapshot/approval tests, but every
+    available version fails the build with SponsorCheck SC021 ("No license specified") until one
+    of a GitHub sponsorship, a time-bounded license, a publisher exemption (OpenSource /
+    SmallRevenue / MaintainerConsulting) or Verify_SponsorshipLicenseIgnored is declared. That is
+    a licensing decision for the repo owner, not a technical default. Needed from PLAN.md 0.4
+    onward - decide before then. See .agent/CONTINUITY.md.
+  -->
   <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" />
-    <PackageReference Include="xunit" />
+    <!--
+      xunit.v3 requires OutputType=Exe, so it goes only to the actual test projects.
+      Tests.Shared is a helper library (OutputType=Library) and must use the extensibility
+      package instead - the v3 build target errors out otherwise. Conditioned on project name
+      because $(IsTestProject) is set in the csproj, which MSBuild evaluates after this file.
+    -->
+    <PackageReference Include="xunit.v3"
+                      Condition="'$(MSBuildProjectName)' != 'Tests.Shared'" />
+    <PackageReference Include="xunit.v3.extensibility.core"
+                      Condition="'$(MSBuildProjectName)' == 'Tests.Shared'" />
     <PackageReference Include="Shouldly" />
     <PackageReference Include="CsCheck" />
-    <PackageReference Include="Verify.Xunit" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
-    <PackageReference Include="xunit.runner.visualstudio">
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-      <PrivateAssets>all</PrivateAssets>
-    </PackageReference>
-    <PackageReference Include="coverlet.collector">
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-      <PrivateAssets>all</PrivateAssets>
-    </PackageReference>
+    <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage"
+                      Condition="'$(MSBuildProjectName)' != 'Tests.Shared'" />
   </ItemGroup>
 
 </Project>

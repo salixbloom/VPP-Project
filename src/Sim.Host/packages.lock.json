@@ -3,16 +3,16 @@
   "dependencies": {
     "net11.0": {
       "contracts": {
-        "type": "Project",
-        "dependencies": {
-          "Sim.Core": "[1.0.0, )"
-        }
+        "type": "Project"
       },
       "servicedefaults": {
         "type": "Project"
       },
       "sim.core": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "Vpp.Ingest": "[1.0.0, )"
+        }
       },
       "sim.grid": {
         "type": "Project",
@@ -22,6 +22,12 @@
       },
       "sim.weather": {
         "type": "Project"
+      },
+      "vpp.ingest": {
+        "type": "Project",
+        "dependencies": {
+          "Contracts": "[1.0.0, )"
+        }
       }
     }
   }

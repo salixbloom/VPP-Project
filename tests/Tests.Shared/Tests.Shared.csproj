@@ -2,8 +2,10 @@
 
   <PropertyGroup>
     <!-- Shared helpers for the test projects, not a test project itself: it has no tests,
-         so `dotnet test` must not try to run it. Overrides tests/Directory.Build.props. -->
+         so `dotnet test` must not try to run it and it must not be an executable.
+         Both override tests/Directory.Build.props. -->
     <IsTestProject>false</IsTestProject>
+    <OutputType>Library</OutputType>
   </PropertyGroup>
 
 </Project>

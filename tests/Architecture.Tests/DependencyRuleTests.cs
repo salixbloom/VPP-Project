@@ -3,6 +3,9 @@ using NetArchTest.Rules;
 using Shouldly;
 using Xunit;
 
+// xunit.v3 introduces Xunit.TestResult, which collides with NetArchTest's type of the same name.
+using TestResult = NetArchTest.Rules.TestResult;
+
 namespace Architecture.Tests;
 
 /// <summary>
