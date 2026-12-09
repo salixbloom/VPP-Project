@@ -181,6 +181,27 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 
 ## [DISCOVERIES]
 
+- `2026-12-09T07:10Z` [TOOL] **`salixbloom` and `Sinuboh` are two SEPARATE live GitHub accounts,
+  not one renamed account.** `https://github.com/salixbloom` and `https://github.com/Sinuboh` both
+  return HTTP **200 with no redirect**; a renamed account redirects the old path. So the identity
+  split is real: the SSH key here authenticates as `Sinuboh`, the global noreply email belongs to
+  `salixbloom`.
+- `2026-12-09T07:10Z` [TOOL] **GitHub noreply address formats, from the docs** - this changes the
+  "just revert to the noreply" advice: accounts created **after 2017-07-18** use
+  `ID+USERNAME@users.noreply.github.com`; accounts **before** that date, with privacy enabled, use
+  `USERNAME@users.noreply.github.com`. The global config's
+  `salixbloom@users.noreply.github.com` is the **legacy username-based form**, and it is tied to
+  the username `salixbloom` - it would attribute to `salixbloom`, **not** to `Sinuboh`, the account
+  whose key actually works here. The docs also warn that with the username-based form, "changing
+  your username causes those commits to become disassociated from your account... This does not
+  apply if you're using the ID-based noreply address", so the legacy form is fragile. Prefer the
+  ID-based noreply of whichever account ends up hosting the repo.
+  Source: <https://docs.github.com/en/account-and-profile/reference/email-addresses-reference>.
+- `2026-12-09T07:10Z` UNCONFIRMED - GitHub's docs do not *explicitly* state that commits authored
+  with a noreply address are attributed to the account. It is strongly implied (the username-change
+  text says such commits become *dis*associated on rename, which presupposes association) but the
+  earlier entry asserting attribution as documented fact overstated the evidence.
+
 - `2026-12-09T06:55Z` [USER] **Decision: CI moves to GitHub**, so the existing
   `.github/workflows/*` become live rather than inert. Remotes now: `origin` =
   `git@github.com:salixbloom/VPP-Project.git`, `gitlab` =
