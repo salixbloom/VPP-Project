@@ -35,6 +35,30 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 
 ## [DECISIONS]
 
+- `2026-12-09T13:00Z` [USER] **Unit types NOT adopted - decision closed.** The owner delegated the
+  choice to "whichever is easier" once performance was ruled out, and that is the status quo: plain
+  `float`/`double` with naming suffixes plus the `Units` helpers. A wrapper per quantity (kW, kWh,
+  degrees C, seconds) would each need operators plus CA2225 named alternates and a
+  `MemoryMarshal.Cast` at every kernel boundary, for safety that does not reach inside the
+  vectorised loops. **Accepted cost, recorded in 0002: there is no compile-time protection against
+  a unit mix-up.** Mitigations are convert-once-at-ingest, the naming suffixes, the `Units` helpers
+  and - mainly - the analytical and conservation tests `PLAN.md` requires per physical model, which
+  would fail loudly on a 1000x error. Weaker than a type system; the trade is explicit.
+  **Asymmetry now recorded in 0002:** "easier" was read as easier *now* (zero work vs four wrapper
+  types). The opposite pull - which an earlier draft of 0002 had itself noted - is that retrofitting
+  unit types after `Sim.Core`, `Sim.Grid`, `Contracts` and the device models exist means touching
+  every signature and call site. So this is cheap to decide and progressively expensive to reverse;
+  the window to change course closes around `PLAN.md` 0.4 (message contracts) and 1.3/1.4 (device
+  models). Flagged to the owner rather than left implicit.
+- `2026-12-09T13:00Z` [USER] **BenchmarkDotNet 0.16.0-preview.2 prerelease accepted** by the owner.
+  Record 0029 updated to note the confirmation and that it should be **superseded** when 0.16.0
+  ships stable.
+- `2026-12-09T13:00Z` [CODE] `UnitsNet` and its benchmark were **removed** after the evaluation
+  rather than carried as a dependency for a rejected option. Record 0002 documents how to reproduce
+  those numbers. The `PowerKw` variants are kept as live evidence and double as the repo's **first
+  step-kernel benchmark** - `net = base + hvac - pv` is stage 6 of the `PLAN.md` 1.2 step order,
+  so it is useful to 1.15 independently of the rejected design.
+
 - `2026-12-09T08:40Z` [USER] **Commit attribution CONFIRMED working.** The owner reports all 16
   commits render with their name and profile on GitHub, so the ID-based noreply
   (`122841232+salixbloom@users.noreply.github.com`) attributes correctly. The three rewrite backup

@@ -1,6 +1,6 @@
 # 0029. BenchmarkDotNet must be 0.16.0-preview.2 on .NET 11
 
-- **Status:** Accepted
+- **Status:** Accepted (confirmed by the repo owner, 2026-12-09)
 - **Date:** 2026-12-09
 
 ## Context
@@ -32,9 +32,10 @@ verified producing a full results table with `MemoryDiagnoser` on both the `Shor
 ## Consequences
 
 - Benchmarks work at all, which they otherwise would not. There is no stable version that does.
-- **This is a prerelease dependency in the performance-measurement path.** Accepted because the
-  alternative is no measurement, and `PLAN.md` treats unmeasured performance claims as
-  unacceptable. Move to 0.16.0 stable as soon as it ships.
+- **This is a prerelease dependency in the performance-measurement path.** The owner accepted it
+  explicitly, the alternative being no measurement at all, and `PLAN.md` treats unmeasured
+  performance claims as unacceptable. **Move to 0.16.0 stable as soon as it ships** - this record
+  should then be superseded rather than edited.
 - A prerelease may change its API or its numbers between previews, so a stored performance baseline
   taken under a preview should be regenerated when the stable release lands rather than compared
   across versions.
