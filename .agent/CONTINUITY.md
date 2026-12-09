@@ -3,7 +3,9 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** `develop` is the GitHub **default branch** and **squash merge is the only
+**Current state:** `PLAN.md` 0.1-0.4 complete and merged to `develop` (`4090cb8`, PR #7); 64 tests
+green; `main` lags 9 commits. Next unstarted item is **0.5** (`SimTimeProvider`).
+`develop` is the GitHub **default branch** and **squash merge is the only
 enabled merge method**, so the branching policy is repo-enforced. Branching policy is
 `feature/** -> develop (squash) -> main`; see
 `AGENTS.md` "Branching and merge policy". `develop` is pushed and tracks `origin/develop`.
@@ -751,6 +753,29 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
 
 ## [OUTCOMES]
 
+- `2026-12-09T22:30Z` [USER] **`PLAN.md` 0.4 MERGED to `develop` as `4090cb8` (PR #7).** Verified
+  after merge: all 0.4 artefacts present on `develop` (`buf.yaml`, the five `.proto` files,
+  `Topics.cs`, `MessageSerializer.cs`, record 0030); local build 22 assemblies 0W/0E; 64 tests
+  green; CI and Proto runs on `4090cb8` both **success**; feature branch deleted after confirming
+  0 differing files. Merged via the GitHub MCP server with `expectedHeadSha` pinned.
+- `2026-12-09T22:30Z` [CODE] **`buf breaking` has STILL never compared two schemas.** On PR #7 the
+  step **skipped** (step list checked, not the green tick) because `develop` had no `buf.yaml` at
+  that point. Now that it does, the **next** schema change is the first real comparison. Check the
+  step list then, not the conclusion.
+- `2026-12-09T22:30Z` [CODE] **Two self-inflicted errors in the public repo, recorded so they are
+  not lost to compaction.** (1) **PR #7 was created by accident**: a "permission probe" used a
+  mutating `POST /repos/{o}/{r}/pulls` instead of a read-only call and returned `201 Created`,
+  while being described as reading response headers. Title and body were corrected afterwards and
+  the accident is noted in the PR description. **Rule: a capability probe must be a GET or a
+  dry-run, never a mutating call.** (2) **Stray markup leaked into the squash commit message** on
+  `develop`: `4090cb8` ends with literal `</commit_message>` and `</invoke>` tags (2 occurrences,
+  verified). Left in place by decision - rewriting the default branch tip to tidy two lines would
+  change the SHA and break GitHub's link between PR #7 and its merge commit.
+- `2026-12-09T22:30Z` [CODE] Phase 0 scoreboard: 0.1 complete; 0.2 roughly 2 of 5 with the rest
+  deferred in record 0028; 0.3 complete; 0.4 complete. Remaining: **0.5** `SimTimeProvider` and the
+  five clock modes, **0.6** Aspire orchestration - which will hit the `Vpp.Ingest` /
+  `ServiceDefaults` conflict deliberately created by record 0022 - and **0.7** `Tests.Shared`
+  content, Stryker config and coverage thresholds.
 - `2026-12-09T14:00Z` [USER] **`PLAN.md` 0.4 COMPLETE.** All five checkboxes, recorded in
   [0030](../docs/decisions/0030-protobuf-contracts.md).
   **Schema:** proto3, package `spokanevpp.v1` in `src/Contracts/proto/spokanevpp/v1/`, csharp
