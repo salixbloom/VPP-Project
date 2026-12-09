@@ -115,9 +115,13 @@ Changing any of them requires a decision record in `docs/decisions/`.
   choice. Since `develop` is default, the nightly suite tests integrated work, which is what a
   develop-centric flow wants.
 - The `docker-tests` and `benchmark-smoke` jobs run on pull requests **and** on pushes to
-  `develop`/`main`. Gating them on the `pull_request` event alone proved unreliable: on the first
-  real PR no `pull_request` run appeared and those jobs were skipped in the push run. Running them
-  at the integration point too makes their execution independent of that.
+  `develop`/`main`. The **`pull_request` path is verified** (it is what made these two jobs run for
+  the first time). The **`develop`/`main` push path is NOT yet confirmed**: a push run reported as
+  "all green" does not distinguish three jobs passing from one passing and two skipping, and only
+  the latter would mean the `github.ref` conditions are wrong. Treat the push gating as an intended
+  safety net that still needs confirming - check a develop push run shows three jobs, none
+  skipped. Note a same-repo PR fires **both** events, so you will see
+  two runs - 4 passed / 2 skipped is the expected shape, not a fault.
 
 ## Testing obligations
 

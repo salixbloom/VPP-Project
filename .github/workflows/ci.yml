@@ -157,13 +157,16 @@ jobs:
     name: Integration and end-to-end tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # PLAN.md 0.2 asks for these "on PR". Gating on the pull_request event ALONE
-    # proved fragile: on the first real PR these jobs were skipped because the run
-    # that fired was the push run, and no pull_request run appeared at all. So they
-    # also run on pushes to the integration branches, which is where a squash-merge
-    # lands - that guarantees they execute at the integration point regardless of
-    # whether the pull_request event fires. Feature-branch pushes still skip them,
-    # keeping the inner loop fast.
+    # PLAN.md 0.2 asks for these "on PR", and the pull_request event DOES work -
+    # verified: a PR produced 4 passed / 2 skipped across two runs (the push run
+    # skips these two; the pull_request run executes all three). On one earlier PR
+    # no pull_request run appeared at all, for reasons never established, so the
+    # extra develop/main push gating below is INTENDED as a safety net so these jobs
+    # run at the squash-merge integration point even if the pull_request event is
+    # missed - but that path is NOT yet confirmed working: a develop push reported
+    # "all green" does not distinguish 3 jobs passing from 1 passing + 2 skipping.
+    # Confirm by checking a develop push run shows three jobs, none skipped.
+    # Feature-branch pushes still skip them, keeping the inner loop fast.
     if: >
       github.event_name == 'pull_request'
       || github.ref == 'refs/heads/develop'
