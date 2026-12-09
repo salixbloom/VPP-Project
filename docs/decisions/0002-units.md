@@ -126,6 +126,17 @@ at build time. The mitigations are the single-conversion-at-ingest rule above, t
 analytical and conservation tests `PLAN.md` requires for every physical model, which would fail
 loudly on a 1000x error. That is weaker than a type system. It is the accepted trade.
 
+**One asymmetry the owner should know about, because "easier" has two readings.** This record chose
+easier *now*: plain `float`/`double` is zero work, where wrappers are four types of boilerplate
+today. But an earlier draft of this record noted the opposite pull - *retrofitting unit types later
+is far more invasive*. Adding `PowerKw` once `Sim.Core`, `Sim.Grid`, `Contracts` and the device
+models are written means touching every signature and call site, not writing four small types.
+
+So this decision is cheap to make and progressively more expensive to reverse. It was taken with
+`Sim.Core` at two files, which is close to the cheapest moment to have gone the other way. If unit
+safety is wanted at all, the time to say so is **before `PLAN.md` 0.4 fixes the message contracts
+and 1.3/1.4 write the device models** - after that, treat this as effectively permanent.
+
 Revisit only if a unit bug actually reaches a test or a result; the evidence above means the
 performance question need not be re-litigated.
 

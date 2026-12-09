@@ -44,6 +44,12 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   a unit mix-up.** Mitigations are convert-once-at-ingest, the naming suffixes, the `Units` helpers
   and - mainly - the analytical and conservation tests `PLAN.md` requires per physical model, which
   would fail loudly on a 1000x error. Weaker than a type system; the trade is explicit.
+  **Asymmetry now recorded in 0002:** "easier" was read as easier *now* (zero work vs four wrapper
+  types). The opposite pull - which an earlier draft of 0002 had itself noted - is that retrofitting
+  unit types after `Sim.Core`, `Sim.Grid`, `Contracts` and the device models exist means touching
+  every signature and call site. So this is cheap to decide and progressively expensive to reverse;
+  the window to change course closes around `PLAN.md` 0.4 (message contracts) and 1.3/1.4 (device
+  models). Flagged to the owner rather than left implicit.
 - `2026-12-09T13:00Z` [USER] **BenchmarkDotNet 0.16.0-preview.2 prerelease accepted** by the owner.
   Record 0029 updated to note the confirmation and that it should be **superseded** when 0.16.0
   ships stable.
