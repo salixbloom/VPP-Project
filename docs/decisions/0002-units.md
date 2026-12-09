@@ -43,7 +43,44 @@ which is the weak point of this record: a `double` holding watts is indistinguis
 holding kilowatts.
 
 A unit-of-measure type system (wrapper structs, or a library such as UnitsNet) would enforce it at
-compile time. That option has **not been evaluated** - it is simply untaken. The obvious concern is
-whether it survives a struct-of-arrays hot path that must not allocate, but that is a hypothesis,
-not a measured finding. Worth revisiting before `Sim.Core` has much code, since retrofitting unit
-types later is far more invasive.
+compile time.
+
+### Evaluation (measured 2026-12-09)
+
+This has now been **measured**, not assumed - `benchmarks/Sim.Benchmarks/UnitStructBenchmarks.cs`,
+with a `readonly record struct PowerKw(float Value)` carrying `+`, `-`, `*`, over 100,000-home
+arrays running `net = base + hvac - pv`:
+
+| Kernel | InProcess ratio | ShortRun ratio | Allocated |
+|---|---|---|---|
+| scalar `float` (baseline) | 1.000 | 1.000 | **0** |
+| scalar `PowerKw` | 1.135 | **0.983** | **0** |
+| SIMD `float` | 0.613 | 0.589 | **0** |
+| SIMD `PowerKw` via `MemoryMarshal.Cast` | **0.584** | **0.526** | **0** |
+
+Findings:
+
+1. **No memory cost.** `Unsafe.SizeOf<PowerKw>()` is 4 bytes, identical to `float`, so the
+   struct-of-arrays layout is unchanged.
+2. **No allocation.** `MemoryDiagnoser` reports zero allocated bytes for every variant, so the
+   zero-allocation gate in `PLAN.md` 1.2 is not threatened.
+3. **No vectorisation barrier.** `MemoryMarshal.Cast<PowerKw, float>` reinterprets the array in
+   place, so the same SIMD kernel applies and runs at least as fast as the raw-float version.
+   Results were verified byte-identical to the float path.
+4. **The scalar penalty is NOT reproducible.** The two jobs disagree - 1.135x versus 0.983x - with
+   error bars of +/-11,235 ns on a 70,208 ns baseline. An earlier stopwatch harness suggested a firm
+   14% penalty and would have led to the wrong conclusion; that harness was deleted. This is the
+   concrete reason `PLAN.md` mandates BenchmarkDotNet over ad-hoc timing.
+
+**So performance is not the obstacle.** The real costs are ergonomic:
+
+- Each unit type needs operators **plus** `Add`/`Subtract`/`Multiply` named alternates, because
+  CA2225 is an error under `latest-all` ([0014](0014-analyzer-level.md)).
+- More importantly, **the type protects the API boundary, not the hot loop.** A vectorised kernel
+  casts to `Span<float>` and does its arithmetic untyped, so unit safety disappears exactly where
+  the arithmetic happens. The benefit lands on signatures, message mapping and ingest conversion -
+  which is, to be fair, where unit mistakes actually get made.
+
+**Recommendation:** adopt unit types at public API and message boundaries if adopted at all, and
+keep raw `float`/`double` arrays inside kernels. **Not yet decided** whether to adopt - the
+measurement removes the performance objection but not the boilerplate cost.
