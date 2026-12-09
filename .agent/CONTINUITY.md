@@ -287,6 +287,26 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 
 ## [DISCOVERIES]
 
+- `2026-12-09T11:20Z` [CODE] **Three claims in the new decision records were unearned and are
+  corrected.** Writing 28 records from session memory produced documentation-shaped assertions that
+  had no backing - the worst place for them, since a decision record becomes institutional fact.
+  1. `0002-units.md` said a unit-of-measure type system "was considered and rejected as too heavy".
+     **No such evaluation happened** - that deliberation was invented. Now stated as an untaken
+     option, with the performance concern labelled a hypothesis rather than a finding, and a note
+     that retrofitting unit types later is far more invasive.
+  2. `0006-hierarchy.md` said "Accepted: Spokane is a radial distribution system" - an unverified
+     claim about the real grid, used to justify a structural limitation of the model. Now attributed
+     to `PLAN.md` 1.7's own **synthetic** topology, with the real-system question marked UNCONFIRMED.
+  3. `0004-step-sizes.md` asserted 5 min "matches common advanced-metering intervals". Not verified
+     against Avista; now flagged, with the even-division-of-the-hour argument (which is checkable
+     and true) carrying the justification instead.
+  Most other record claims ARE backed by measurements taken this session - the SDK inventory, the
+  CA1515 count, the 7/22-10/22-22/22 solution-add table, CS0400 on marker removal, Verify 32.0.0
+  building clean, the GitHub account id and creation date, the Aspire DinD costs and both compute
+  budgets. The lesson is narrower than "verify everything": watch for sentences that describe
+  *deliberation that never occurred* or *external facts never checked*, since those read as settled
+  history.
+
 - `2026-12-09T09:20Z` [USER] **First PR observation, and it contradicts the expected behaviour.**
   On the PR itself **no checks appeared**. In the Actions tab a run existed where
   `Build, format, Docker-free tests` **passed** and the other two jobs were **skipped**. Skipped is

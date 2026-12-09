@@ -31,7 +31,12 @@ The home is the metering boundary: `MeterInterval` is per home, and that is what
   contiguous.
 - Splitting or merging regions must not change any home's trajectory - a required metamorphic test.
 - Anything that does not fit the tree - a device shared between homes, meshed circuits, secondary
-  networks - is unrepresentable. Accepted: Spokane is a radial distribution system.
+  networks - is unrepresentable. This is accepted because `PLAN.md` 1.7 already specifies a
+  **synthetic** radial topology ("substations -> circuits -> transformers sized to their homes")
+  rather than the real Avista network. **UNCONFIRMED:** whether Spokane's actual distribution system
+  is purely radial has not been checked. It matters only if the model is ever reconciled against
+  real feeder topology; for a synthetic city built to match ACS tract totals, the tree is a
+  modelling choice, not a claim about the real grid.
 - Grid constraints are published per circuit, so a constraint finer than a circuit cannot be
   expressed.
 

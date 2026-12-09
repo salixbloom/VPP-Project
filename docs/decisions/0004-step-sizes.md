@@ -27,8 +27,11 @@ event - but must reproduce the 1 s reference trajectories within tolerance. So 1
   struct-of-arrays layout, the zero-allocation step kernel, and ultimately the event-driven engine.
 - Computed next-event times must agree with brute-force stepping to within the step size - a
   required analytical test in `PLAN.md` 1.14.
-- 5 min matches common advanced-metering intervals and divides the hour evenly, so interval
-  boundaries never straddle an hour.
+- 5 min divides the hour evenly, so interval boundaries never straddle an hour - which keeps
+  hourly aggregation exact when comparing against EIA-930 hourly demand (`PLAN.md` 1.13).
+  It is also believed to be a common advanced-metering interval, but **that has not been verified
+  against Avista's actual metering**; if settlement intervals ever need to match a real tariff, check
+  it rather than inheriting this number.
 - Sub-second phenomena - inverter transients, protection, frequency response faster than a second -
   are out of scope by construction.
 

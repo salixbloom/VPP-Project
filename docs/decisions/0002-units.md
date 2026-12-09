@@ -38,6 +38,12 @@ misread carries a suffix: `powerKw`, `energyKwh`, `tempC`.
 
 ## Enforcement
 
-Review, plus the `Units` helpers, which only speak kW/kWh/seconds. No analyzer enforces this. A
-unit-of-measure type system was considered and rejected as too heavy for a struct-of-arrays hot path
-that must not allocate.
+Review, plus the `Units` helpers, which only speak kW/kWh/seconds. **No analyzer enforces this**,
+which is the weak point of this record: a `double` holding watts is indistinguishable from one
+holding kilowatts.
+
+A unit-of-measure type system (wrapper structs, or a library such as UnitsNet) would enforce it at
+compile time. That option has **not been evaluated** - it is simply untaken. The obvious concern is
+whether it survives a struct-of-arrays hot path that must not allocate, but that is a hypothesis,
+not a measured finding. Worth revisiting before `Sim.Core` has much code, since retrofitting unit
+types later is far more invasive.
