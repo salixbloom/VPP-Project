@@ -20,6 +20,12 @@
           "deniszykov.WebSocketListener": "4.2.19"
         }
       },
+      "UnitsNet": {
+        "type": "Direct",
+        "requested": "[5.75.1, )",
+        "resolved": "5.75.1",
+        "contentHash": "k03hA739n11FDke7tcVHyk1YXRoWxYlkNGpNMCTX/gfwV8fbGq1oDoYHaMg0tCxhpv9l2BS6M9EsE7FcszVtSg=="
+      },
       "Azure.Core": {
         "type": "Transitive",
         "resolved": "1.53.0",

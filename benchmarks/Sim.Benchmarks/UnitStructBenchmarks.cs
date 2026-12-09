@@ -50,6 +50,11 @@ public class UnitStructBenchmarks
     private float[] _pvKw = [];
     private float[] _netKw = [];
 
+    private UnitsNet.Power[] _baseUnitsNet = [];
+    private UnitsNet.Power[] _hvacUnitsNet = [];
+    private UnitsNet.Power[] _pvUnitsNet = [];
+    private UnitsNet.Power[] _netUnitsNet = [];
+
     private PowerKw[] _baseTyped = [];
     private PowerKw[] _hvacTyped = [];
     private PowerKw[] _pvTyped = [];
@@ -58,6 +63,13 @@ public class UnitStructBenchmarks
     [GlobalSetup]
     public void Setup()
     {
+        // Sizes are reported, not benchmarked: timing `Unsafe.SizeOf<T>()` measures a
+        // constant-folded call and says nothing about the type. Record 0007 puts state in float
+        // (4 bytes), so anything larger multiplies the state arrays at 1,000,000 homes.
+        Console.WriteLine($"// sizeof(float)         = {Unsafe.SizeOf<float>()} bytes");
+        Console.WriteLine($"// sizeof(PowerKw)       = {Unsafe.SizeOf<PowerKw>()} bytes");
+        Console.WriteLine($"// sizeof(UnitsNet.Power) = {Unsafe.SizeOf<UnitsNet.Power>()} bytes");
+
         _baseKw = new float[HomeCount];
         _hvacKw = new float[HomeCount];
         _pvKw = new float[HomeCount];
@@ -66,6 +78,10 @@ public class UnitStructBenchmarks
         _hvacTyped = new PowerKw[HomeCount];
         _pvTyped = new PowerKw[HomeCount];
         _netTyped = new PowerKw[HomeCount];
+        _baseUnitsNet = new UnitsNet.Power[HomeCount];
+        _hvacUnitsNet = new UnitsNet.Power[HomeCount];
+        _pvUnitsNet = new UnitsNet.Power[HomeCount];
+        _netUnitsNet = new UnitsNet.Power[HomeCount];
 
         for (int i = 0; i < HomeCount; i++)
         {
@@ -78,12 +94,22 @@ public class UnitStructBenchmarks
             _baseTyped[i] = new PowerKw(b);
             _hvacTyped[i] = new PowerKw(h);
             _pvTyped[i] = new PowerKw(pv);
+            _baseUnitsNet[i] = UnitsNet.Power.FromKilowatts(b);
+            _hvacUnitsNet[i] = UnitsNet.Power.FromKilowatts(h);
+            _pvUnitsNet[i] = UnitsNet.Power.FromKilowatts(pv);
         }
     }
 
-    /// <summary>Size check: a single-field struct must not be larger than its field.</summary>
+    /// <summary>The same kernel through UnitsNet's Power quantity.</summary>
     [Benchmark]
-    public int SizeOfWrapper() => Unsafe.SizeOf<PowerKw>();
+    public void Scalar_UnitsNet()
+    {
+        UnitsNet.Power[] b = _baseUnitsNet, h = _hvacUnitsNet, pv = _pvUnitsNet, net = _netUnitsNet;
+        for (int i = 0; i < b.Length; i++)
+        {
+            net[i] = b[i] + h[i] - pv[i];
+        }
+    }
 
     /// <summary>Baseline step kernel on raw floats: net = base + hvac - pv (sign per record 0001).</summary>
     [Benchmark(Baseline = true)]

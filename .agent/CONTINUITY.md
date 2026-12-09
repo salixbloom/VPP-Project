@@ -301,8 +301,25 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   **Resolved** by pinning the prerelease **0.16.0-preview.2**, which works - verified producing a
   full table with `MemoryDiagnoser`. Recorded as [0029]. This had blocked `PLAN.md`'s
   zero-allocation gate, performance-regression gate and throughput floors, not just one benchmark.
-- `2026-12-09T12:00Z` [CODE] **A stopwatch stand-in gave the WRONG answer, and BenchmarkDotNet
-  corrected it.** While BDN was blocked, an interim harness measured the typed-struct scalar kernel
+- `2026-12-09T12:30Z` [CODE] **SUPERSEDES the entry below, which was itself wrong.** The
+  "BenchmarkDotNet corrected the stopwatch" story was built on a BDN run using `ShortRunJob` -
+  only **3 iterations**. Re-run with 5 warmup / 15 iterations, the wrapper is a consistent
+  **0.903x / 0.924x** across both jobs with tight error bars, i.e. no measurable penalty, not
+  "within noise". Two conclusions in a row were drawn from data too thin to support them.
+  Actionable rule: **`ShortRunJob` must not back a decision** - `PLAN.md` 1.15's suites should use
+  proper iteration counts.
+- `2026-12-09T12:30Z` [CODE] **UnitsNet was never evaluated in the first pass, and is
+  disqualified.** Record 0002 named "wrapper structs, or a library such as UnitsNet"; only the
+  wrapper was measured and the result presented as "the evaluation" - half the option space.
+  Measured now: `UnitsNet.Power` scalar kernel is **76-78x slower** than raw float (consistent,
+  tight error bars) and `Unsafe.SizeOf<UnitsNet.Power>()` is **24 bytes** against float's 4 - six
+  times the hot-state memory at 1,000,000 homes. Fine for boundary and presentation code; cannot be
+  in a step kernel.
+- `2026-12-09T12:30Z` [CODE] Benchmark defect found and fixed: the `SizeOfWrapper` /
+  `SizeOfUnitsNetPower` "benchmarks" timed a constant-folded `Unsafe.SizeOf<T>()` call and reported
+  ~1 ns, measuring nothing about the types. Sizes are now printed from `GlobalSetup` instead.
+- ~~`2026-12-09T12:00Z` [CODE] A stopwatch stand-in gave the WRONG answer, and BenchmarkDotNet
+  corrected it.~~ **SUPERSEDED - see above.** While BDN was blocked, an interim harness measured the typed-struct scalar kernel
   at 1.142x the raw-float baseline, which looked like a firm 14% penalty. Proper BDN runs give
   1.135x on one job and **0.983x** on the other, with +/-11,235 ns error on a 70,208 ns baseline -
   so the penalty is **within noise and not reproducible**. The harness was deleted. This is a
@@ -653,8 +670,10 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   carries the numbers. Summary: a single-field `readonly record struct` over `float` costs **4
   bytes** (identical layout), **zero allocations**, and **no vectorisation barrier** -
   `MemoryMarshal.Cast<PowerKw, float>` reinterprets in place and the SIMD kernel runs at least as
-  fast as raw float, with byte-identical results. The scalar penalty is not reproducible (see
-  [DISCOVERIES]). **Performance is therefore not the obstacle.** The real costs are ergonomic: each
+  fast as raw float, with byte-identical results, and **no measurable scalar penalty** (0.90-0.92x
+  at 15 iterations). **UnitsNet is disqualified**: 76-78x slower and 24 bytes per value. See
+  [DISCOVERIES] for the two superseded conclusions along the way.
+  **Performance is therefore not the obstacle for a hand-rolled wrapper.** The real costs are ergonomic: each
   unit type needs operators plus CA2225 named alternates, and - more significantly - the type
   protects the API boundary but **not the hot loop**, since a vectorised kernel casts to
   `Span<float>` and does its arithmetic untyped. Recommendation recorded: adopt at API and message
