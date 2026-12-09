@@ -94,3 +94,10 @@ dotnet_diagnostic.CA1861.severity = none
 
 [benchmarks/**/*.cs]
 dotnet_diagnostic.CA1822.severity = none
+
+[src/**/AssemblyMarker.cs]
+# CA1515 wants types in an application assembly to be internal. These markers are the one
+# exception: they exist purely so Architecture.Tests can resolve the assembly via
+# typeof(AssemblyMarker), which requires them to be public. Scoped to this filename only,
+# so the rule still applies to all real application types.
+dotnet_diagnostic.CA1515.severity = none

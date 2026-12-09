@@ -49,9 +49,15 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 - `2026-12-09T02:40Z` [ASSUMPTION] **TFM `net11.0`; `global.json` pins SDK `11.0.100` with
   `rollForward: disable`.** Only 9.0.302 and 11.0.100 are installed - there is no .NET 10 SDK on
   this machine. See the Aspire risk under [DISCOVERIES].
-- `2026-12-09T02:40Z` [ASSUMPTION] **`AnalysisLevel` = `latest-recommended`, not `latest-all`.**
-  `PLAN.md` 0.1 says "strict"; `latest-all` plus `TreatWarningsAsErrors` on an empty repo gives no
-  signal about real noise. Revisit once `Sim.Core` has real code and raise it deliberately.
+- ~~`2026-12-09T02:40Z` [ASSUMPTION] `AnalysisLevel` = `latest-recommended` ...~~ **SUPERSEDED**
+  `2026-12-09T03:50Z` [USER] "enforce PLAN.md literally": **`AnalysisLevel` = `latest-all`**, which
+  is `PLAN.md` 0.1's "strict". The original justification was wrong and was refuted by measurement:
+  `latest-all` + `TreatWarningsAsErrors` raised exactly ONE diagnostic, CA1515, on the five exe
+  projects' `AssemblyMarker` types - a legitimate finding about those types, not noise. Resolved
+  with a filename-scoped suppression in `.editorconfig` (`[src/**/AssemblyMarker.cs]`), because
+  those markers must be public for `Architecture.Tests` to resolve the assembly via
+  `typeof(AssemblyMarker)`; CA1515 still applies to every real application type.
+  All gates green at `latest-all`: 22 assemblies, 0 warnings, 0 errors, tests 5/5, format exit 0.
 - `2026-12-09T02:40Z` [ASSUMPTION] **xUnit v2 (2.9.3), not xunit.v3.** v3 needs `OutputType=Exe`
   test projects and `Verify.XunitV3`; adopting it mid-scaffold risked a broken combination for no
   Phase 0.1 benefit. v3 is the actively developed line - worth a decision record before Phase 1
