@@ -77,9 +77,16 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   on `$(MSBuildProjectName)` because `$(IsTestProject)` is set in the csproj, which MSBuild
   evaluates after `Directory.Build.props`.
 - `2026-12-09T04:10Z` [ASSUMPTION] **Deviation from `PLAN.md`:** coverage is now
-  `Microsoft.Testing.Extensions.CodeCoverage` 18.12.0, not `coverlet.collector`. coverlet.collector
-  is a VSTest data collector and cannot work under MTP. `PLAN.md` names "coverlet + ReportGenerator";
-  that line needs amending or a different coverage route. Not yet decided.
+  `Microsoft.Testing.Extensions.CodeCoverage` 18.12.0, not `coverlet.collector`. **Corrected
+  `2026-12-09T04:30Z`:** the earlier claim that "coverlet cannot work under MTP" overreached. Only
+  `coverlet.collector` - the VSTest *data collector* - is incompatible. `coverlet.msbuild` and
+  `coverlet.console` 10.1.1 both exist, and since xunit.v3 test projects are executables,
+  `coverlet.console` can in principle wrap them, which would keep `PLAN.md`'s
+  "coverlet + ReportGenerator" line achievable. UNCONFIRMED - not tested here, since it needs a
+  dotnet tool install that was not authorised. Not yet decided.
+- `2026-12-09T04:30Z` UNCONFIRMED - `Microsoft.Testing.Extensions.CodeCoverage` is referenced and
+  the solution builds, but **no coverage run has been performed**, so it is unproven that it
+  actually collects coverage here. Verify before relying on it for `PLAN.md`'s coverage gate.
 - `2026-12-09T04:10Z` [CODE] `using TestResult = NetArchTest.Rules.TestResult;` alias added:
   xunit.v3 introduces `Xunit.TestResult`, which collides (CS0104).
 - `2026-12-09T02:40Z` [ASSUMPTION] Test packages are declared once in `tests/Directory.Build.props`
@@ -132,8 +139,13 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 - `2026-12-09T04:10Z` [TOOL] **BLOCKER for `PLAN.md` 0.4 - needs a user licensing decision.**
   `Verify.XunitV3` (snapshot/approval tests, named by `PLAN.md`) fails every build with
   SponsorCheck **SC021**: "No license specified. Package 'Verify' requires a SponsorCheck license
-  property." Pinning back does not help - 33.3.2, the oldest listed v3 version, fails identically
-  (62 SC021 lines). Accepted resolutions are a GitHub sponsorship
+  property." **CORRECTED `2026-12-09T04:30Z`:** an earlier
+  claim here - "pinning back does not help, 33.3.2 is the oldest listed v3 version" - was WRONG.
+  `dotnet package search` had been truncated to 12 rows; `--take 500` shows **159 versions back to
+  27.0.0**. SponsorCheck entered in the **33.x** line: 33.0.0 emits SC021, while
+  **`Verify.XunitV3` 32.0.0 builds clean and tests pass 5/5** (measured). Pinning to 32.0.0 is
+  therefore a genuine option, at the cost of freezing before the 33.x line and of deliberately
+  sitting behind the maintainer's fee boundary - a judgement for the owner, not a default. Accepted resolutions are a GitHub sponsorship
   (`Verify_GitHubSponsorAccount`), a private sponsorship or time-bounded license
   (`Verify_SponsorshipPrivateUntil` / `Verify_SponsorshipLicensedUntil`), a publisher exemption
   (`Verify_SponsorshipExemption` = `OpenSource` | `SmallRevenue` | `MaintainerConsulting`, each
