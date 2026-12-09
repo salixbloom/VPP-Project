@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package spokanevpp.v1;
+
+option csharp_namespace = "Contracts.V1";
+
+// Grid constraints, published on sim/{circuit}/constraints. Decision 0006: constraints are
+// expressed per circuit, so anything finer than a circuit cannot be represented.
+
+// Published when a circuit enters or leaves a constrained state - on the
+// transition only, not repeatedly while it persists (PLAN.md 1.9).
+message GridConstraint {
+  uint32 circuit_id = 1;
+  int64 sim_time_seconds = 2;
+
+  // True on entering the constrained state, false on leaving it.
+  bool constrained = 3;
+
+  // Measured loading as a fraction of rating; 1.0 is exactly at rating.
+  float loading_fraction = 4;
+
+  // Cumulative minutes this circuit has spent over its rating during the run.
+  // PLAN.md 1.9 tracks duration, not just whether a limit was crossed.
+  // Decision 0007: an accumulator, so double.
+  double overload_minutes = 5;
+}

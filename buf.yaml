@@ -1,0 +1,13 @@
+# PLAN.md 0.2: `buf breaking` against the integration branch for every change to a .proto.
+# v2 config format; see docs/decisions/0030-protobuf-contracts.md.
+version: v2
+modules:
+  - path: src/Contracts/proto
+lint:
+  use:
+    - STANDARD
+breaking:
+  # FILE is buf's conservative default: a change is breaking if it would break a consumer
+  # compiled against the previous file. Appropriate while nothing external consumes these yet.
+  use:
+    - FILE

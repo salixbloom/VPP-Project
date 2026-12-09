@@ -1,0 +1,50 @@
+syntax = "proto3";
+
+package spokanevpp.v1;
+
+option csharp_namespace = "Contracts.V1";
+
+// VPP dispatch. Published by the VPP server on vpp/dispatch/{circuit}; acknowledged by the
+// simulated devices on sim/{circuit}/acks.
+
+// Published to request a power setpoint from a device.
+message DispatchCommand {
+  // Unique per command, so an acknowledgement can reference it and duplicates
+  // can be detected.
+  uint64 command_id = 1;
+
+  uint32 device_id = 2;
+
+  // When the device should begin, and for how long.
+  int64 start_time_seconds = 3;
+  uint32 duration_seconds = 4;
+
+  // Requested power. Decision 0001: positive draws from the grid (charge),
+  // negative exports (discharge).
+  float setpoint_kw = 5;
+}
+
+// Why a device did not fully accept a command.
+enum DispatchResult {
+  DISPATCH_RESULT_UNSPECIFIED = 0;
+  DISPATCH_RESULT_ACCEPTED = 1;
+  DISPATCH_RESULT_PARTIAL = 2;            // accepted_kw is less than requested
+  DISPATCH_RESULT_REJECTED_NOT_ENROLLED = 3;
+  DISPATCH_RESULT_REJECTED_STATE_OF_CHARGE = 4;
+  DISPATCH_RESULT_REJECTED_EVENT_LIMIT = 5;
+  DISPATCH_RESULT_REJECTED_OCCUPANT_OVERRIDE = 6;
+  DISPATCH_RESULT_REJECTED_OFFLINE = 7;
+}
+
+// Exactly one per command, at most. A device that is offline sends nothing.
+message DispatchAck {
+  uint64 command_id = 1;
+  uint32 device_id = 2;
+  int64 sim_time_seconds = 3;
+
+  DispatchResult result = 4;
+
+  // What the device actually committed to, which may be less than requested
+  // when result is DISPATCH_RESULT_PARTIAL.
+  float accepted_kw = 5;
+}
