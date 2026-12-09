@@ -1,9 +1,9 @@
 name: Proto breaking change check
 
 # PLAN.md 0.2: "`buf breaking` against `main` for every change to `.proto` files."
-# Baseline is `develop` rather than `main`, because under the branching policy in
-# AGENTS.md feature work merges into develop, so develop is the history a change
-# must not break.
+# The baseline depends on the event: a pull request compares against its base branch, while a
+# push compares against the previous commit of the pushed branch. Using a branch name on a push
+# would compare the branch against itself and never fail - see the step comment below.
 #
 # Path-filtered, so it only runs when a .proto actually changes. There are NO
 # .proto files yet - they arrive with PLAN.md 0.4 - so this workflow will not
@@ -35,12 +35,13 @@ permissions:
 
 jobs:
   breaking:
-    name: buf breaking vs develop
+    name: buf lint and breaking
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
     steps:
-      # Full history: buf compares the working tree against the main branch.
+      # Full history so HEAD~1 exists; the PR base branch is fetched separately below, because
+      # fetch-depth: 0 does not create refs for branches other than the checked-out one.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -53,8 +54,59 @@ jobs:
       - name: Lint
         run: buf lint
 
-      # Baseline is develop: feature branches merge into develop, so that is the
-      # history a change must not break. Requires the develop ref to be present,
-      # which fetch-depth: 0 above provides.
+      # The first failure here was NOT a schema problem and NOT a missing baseline. The actual
+      # error, read from the job log, was:
+      #
+      #   Failure: could not clone file:///.../.git: exit status 128
+      #   fatal: couldn't find remote ref develop
+      #
+      # `actions/checkout` with fetch-depth: 0 fetches history and tags for the checked-out ref,
+      # but does not create refs for other branches. `--against '.git#branch=develop'` asks buf to
+      # resolve a ref that simply is not in the clone. So the baseline must be FETCHED, not merely
+      # named.
+      #
+      # Baseline per event:
+      #   * pull_request -> the PR's base branch, explicitly fetched. Meaningful: head vs base.
+      #   * push         -> HEAD~1, the previous commit of the pushed branch, which is already
+      #                     present. A branch name would resolve to the pushed commit itself and
+      #                     compare the branch against itself, which can never fail.
+      - name: Resolve the breaking-change baseline
+        id: baseline
+        run: |
+          set -u
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="${{ github.base_ref }}"
+            # Fetch it explicitly; the clone does not necessarily contain other branches.
+            if ! git fetch --no-tags --depth=0 origin "+refs/heads/$base:refs/remotes/origin/$base"; then
+              echo "exists=false" >> "$GITHUB_OUTPUT"
+              echo "::warning::Could not fetch base branch $base; skipping buf breaking."
+              exit 0
+            fi
+            target="refs/remotes/origin/$base"
+            against=".git#ref=refs/remotes/origin/$base"
+          else
+            target="HEAD~1"
+            against=".git#ref=HEAD~1"
+          fi
+
+          if ! git rev-parse --verify --quiet "$target" >/dev/null; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Baseline $target does not exist; skipping buf breaking."
+            exit 0
+          fi
+
+          # A baseline with no buf.yaml is the genuine bootstrap case - the commit that first
+          # introduces the schema. Skip loudly rather than fail, and never continue-on-error,
+          # which would mask real breakage afterwards.
+          if git cat-file -e "$target:buf.yaml" 2>/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "against=$against" >> "$GITHUB_OUTPUT"
+            echo "Comparing against $against"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No buf.yaml in $target; nothing to compare against. Skipping buf breaking. Expected ONLY on the change that first introduces the schema."
+          fi
+
       - name: Breaking change check
-        run: buf breaking --against '.git#branch=develop'
+        if: steps.baseline.outputs.exists == 'true'
+        run: buf breaking --against '${{ steps.baseline.outputs.against }}'

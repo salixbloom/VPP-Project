@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package spokanevpp.v1;
+
+option csharp_namespace = "Contracts.V1";
+
+// The simulation clock. Decision 0003: sim time is a count of seconds since a fixed epoch,
+// carried explicitly in every message. Never wall-clock time.
+
+// How the clock is advancing.
+enum ClockMode {
+  CLOCK_MODE_UNSPECIFIED = 0;
+  CLOCK_MODE_REAL_TIME = 1;
+  CLOCK_MODE_SCALED = 2;        // speed_multiplier applies
+  CLOCK_MODE_AS_FAST_AS_POSSIBLE = 3;
+  CLOCK_MODE_PAUSED = 4;
+  CLOCK_MODE_SINGLE_STEP = 5;
+}
+
+// Broadcast on sim/clock. Subscribers follow this rather than their own clock.
+message ClockState {
+  // Seconds since the scenario epoch. Monotonic: never decreases, even across
+  // pause, speed change or snapshot restore.
+  int64 sim_time_seconds = 1;
+
+  ClockMode mode = 2;
+
+  // Only meaningful when mode is CLOCK_MODE_SCALED. 60 means one simulated
+  // minute per wall-clock second.
+  double speed_multiplier = 3;
+
+  // Increments on every scenario (re)start, so a subscriber can tell a restart
+  // from a time jump.
+  uint32 run_id = 4;
+}

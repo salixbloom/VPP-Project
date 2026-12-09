@@ -166,22 +166,22 @@ SpokaneVpp.sln
 
 ### 0.4 Contracts
 
-- [ ] `.proto` definitions for:
+- [x] `.proto` definitions for:
   - `DeviceInfo` (static metadata, enrollment terms)
   - `DeviceReading` / `TelemetryBatch` (per-region batches with sequence numbers)
   - `MeterInterval` (per-home interval import/export energy — what settlement will use)
   - `DispatchCommand` / `DispatchAck`
   - `ClockState`
   - `GridConstraint` (circuit-constrained flag for the future utility agent)
-- [ ] MQTT topic layout constants: `sim/clock`, `sim/registry`, `sim/{circuit}/telemetry`, `sim/{circuit}/meters`, `sim/{circuit}/acks`, `sim/{circuit}/constraints`, `vpp/dispatch/{circuit}`.
-- [ ] Serializer helpers with pooled buffers (no per-message allocations on hot paths).
+- [x] MQTT topic layout constants: `sim/clock`, `sim/registry`, `sim/{circuit}/telemetry`, `sim/{circuit}/meters`, `sim/{circuit}/acks`, `sim/{circuit}/constraints`, `vpp/dispatch/{circuit}`.
+- [x] Serializer helpers with pooled buffers (no per-message allocations on hot paths).
 
 **Tests (`Contract` category):**
-- [ ] Property: every message type round-trips through serialize → deserialize unchanged.
-- [ ] Verify snapshots of the serialized byte layout for representative messages, so format changes are visible in review.
-- [ ] Backward compatibility: messages serialized by the previous version still deserialize (plus `buf breaking` in CI).
-- [ ] Fuzz: random and truncated byte arrays never crash the deserializer; they produce a clear error.
-- [ ] Topic helpers produce and parse topics correctly for all ID ranges.
+- [x] Property: every message type round-trips through serialize → deserialize unchanged.
+- [x] Verify snapshots of the serialized byte layout for representative messages, so format changes are visible in review.
+- [x] Backward compatibility: messages serialized by the previous version still deserialize (plus `buf breaking` in CI).
+- [x] Fuzz: random and truncated byte arrays never crash the deserializer; they produce a clear error.
+- [x] Topic helpers produce and parse topics correctly for all ID ranges.
 
 ### 0.5 Sim time
 

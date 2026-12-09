@@ -48,6 +48,7 @@ contributor would otherwise have to reverse-engineer from config files.
 | [0027](0027-ci-host.md) | GitHub is the CI host; GitLab is abandoned in place |
 | [0028](0028-phase-0-2-deferrals.md) | Four `PLAN.md` 0.2 items are deliberately deferred |
 | [0029](0029-benchmarkdotnet-prerelease.md) | BenchmarkDotNet must be 0.16.0-preview.2 on .NET 11 |
+| [0030](0030-protobuf-contracts.md) | Protobuf contracts: Google.Protobuf, proto3, versioned package |
 
 ## Adding a record
 

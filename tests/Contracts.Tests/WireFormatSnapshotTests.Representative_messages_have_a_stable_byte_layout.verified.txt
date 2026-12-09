@@ -1,0 +1,25 @@
+﻿ClockState (16 bytes)
+08 88 0e 10 02 19 00 00 00 00 00 00 4e 40 20 07
+
+DeviceReading (23 bytes)
+08 d2 09 10 88 0e 1d 00 00 20 c0 25 00 00 40 3f
+2d 00 00 ac 41 38 01
+
+TelemetryBatch (32 bytes)
+08 2a 10 63 18 88 0e 22 17 08 d2 09 10 88 0e 1d
+00 00 20 c0 25 00 00 40 3f 2d 00 00 ac 41 38 01
+
+MeterInterval (27 bytes)
+08 ab 04 10 dc 0b 18 ac 02 21 00 00 00 00 00 00
+f4 3f 29 00 00 00 00 00 00 e0 3f
+
+DispatchCommand (17 bytes)
+08 a9 46 10 d2 09 18 88 0e 20 84 07 2d 00 00 a0
+40
+
+DispatchAck (16 bytes)
+08 a9 46 10 d2 09 18 89 0e 20 02 2d 00 00 20 40
+
+GridConstraint (21 bytes)
+08 2a 10 88 0e 18 01 25 71 3d 8a 3f 29 00 00 00
+00 00 00 2b 40

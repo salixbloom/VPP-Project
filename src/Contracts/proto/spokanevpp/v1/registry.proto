@@ -1,0 +1,66 @@
+syntax = "proto3";
+
+package spokanevpp.v1;
+
+option csharp_namespace = "Contracts.V1";
+
+// Static metadata, published on sim/registry. Decision 0005: messages carry uint32 IDs only;
+// everything human-readable lives here and is joined by ID. A subscriber cannot interpret
+// telemetry without this, so the registry is part of the contract, not a convenience.
+
+enum DeviceKind {
+  DEVICE_KIND_UNSPECIFIED = 0;
+  DEVICE_KIND_BATTERY = 1;
+  DEVICE_KIND_EV_CHARGER = 2;
+  DEVICE_KIND_SOLAR_PV = 3;
+  DEVICE_KIND_HEAT_PUMP = 4;
+  DEVICE_KIND_WATER_HEATER = 5;
+  DEVICE_KIND_BASE_LOAD = 6;
+}
+
+// Static facts about one device. Nothing here changes during a run.
+message DeviceInfo {
+  uint32 device_id = 1;
+  uint32 home_id = 2;
+  DeviceKind kind = 3;
+
+  // Nameplate limits. Decision 0001: positive is drawing from the grid, so
+  // max_charge_kw is a positive number and max_discharge_kw is the magnitude
+  // of the export limit, also positive.
+  float max_charge_kw = 4;
+  float max_discharge_kw = 5;
+
+  // Storage capacity, zero for devices that store nothing. Decision 0007:
+  // energy is double.
+  double capacity_kwh = 6;
+
+  // Fraction of capacity held back from dispatch, 0.0 to 1.0.
+  float reserve_floor_fraction = 7;
+
+  // Whether the owner has enrolled this device for VPP dispatch, and the
+  // terms. A device may be present but not enrolled.
+  bool enrolled = 8;
+
+  // Maximum dispatch events per day the owner has agreed to, 0 for unlimited.
+  uint32 max_events_per_day = 9;
+
+  // Maximum duration of a single dispatch the owner has agreed to.
+  uint32 max_event_duration_seconds = 10;
+}
+
+// The containment hierarchy for one home. Decision 0006:
+// device -> home -> transformer -> circuit -> substation, each belonging to
+// exactly one parent.
+message HomeInfo {
+  uint32 home_id = 1;
+  uint32 transformer_id = 2;
+  uint32 circuit_id = 3;
+  uint32 substation_id = 4;
+}
+
+// Published once per run, before any telemetry.
+message Registry {
+  uint32 run_id = 1;
+  repeated HomeInfo homes = 2;
+  repeated DeviceInfo devices = 3;
+}

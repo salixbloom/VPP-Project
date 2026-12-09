@@ -23,8 +23,14 @@ and will not be pushed again. The owner accepts that, the project being private.
 ## Consequences
 
 - The existing workflows are live and verified rather than inert.
-- The compute budget is a non-issue at ~2,000 min/month for a daily nightly plus pushes and PRs, and
-  would vanish entirely if the repo were public.
+- **The repository was made public on 2026-12-09**, so the compute budget question is gone
+  entirely: GitHub-hosted runners in public repositories are free and do not draw on the included
+  usage. It also means CI results, workflow logs and run history are readable without
+  authentication, which removes a blind spot that had made several CI outcomes unverifiable from a
+  development session - a `buf breaking` failure had already gone unnoticed because of it.
+- Public visibility makes [0025](0025-commit-authorship.md) load-bearing rather than tidy: the
+  commit history is world-readable, and it contains the ID-based noreply address rather than a
+  personal email. Had the earlier rewrite not been done, the personal address would now be public.
 - `gitlab/main` retains an older authorship (a personal email, before
   [0025](0025-commit-authorship.md)) and diverges from `origin`. It is stale by decision, not
   oversight.

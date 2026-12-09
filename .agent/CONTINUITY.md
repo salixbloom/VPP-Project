@@ -311,6 +311,67 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 
 ## [DISCOVERIES]
 
+- `2026-12-09T20:30Z` [TOOL] **The GitHub MCP server connected, and the first thing it did was
+  disprove a diagnosis already committed to the repo.** The real `buf breaking` failure was
+  `fatal: couldn't find remote ref develop` - a **missing git ref**, not the "bootstrap / nothing
+  to compare against" story recorded in 0030 and here. `actions/checkout` with `fetch-depth: 0`
+  does not create refs for branches other than the checked-out one.
+  Consequences: (1) the earlier fix worked **for the wrong reason** - `HEAD~1` happens to exist
+  locally; (2) the `pull_request` path was broken the same way and is now fixed by **fetching** the
+  base branch before buf runs; (3) the wrong cause has been corrected in 0030 and in the workflow
+  comments.
+  Lesson: three plausible inferences in a row - missing baseline, then exe resolution, then
+  token/auth - were all wrong, and one line of real log settled it. **Inference from step
+  boundaries is not diagnosis.** When the log is unreadable, say unknown rather than publishing a
+  mechanism.
+- `2026-12-09T20:30Z` [TOOL] Token capability, measured not assumed: `Actions: Read` **works**
+  (job logs retrieved); `Pull requests: Read` **works** (`list_pull_requests` returned);
+  `Pull requests: Write` **does NOT** - `create_pull_request` returns `403 Resource not accessible
+  by personal access token`. `Contents: Write` untested, since testing it means a real write. PRs
+  therefore still cannot be opened or merged from here.
+- `2026-12-09T20:30Z` [CODE] The MCP connection failure was resolved by removing the duplicate
+  project-scope `.mcp.json` and pointing the user-scope command at the absolute path to
+  `github-mcp-server.exe`. **Which of the two mattered is unknown** - both changed at once, so
+  this is not a verified diagnosis either.
+
+- `2026-12-09T15:30Z` [CODE] **`proto.yml`'s breaking check was self-referential on pushes - a
+  vacuous pass.** `buf breaking --against '.git#branch=develop'` on a *push to develop* resolves
+  the baseline to the pushed commit itself, so the branch was compared against itself and the check
+  **could never fail**. Once the schema landed on develop it would have reported green forever
+  while comparing nothing. A comment in the workflow had asserted "on a push this compares against
+  the previous commit of the branch, which is the intended behaviour" - **never verified, and
+  wrong**. Baseline is now resolved per event: `pull_request` -> `origin/<base_ref>`,
+  `push` -> `HEAD~1`; the bootstrap guard then checks for `buf.yaml` in whichever target was
+  chosen. **Not yet verified on a runner** - the previous push only exercised the skip path,
+  because develop still has no `buf.yaml`. The `push`/`HEAD~1` path gets its first real exercise on
+  the commit after the schema merges.
+  Pattern worth noting: this is the third CI check this session that would have passed while
+  measuring nothing - exit-code-8 "zero tests ran", the `pull_request` trigger that produced no
+  run, and now a self-comparison. Green CI needs an argument that it compared something.
+
+- `2026-12-09T14:30Z` [CODE] **0.4 was ticked with a message type untested.** `PLAN.md` 0.4 says
+  "every message type round-trips", and the hand-written tests covered the eight someone thought to
+  list - `MeterBatch` had **no test at all** while the checkbox was ticked. Found by diffing
+  `grep '^message '` against the `.Parser` references in the tests, not by re-reading the tests.
+  Fixed with `SchemaCoverageTests`, which enumerates message types by **reflection** and
+  round-trips each with every singular scalar and enum field populated, so a message added in a
+  later phase is covered the moment it exists. 64 tests now, up from 62.
+  Lesson: "every X" in a checklist should be satisfied by enumeration, not by a hand-written list.
+- `2026-12-09T14:30Z` [CODE] **Two non-vacuity checks were themselves invalid before one worked** -
+  worth recording because the failure mode is silent. Attempt 1 inserted `if (true) { continue; }`,
+  which is unreachable-code `CS0162` and therefore a build **error** under warnings-as-errors; the
+  build failed, `dotnet test --no-build` ran the **stale assembly**, and the result "0 failed"
+  meant nothing. Attempt 2 used an always-null value, rejected by `CA1508`. Attempt 3 filtered
+  reflection to a non-existent type name - valid code, no dead-code analyzer trigger - and the
+  guard fired correctly. **Rule: after mutating code for a non-vacuity check, assert the build
+  exited 0 before trusting the test result.** Strict analyzers (0014) make artificial dead code
+  unbuildable, so mutations must stay semantically valid.
+- `2026-12-09T14:30Z` UNCONFIRMED - the `populated.ShouldBeGreaterThan(0)` guard inside
+  `Every_message_type_round_trips_with_populated_fields` could **not** be mutation-tested: every
+  way of making `Populate` return zero is rejected by the analyzers as dead code. Its logic is
+  trivially inspectable (0 > 0 throws), but it is asserted, not demonstrated. The sibling guard
+  `The_schema_is_discoverable_and_not_empty` **was** demonstrated.
+
 - `2026-12-09T12:00Z` [TOOL] **PR #4 was NOT merged** despite being reported as squashed.
   `git ls-remote` shows `refs/pull/4/head` at `20dbdb5` and a computed `refs/pull/4/merge`, but
   `origin/develop` is still `6fe6e08` and neither `develop` nor `main` contains `docs/decisions/`.
@@ -690,6 +751,55 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
 
 ## [OUTCOMES]
 
+- `2026-12-09T14:00Z` [USER] **`PLAN.md` 0.4 COMPLETE.** All five checkboxes, recorded in
+  [0030](../docs/decisions/0030-protobuf-contracts.md).
+  **Schema:** proto3, package `spokanevpp.v1` in `src/Contracts/proto/spokanevpp/v1/`, csharp
+  namespace `Contracts.V1`, generated by `Grpc.Tools` 2.86.0 with `Google.Protobuf` 3.36.2
+  (`GrpcServices=None`). Messages: `ClockState`, `DeviceInfo`/`HomeInfo`/`Registry`,
+  `DeviceReading`/`TelemetryBatch`, `MeterInterval`/`MeterBatch`, `DispatchCommand`/`DispatchAck`,
+  `GridConstraint`. Field types follow decisions 0003/0005/0007 rather than protobuf habit.
+  **Topics:** `Contracts.Topics` with span-based allocation-free parsing; rejects wildcards,
+  trailing slashes, leading zeroes, signs and out-of-range ids rather than normalising them.
+  **Serializer:** `MessageSerializer` + `PooledMessage`, a **`ref struct`** so the compiler forbids
+  the borrowed array escaping. Measured **zero** allocated bytes over 1,000 serializations.
+  **Tests: 64 total, all green** (up from 22) - round-trip property tests per message type, Verify
+  byte-layout snapshot, backward-compatibility byte strings, malformed/truncated input, topic
+  build-parse across the full `uint` range, and the allocation gate.
+  **Non-vacuous:** renumbering `run_id` in `clock.proto` failed three guards at once, including the
+  backward-compatibility parse - the one that proves old data has become unreadable. Reverted
+  byte-identically.
+- `2026-12-09T15:00Z` [USER] **Repository made PUBLIC**, which removes the CI blind spot this
+  session had been working around: workflow runs, conclusions and job steps are now readable
+  unauthenticated via `api.github.com`. Raw job **logs still need auth (HTTP 403)**, so step-level
+  conclusions are visible but error text is not. Two consequences recorded in
+  [0027]: Actions minutes are now free and unlimited, and [0025]'s ID-based noreply authorship is
+  what keeps a personal email out of a world-readable history.
+- `2026-12-09T15:00Z` [TOOL] **`buf` HAD already run, and failed - unnoticed because the repo was
+  private.** `Proto breaking change check` on `980e0c2`: step 4 **`Lint` succeeded**, step 5
+  **`Breaking change check` failed**. So the v2 `buf.yaml` and `STANDARD` lint config are
+  **verified good**, and the offline hand-check of the lint rules was correct. The breaking failure
+  is the **bootstrap** case: the baseline is `develop`, which has **0 `.proto` and no `buf.yaml`**
+  (verified with `git ls-tree`), so there is nothing to compare against. Fixed by having
+  `proto.yml` test for a baseline and skip the breaking step with a `::warning::` when absent -
+  not `continue-on-error`, which would mask real breakage later. Diagnosis is **inferred** from the
+  step boundary plus the empty baseline; the log text was not readable.
+- `2026-12-09T15:00Z` [TOOL] `proto.yml`'s path filter is confirmed working: it ran on `980e0c2`
+  (which added `.proto` and `buf.yaml`) and correctly did **not** run on `08ce067`, which touched
+  only a test `.cs` file and this continuity file.
+- ~~`2026-12-09T14:00Z` [CODE] **`buf` has still never run**~~ **SUPERSEDED - it had run; see above.** - no CLI locally and the container route
+  is unavailable with the Docker engine down. `buf.yaml` (v2, `STANDARD` lint, `FILE` breaking) is
+  therefore **unproven**, and this change is the first to touch `**/*.proto` and `buf.yaml`, so it
+  is the first thing that will ever trigger `proto.yml`. The `STANDARD` rules were hand-checked
+  offline (package/directory match, `_UNSPECIFIED` zero values, enum value prefixes,
+  lower_snake_case) but hand-checking is not running the linter.
+- `2026-12-09T14:00Z` [CODE] Two self-inflicted errors worth remembering. (1) The
+  backward-compatibility base64 literals were **written by hand from guesswork** - two of three
+  were wrong, `1800` encoded as `0x90 0x0E` (1808) instead of `0x88 0x0E`. The guard test
+  `The_committed_byte_strings_still_match_what_this_schema_produces` caught it; the real values were
+  then generated by serializing and printing. (2) The pooled-allocation test called Shouldly
+  **inside** the measured loop, so it measured ~128 bytes/iteration of its own assertion overhead
+  rather than the serializer. With the assertion moved out, the real figure is **0**, and the test
+  now asserts exactly zero instead of a loose bound.
 - `2026-12-09T11:00Z` [USER] **`PLAN.md` 0.3 COMPLETE** - the fuller scope the owner asked for,
   covering both halves of the section, not only the records.
   **Records:** `docs/decisions/` now holds a README index, a template and **28 records**. 0001-0009
@@ -749,9 +859,9 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   deleting manually - and always compare content (`git diff --name-only`) rather than ancestry
   first, since a squash commit is never an ancestor of its branch.
 - ~~`2026-12-09T10:20Z` [CODE] Next: `PLAN.md` 0.3 (decision records) ...~~ **DONE**
-  `2026-12-09T11:00Z`: see [OUTCOMES]. Next is **0.4** (contracts/protobuf), which also finally
-  triggers `proto.yml`; then 0.5 `SimTimeProvider`, 0.6 Aspire orchestration, 0.7 `Tests.Shared`
-  content + Stryker + coverage gates.
+  `2026-12-09T11:00Z`: see [OUTCOMES]. **0.4 also DONE** `2026-12-09T14:00Z`. Next is **0.5**
+  (`SimTimeProvider` + clock modes), then 0.6 Aspire orchestration, 0.7 `Tests.Shared` content +
+  Stryker + coverage gates.
 - `2026-12-09T10:00Z` [USER] **`PLAN.md` 0.2 push and PR tiers are now FULLY VERIFIED on real
   runners.** Owner's report on a PR into `develop`: **4 passed, 2 skipped**, which decomposes
   exactly - a same-repo PR fires both events, so the push run on the feature branch passes

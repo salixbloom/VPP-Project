@@ -1,0 +1,78 @@
+syntax = "proto3";
+
+package spokanevpp.v1;
+
+option csharp_namespace = "Contracts.V1";
+
+// Device telemetry and metering. Decision 0009: report-by-exception plus heartbeat, batched per
+// region. Decision 0002: units are kW, kWh and degrees Celsius only.
+
+// One device observation at one instant.
+message DeviceReading {
+  uint32 device_id = 1;
+
+  // Decision 0003: the time this reading describes.
+  int64 sim_time_seconds = 2;
+
+  // Decision 0001: positive draws from the grid, negative exports.
+  // Decision 0007: instantaneous state is float.
+  float power_kw = 3;
+
+  // Fraction of capacity currently stored, 0.0 to 1.0. Zero for devices that
+  // store nothing.
+  float state_of_charge_fraction = 4;
+
+  // Device-relevant temperature in degrees Celsius - indoor air for a heat
+  // pump, tank water for a water heater. Decision 0002.
+  float temperature_c = 5;
+
+  // True when this reading was emitted because the heartbeat interval elapsed
+  // rather than because a threshold was crossed. Lets a subscriber distinguish
+  // "nothing changed" from "something changed slightly".
+  bool is_heartbeat = 6;
+
+  // True while the device is under VPP dispatch, when thresholds tighten.
+  bool under_dispatch = 7;
+}
+
+// One publish interval's readings for one region. Decision 0006: the circuit is
+// the unit of parallelism, so a worker builds its own batch with no cross-region
+// coordination.
+message TelemetryBatch {
+  uint32 circuit_id = 1;
+
+  // Gapless and strictly increasing per circuit, so a subscriber can detect
+  // loss without a global ordering bottleneck. Decision 0009.
+  uint64 sequence = 2;
+
+  // End of the interval this batch covers.
+  int64 sim_time_seconds = 3;
+
+  repeated DeviceReading readings = 4;
+}
+
+// Per-home energy over one market interval. Decision 0004: 5 minute intervals.
+// Unlike DeviceReading this is NEVER report-by-exception - settlement needs every
+// interval for every home.
+message MeterInterval {
+  uint32 home_id = 1;
+
+  // Start of the interval, and its length. Decision 0003.
+  int64 interval_start_seconds = 2;
+  uint32 interval_duration_seconds = 3;
+
+  // Energy drawn from and exported to the grid over the interval, both as
+  // non-negative magnitudes. Decision 0001 keeps instantaneous power signed,
+  // but settlement bills import and credits export separately, so they are
+  // split here rather than netted. Decision 0007: accumulated energy is double.
+  double import_kwh = 4;
+  double export_kwh = 5;
+}
+
+// One publish interval's meter readings for one region.
+message MeterBatch {
+  uint32 circuit_id = 1;
+  uint64 sequence = 2;
+  int64 sim_time_seconds = 3;
+  repeated MeterInterval intervals = 4;
+}

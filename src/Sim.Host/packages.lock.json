@@ -3,16 +3,16 @@
   "dependencies": {
     "net11.0": {
       "contracts": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "Google.Protobuf": "[3.36.2, )"
+        }
       },
       "servicedefaults": {
         "type": "Project"
       },
       "sim.core": {
-        "type": "Project",
-        "dependencies": {
-          "Vpp.Ingest": "[1.0.0, )"
-        }
+        "type": "Project"
       },
       "sim.grid": {
         "type": "Project",
@@ -23,11 +23,11 @@
       "sim.weather": {
         "type": "Project"
       },
-      "vpp.ingest": {
-        "type": "Project",
-        "dependencies": {
-          "Contracts": "[1.0.0, )"
-        }
+      "Google.Protobuf": {
+        "type": "CentralTransitive",
+        "requested": "[3.36.2, )",
+        "resolved": "3.36.2",
+        "contentHash": "Ci1q1iJg74qAE5riTA2FbMS0wPbpruPQI/JQ9DrAsRo2VsSxgt1e/pmxGxgrci+pXJEgrSYg2vPl8rrStZkclQ=="
       }
     }
   }
