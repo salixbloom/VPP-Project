@@ -1,0 +1,196 @@
+name: CI
+
+# PLAN.md 0.2, push/PR tier:
+#   restore -> build -> format check -> Docker-free test categories -> coverage report.
+# PR adds the Docker-dependent tiers and a benchmark smoke run.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  # Deterministic builds (PLAN.md 0.1 + guiding principle 3). Directory.Build.props
+  # sets ContinuousIntegrationBuild when CI is true.
+  CI: true
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Every push. Must never require Docker - see AGENTS.md "The Docker boundary".
+  # ---------------------------------------------------------------------------
+  build-test:
+    name: Build, format, Docker-free tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # global.json pins the SDK exactly (rollForward: disable), so the runner
+      # must match it rather than picking its own.
+      - name: Set up .NET from global.json
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Print SDK version
+        run: dotnet --version
+
+      # coverlet.console is a pinned local tool (dotnet-tools.json).
+      - name: Restore local tools
+        run: dotnet tool restore
+
+      # Lock files are committed, so restore must be reproducible and must fail
+      # if any lock file is stale rather than quietly resolving something new.
+      - name: Restore (locked)
+        run: dotnet restore SpokaneVpp.sln --locked-mode
+
+      - name: Build
+        run: dotnet build SpokaneVpp.sln --no-restore --configuration Release
+
+      - name: Format check
+        run: dotnet format SpokaneVpp.sln --verify-no-changes --no-restore
+
+      # xunit.v3 runs on Microsoft.Testing.Platform, so the filter flags are
+      # --filter-trait / --filter-not-trait, NOT VSTest's --filter.
+      # No --ignore-exit-code here on purpose: this tier has real tests, so a
+      # "zero tests ran" result (MTP exit code 8) SHOULD fail the build.
+      # THIS is the test gate. The coverage step below is not - see its comment.
+      - name: Test (Docker-free categories)
+        run: >
+          dotnet test SpokaneVpp.sln
+          --no-build --configuration Release
+          --
+          --filter-not-trait "Category=Integration"
+          --filter-not-trait "Category=EndToEnd"
+
+      # coverlet requires an ABSOLUTE path to the target executable; a relative
+      # path fails with "The system cannot find the file specified" (verified).
+      # The apphost has no extension on Linux and .exe on Windows, so both are
+      # tried, keeping this runnable on either runner.
+      #
+      # --targetargs is deliberately EMPTY. The native xunit.v3 executable is not
+      # the `dotnet test` CLI: it rejects --ignore-exit-code with
+      # "unknown option" and exits 3, which silently yields 0% coverage.
+      #
+      # NOTE: coverlet does NOT propagate the target's exit code - it returns 0
+      # even when the test run reports failures or runs zero tests (verified).
+      # So this step measures; it never gates. Any non-zero exit here is a
+      # coverlet/tooling failure and does fail the job.
+      - name: Collect coverage
+        run: |
+          set -u
+          out="$GITHUB_WORKSPACE/artifacts/coverage"
+          mkdir -p "$out"
+          failed=0
+          for proj in tests/*.Tests; do
+            name=$(basename "$proj")
+            dir="$GITHUB_WORKSPACE/$proj/bin/Release/net11.0"
+            target=""
+            for cand in "$dir/$name" "$dir/$name.exe"; do
+              [ -f "$cand" ] && target="$cand" && break
+            done
+            if [ -z "$target" ]; then
+              echo "skip $name: no executable under $dir"
+              continue
+            fi
+            echo "::group::coverage $name"
+            if dotnet coverlet "$dir" \
+                 --target "$target" \
+                 --targetargs "" \
+                 --format cobertura \
+                 --output "$out/$name.cobertura.xml"; then
+              echo "ok $name"
+            else
+              rc=$?
+              echo "ERROR: coverlet failed for $name (exit $rc)"
+              failed=1
+            fi
+            echo "::endgroup::"
+          done
+          ls -la "$out"
+          exit "$failed"
+
+      # TODO(PLAN.md 0.7): ReportGenerator turns these into an HTML report and
+      # enforces the coverage threshold. Not yet installed, so the raw Cobertura
+      # XML is published as-is and NO coverage threshold is enforced.
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: artifacts/coverage/
+          if-no-files-found: warn
+
+  # ---------------------------------------------------------------------------
+  # PR only. These need a container runtime (Mosquitto, TimescaleDB).
+  # ---------------------------------------------------------------------------
+  docker-tests:
+    name: Integration and end-to-end tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: github.event_name == 'pull_request'
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Verify a container runtime is present
+        run: docker info --format '{{.ServerVersion}} {{.OSType}}'
+
+      - name: Restore (locked)
+        run: dotnet restore SpokaneVpp.sln --locked-mode
+
+      - name: Build
+        run: dotnet build SpokaneVpp.sln --no-restore --configuration Release
+
+      # --ignore-exit-code 8 tolerates MTP's "zero tests ran" because these
+      # categories are EMPTY until PLAN.md 0.6 lands.
+      # TODO(PLAN.md 0.6): REMOVE --ignore-exit-code 8 once Integration and
+      # EndToEnd tests exist. Until then this job goes green having run nothing,
+      # which is exactly the false signal the flag creates. It does NOT mask a
+      # real failure: a failing test still exits 2 (verified).
+      - name: Test (Integration, EndToEnd)
+        run: >
+          dotnet test SpokaneVpp.sln
+          --no-build --configuration Release
+          --
+          --filter-trait "Category=Integration"
+          --filter-trait "Category=EndToEnd"
+          --ignore-exit-code 8
+
+  # ---------------------------------------------------------------------------
+  # PR only. Smoke, not measurement - PLAN.md 1.15 owns the real suites.
+  # ---------------------------------------------------------------------------
+  benchmark-smoke:
+    name: Benchmark smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: github.event_name == 'pull_request'
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Restore (locked)
+        run: dotnet restore SpokaneVpp.sln --locked-mode
+
+      # Build only. Sim.Benchmarks currently defines NO benchmarks, so running
+      # it would measure nothing and prove nothing.
+      # TODO(PLAN.md 1.15): once step-kernel benchmarks exist, run them with a
+      # short job count and compare against the stored baseline.
+      - name: Build benchmarks (Release)
+        run: dotnet build benchmarks/Sim.Benchmarks --no-restore --configuration Release

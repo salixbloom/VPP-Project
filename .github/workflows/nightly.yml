@@ -1,0 +1,102 @@
+name: Nightly
+
+# PLAN.md 0.2, nightly tier: full benchmarks with regression comparison, Stryker
+# mutation testing, and the large Equivalence / Statistical / Validation suites.
+#
+# HONEST STATUS: this workflow is a SKELETON. Every category it targets is
+# currently empty, and two of the three jobs PLAN.md asks for cannot exist yet:
+#   - Stryker needs the config from PLAN.md 0.7.
+#   - Benchmark regression needs benchmarks and a stored baseline (PLAN.md 1.15).
+# It is committed now so the schedule, permissions and wiring are settled, and so
+# the TODOs live next to the thing they block rather than in a tracker.
+
+on:
+  schedule:
+    # 09:00 UTC daily. Cron has no timezone; GitHub may delay scheduled runs.
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  CI: true
+
+jobs:
+  full-suite:
+    name: Full test suite (all categories)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Restore local tools
+        run: dotnet tool restore
+
+      - name: Restore (locked)
+        run: dotnet restore SpokaneVpp.sln --locked-mode
+
+      - name: Build
+        run: dotnet build SpokaneVpp.sln --no-restore --configuration Release
+
+      # Everything, including the Docker-dependent categories. No filter at all,
+      # so nothing is silently skipped. No --ignore-exit-code: the repo has real
+      # tests, so "zero tests ran" here would be a genuine regression.
+      - name: Test (everything)
+        run: dotnet test SpokaneVpp.sln --no-build --configuration Release
+
+      # TODO(PLAN.md 1.13): the Validation suite writes a report artifact with
+      # plots so drift over time is visible. Upload it here once it exists.
+
+  mutation:
+    name: Mutation testing (Stryker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    # Disabled until the Stryker config from PLAN.md 0.7 exists. Enabling this
+    # job before then would fail every night for a reason unrelated to the code.
+    if: false
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # TODO(PLAN.md 0.7): add dotnet-stryker to dotnet-tools.json, add
+      # stryker-config.json for Sim.Core and Sim.Grid, then run it here and
+      # enforce the mutation-score gate. Publish the report as an artifact.
+      - name: Not yet configured
+        run: |
+          echo "Stryker is not configured. See PLAN.md 0.7." >&2
+          exit 1
+
+  benchmarks:
+    name: Full benchmarks and regression gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    # Disabled until benchmarks and a stored baseline exist.
+    if: false
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # TODO(PLAN.md 1.15): run the BenchmarkDotNet suites with MemoryDiagnoser,
+      # assert zero allocations per step kernel, compare against the stored
+      # baseline, and fail on a regression beyond the agreed threshold.
+      # Publish BenchmarkDotNet.Artifacts as a build artifact.
+      - name: Not yet configured
+        run: |
+          echo "No benchmarks defined and no baseline stored. See PLAN.md 1.15." >&2
+          exit 1

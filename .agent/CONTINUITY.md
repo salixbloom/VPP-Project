@@ -19,11 +19,28 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   `2026-12-09T02:40Z`: 0.1 is scaffolded and green. See [PROGRESS].
 - ~~`2026-12-09T01:54Z` [ASSUMPTION] Phase 0.1 has not been authorized to start ...~~
   **SUPERSEDED** `2026-12-09T02:40Z` [USER]: the user authorized continuing with setup.
-- `2026-12-09T02:40Z` [CODE] Next unstarted item is `PLAN.md` 0.2 (CI pipeline: GitHub Actions
-  push/PR/nightly tiers, coverage publication, `buf breaking`). 0.3 decision records should land
-  alongside it - `docs/decisions/` is empty and eight `[ASSUMPTION]` decisions now need records.
+- ~~`2026-12-09T02:40Z` [CODE] Next unstarted item is `PLAN.md` 0.2 ...~~ **SUPERSEDED**
+  `2026-12-09T05:40Z`: 0.2 workflows written and their commands verified locally.
+- `2026-12-09T05:40Z` [CODE] Next unstarted item is `PLAN.md` **0.3** (decision records).
+  `docs/decisions/` is still EMPTY and roughly fifteen `[ASSUMPTION]` entries in this file now need
+  records. 0.4 (contracts/protobuf) unblocks the `proto.yml` workflow, which cannot trigger until
+  a `.proto` and `buf.yaml` exist.
 
 ## [DECISIONS]
+
+- `2026-12-09T05:40Z` [ASSUMPTION] **Runners are `ubuntu-latest`** (speed and cost) while
+  development is on Windows. For a project whose headline guarantee is bit-identical determinism
+  this is a real exposure: `PLAN.md` requires determinism across runs and thread counts, NOT across
+  operating systems, so cross-OS floating-point differences would go unnoticed - or would surface
+  as CI-only determinism failures. Consider an os matrix for the `Determinism` and `Equivalence`
+  categories once they have tests. Not yet decided.
+- `2026-12-09T05:40Z` [ASSUMPTION] **Deviations from `PLAN.md` 0.2, all deliberate:**
+  (1) coverage is published as raw Cobertura XML with **no threshold enforced**, because
+  ReportGenerator is not installed; (2) the nightly Stryker and benchmark-regression jobs are
+  present but `if: false`, since Stryker config is 0.7 work and there are no benchmarks or stored
+  baseline yet - enabling them would fail nightly for reasons unrelated to the code;
+  (3) `PLAN.md` asks for "coverage, mutation and benchmark reports as build artifacts" and only
+  **coverage** is published today.
 
 - `2026-12-09T01:54Z` [USER] Replace the inherited `AGENTS.md` with a VPP-specific one and set the
   toolchain policy. Done — `AGENTS.md` rewritten (255 lines).
@@ -135,6 +152,37 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   worked. Use it for multi-line prose files.
 
 ## [DISCOVERIES]
+
+- `2026-12-09T05:40Z` [TOOL] **MTP test-filter and exit-code facts, all measured** - `PLAN.md` 0.2
+  CI tiering depends on them: `--filter-trait "Category=X"` selects; `--filter-not-trait` excludes
+  and multiple negations AND together; `--filter-trait-` does not exist ("Unknown option").
+  **MTP exit code 8 = "zero tests ran"**, which would fail every job targeting a still-empty
+  category. `--ignore-exit-code 8` suppresses only that, and **does not mask a real failure** - a
+  failing test still exits 2 (verified by corrupting a snapshot). Positive/negative checks:
+  `Category=Architecture` -> 5, `Category=Determinism` -> 0, exclude Architecture -> 2.
+- `2026-12-09T05:40Z` [TOOL] **coverlet gotchas, all measured.** (1) It needs an ABSOLUTE path to
+  the target; a relative path fails "The system cannot find the file specified". (2) The native
+  xunit.v3 executable is NOT the `dotnet test` CLI - it rejects `--ignore-exit-code` with
+  "unknown option" and exits 3, which silently produces **0% coverage**; `--targetargs ""` is
+  correct. (3) **coverlet does not propagate the target's exit code** - it returns 0 even when
+  tests fail or zero run. So the coverage step measures and must never be treated as a test gate;
+  the dedicated `dotnet test` step is the gate. (4) The apphost is `Name` on Linux and `Name.exe`
+  on Windows, so the loop tries both. Verified: 9/9 projects produce cobertura, step exit 0.
+- `2026-12-09T05:40Z` [TOOL] **Action versions written from memory were all stale** - a concrete
+  instance of why `AGENTS.md` forbids it. Checked against the GitHub releases API:
+  `actions/checkout` v4 -> **v7**, `actions/setup-dotnet` v4 -> **v6**,
+  `actions/upload-artifact` v4 -> **v7**. `bufbuild/buf-action@v1` and its `setup_only` input
+  confirmed against the action's own README; `setup_only` is used so the explicit
+  `--against '.git#branch=main'` baseline `PLAN.md` specifies applies, rather than the action's
+  default build/lint/format/breaking run.
+- `2026-12-09T05:40Z` UNCONFIRMED - **the workflows have never executed.** There is **no git
+  remote** and no `gh` CLI, so nothing can be pushed or dispatched. Worse, the YAML is **not
+  parser-validated**: no `pyyaml`, `ruamel`, `js-yaml`, `yq` or `actionlint` is present, installing
+  one would breach `AGENTS.md`'s host-install rule, and the containerised route is unavailable with
+  the Docker engine down. What IS verified is every shell command the jobs run, executed locally in
+  Release: tool restore, `restore --locked-mode`, build (22 assemblies, 0W/0E), format check, the
+  Docker-free test tier (7/7), the Docker tier invocation, the nightly full-suite invocation, the
+  benchmark build, and the coverage loop. Expect first-run YAML or runner-path fixes.
 
 - `2026-12-09T04:50Z` [USER] **RESOLVED - supersedes the Verify blocker below.** The owner states
   this is a personal resume project with no revenue, so the publisher's own `SmallRevenue`

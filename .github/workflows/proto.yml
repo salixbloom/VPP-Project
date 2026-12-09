@@ -1,0 +1,56 @@
+name: Proto breaking change check
+
+# PLAN.md 0.2: "`buf breaking` against `main` for every change to `.proto` files."
+#
+# Path-filtered, so it only runs when a .proto actually changes. There are NO
+# .proto files yet - they arrive with PLAN.md 0.4 - so this workflow will not
+# trigger until then. That is correct behaviour, not a stub.
+#
+# buf is installed on the ephemeral runner by the official action, with
+# setup_only: true so the explicit `--against main` baseline PLAN.md specifies is
+# used rather than the action's default checks. AGENTS.md's no-install rule is
+# about the development host, which a GitHub runner is not.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**/*.proto'
+      - 'buf.yaml'
+      - 'buf.gen.yaml'
+      - '.github/workflows/proto.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - '**/*.proto'
+      - 'buf.yaml'
+      - 'buf.gen.yaml'
+      - '.github/workflows/proto.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  breaking:
+    name: buf breaking vs main
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      # Full history: buf compares the working tree against the main branch.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install buf CLI
+        uses: bufbuild/buf-action@v1
+        with:
+          setup_only: true
+
+      - name: Lint
+        run: buf lint
+
+      # Compares against main. On a push to main this compares against the
+      # previous commit of main instead, which is the intended behaviour.
+      - name: Breaking change check
+        run: buf breaking --against '.git#branch=main'
