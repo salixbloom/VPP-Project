@@ -62,6 +62,14 @@ netted figure cannot be settled. `Units.ToGridImportKw`/`ToGridExportKw` perform
   Note the diagnosis is **inferred** from the step boundary (lint succeeded, breaking failed) plus
   the verified-empty baseline: the raw job log needs authentication (HTTP 403) even on a public
   repo, so the error text was not read.
+- **A second, worse flaw in the same workflow: the baseline was self-referential on pushes.**
+  `--against '.git#branch=develop'` on a *push to develop* resolves to the pushed commit itself, so
+  the branch was compared against itself and the check **could never fail** - a vacuous pass that
+  would have looked green forever once the schema landed. An earlier comment in the workflow
+  asserted "on a push this compares against the previous commit, which is the intended behaviour";
+  that was never verified and was wrong. The baseline is now resolved per event:
+  `pull_request` compares against `origin/<base_ref>`, and `push` against `HEAD~1`. The
+  bootstrap guard checks `buf.yaml` in whichever target was chosen.
 
 ## Enforcement
 

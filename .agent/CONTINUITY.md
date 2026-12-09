@@ -311,6 +311,21 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 
 ## [DISCOVERIES]
 
+- `2026-12-09T15:30Z` [CODE] **`proto.yml`'s breaking check was self-referential on pushes - a
+  vacuous pass.** `buf breaking --against '.git#branch=develop'` on a *push to develop* resolves
+  the baseline to the pushed commit itself, so the branch was compared against itself and the check
+  **could never fail**. Once the schema landed on develop it would have reported green forever
+  while comparing nothing. A comment in the workflow had asserted "on a push this compares against
+  the previous commit of the branch, which is the intended behaviour" - **never verified, and
+  wrong**. Baseline is now resolved per event: `pull_request` -> `origin/<base_ref>`,
+  `push` -> `HEAD~1`; the bootstrap guard then checks for `buf.yaml` in whichever target was
+  chosen. **Not yet verified on a runner** - the previous push only exercised the skip path,
+  because develop still has no `buf.yaml`. The `push`/`HEAD~1` path gets its first real exercise on
+  the commit after the schema merges.
+  Pattern worth noting: this is the third CI check this session that would have passed while
+  measuring nothing - exit-code-8 "zero tests ran", the `pull_request` trigger that produced no
+  run, and now a self-comparison. Green CI needs an argument that it compared something.
+
 - `2026-12-09T14:30Z` [CODE] **0.4 was ticked with a message type untested.** `PLAN.md` 0.4 says
   "every message type round-trips", and the hand-written tests covered the eight someone thought to
   list - `MeterBatch` had **no test at all** while the checkbox was ticked. Found by diffing

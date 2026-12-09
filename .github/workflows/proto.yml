@@ -1,9 +1,9 @@
 name: Proto breaking change check
 
 # PLAN.md 0.2: "`buf breaking` against `main` for every change to `.proto` files."
-# Baseline is `develop` rather than `main`, because under the branching policy in
-# AGENTS.md feature work merges into develop, so develop is the history a change
-# must not break.
+# The baseline depends on the event: a pull request compares against its base branch, while a
+# push compares against the previous commit of the pushed branch. Using a branch name on a push
+# would compare the branch against itself and never fail - see the step comment below.
 #
 # Path-filtered, so it only runs when a .proto actually changes. There are NO
 # .proto files yet - they arrive with PLAN.md 0.4 - so this workflow will not
@@ -35,7 +35,7 @@ permissions:
 
 jobs:
   breaking:
-    name: buf breaking vs develop
+    name: buf lint and breaking
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -53,23 +53,45 @@ jobs:
       - name: Lint
         run: buf lint
 
-      # buf breaking needs a baseline. On the commit that FIRST introduces the schema there is
-      # none - develop has no buf.yaml and no .proto - and buf fails rather than treating that as
-      # "nothing to compare". That is a bootstrap problem, not a breaking change, so it is detected
-      # explicitly instead of being hidden with continue-on-error.
-      - name: Does a breaking-change baseline exist?
+      # Choosing the baseline is the whole correctness question here, and getting it wrong gives a
+      # check that passes without comparing anything:
+      #
+      #   * pull_request -> compare against the PR's BASE branch. Meaningful: head vs base.
+      #   * push         -> compare against the PREVIOUS COMMIT of the pushed branch. Using the
+      #                     branch name here would resolve to the pushed commit itself, so the
+      #                     branch would be compared against itself and the check could never
+      #                     fail. That vacuous form was in this workflow until it was caught.
+      #
+      # On the commit that FIRST introduces the schema there is no baseline at all - no buf.yaml
+      # exists in the comparison target - and buf errors rather than treating it as empty. That is
+      # a bootstrap condition, not a breaking change, so it is detected explicitly rather than
+      # hidden behind continue-on-error.
+      - name: Resolve the breaking-change baseline
         id: baseline
         run: |
-          if git cat-file -e refs/remotes/origin/develop:buf.yaml 2>/dev/null; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "Baseline buf.yaml found on develop; breaking check will run."
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            target="refs/remotes/origin/${{ github.base_ref }}"
+            against=".git#branch=origin/${{ github.base_ref }}"
           else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::No buf.yaml on develop yet, so there is no baseline to compare             against. Skipping buf breaking. This is expected ONLY on the change that first             introduces the schema; once it is on develop the check runs on every later change."
+            target="HEAD~1"
+            against=".git#ref=HEAD~1"
           fi
 
-      # Baseline is develop: feature branches merge into develop, so that is the history a change
-      # must not break. Requires the develop ref, which fetch-depth: 0 above provides.
+          if ! git rev-parse --verify --quiet "$target" >/dev/null; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Baseline $target does not exist; skipping buf breaking."
+            exit 0
+          fi
+
+          if git cat-file -e "$target:buf.yaml" 2>/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "against=$against" >> "$GITHUB_OUTPUT"
+            echo "Comparing against $against"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No buf.yaml in $target, so there is nothing to compare against.             Skipping buf breaking. Expected ONLY on the change that first introduces the schema."
+          fi
+
       - name: Breaking change check
         if: steps.baseline.outputs.exists == 'true'
-        run: buf breaking --against '.git#branch=develop'
+        run: buf breaking --against '${{ steps.baseline.outputs.against }}'
