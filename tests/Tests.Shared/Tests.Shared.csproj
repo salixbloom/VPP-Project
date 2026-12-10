@@ -11,6 +11,10 @@
   <ItemGroup>
     <!-- Message generators and the golden-file helpers work over the wire contracts. -->
     <ProjectReference Include="..\..\src\Contracts\Contracts.csproj" />
+    <!-- TestCityBuilder builds Sim.Core.Cities.City instances (PLAN.md 1.1, deferred here
+         from 0.7 by record 0036). Sim.Core references nothing, so this adds no transitive
+         dependency to the test helpers. -->
+    <ProjectReference Include="..\..\src\Sim.Core\Sim.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>

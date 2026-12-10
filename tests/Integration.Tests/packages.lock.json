@@ -375,6 +375,9 @@
           "OpenTelemetry.Instrumentation.Runtime": "[1.21.0, )"
         }
       },
+      "sim.core": {
+        "type": "Project"
+      },
       "tests.shared": {
         "type": "Project",
         "dependencies": {
@@ -382,6 +385,7 @@
           "CsCheck": "[5.0.2, )",
           "Microsoft.Extensions.TimeProvider.Testing": "[11.1.0, )",
           "Shouldly": "[4.3.0, )",
+          "Sim.Core": "[1.0.0, )",
           "Testcontainers": "[4.17.0, )",
           "xunit.v3.extensibility.core": "[4.0.4, )"
         }

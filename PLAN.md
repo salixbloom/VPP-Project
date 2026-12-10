@@ -229,18 +229,18 @@ Workstreams are listed in rough dependency order.
 
 ### 1.1 Synthetic city builder (unblocks engine work)
 
-- [ ] `Sim.CityBuilder` generates a random synthetic city from parameters: home count, circuits, transformers per circuit, homes per transformer, device adoption rates, seed.
-- [ ] Homes sorted by circuit, then transformer, so each region is a contiguous range in every array.
-- [ ] Versioned binary city file format that loads directly into arrays.
-- [ ] `TestCityBuilder` in `Tests.Shared`, plus CsCheck generators for homes, devices and weather traces - deferred here from 0.7 because they need these types ([0036](docs/decisions/0036-test-city-builder-deferred.md)).
+- [x] `Sim.CityBuilder` generates a random synthetic city from parameters: home count, circuits, transformers per circuit, homes per transformer, device adoption rates, seed. (Home count is authoritative and the rest are capacity; `SubstationCount` added, since 1.1's own property test needs it. See [0038](docs/decisions/0038-city-generation.md).)
+- [x] Homes sorted by circuit, then transformer, so each region is a contiguous range in every array.
+- [x] Versioned binary city file format that loads directly into arrays. (Model and format live in `Sim.Core`, which the engine loads; only generation is in the tool.)
+- [~] `TestCityBuilder` in `Tests.Shared`, plus CsCheck generators for homes, devices and weather traces - deferred here from 0.7 ([0036](docs/decisions/0036-test-city-builder-deferred.md)). **Partial:** `TestCityBuilder` and the city/home/device generators are done. **Weather-trace generators are not**: `Sim.Weather` is still empty and **1.8** defines the weather model, so building them now would repeat the mistake 0036 avoided.
 
 **Tests:**
-- [ ] Property: every home belongs to exactly one transformer, every transformer to one circuit, every circuit to one substation.
-- [ ] Property: region ranges are contiguous, non-overlapping and cover all homes.
-- [ ] Property: device adoption counts match the requested rates within tolerance.
-- [ ] Determinism: same parameters + seed → byte-identical city file.
-- [ ] Round trip: write → read → write gives identical bytes.
-- [ ] Versioning: loading a file with the wrong version fails with a clear error.
+- [x] Property: every home belongs to exactly one transformer, every transformer to one circuit, every circuit to one substation.
+- [x] Property: region ranges are contiguous, non-overlapping and cover all homes.
+- [x] Property: device adoption counts match the requested rates within tolerance. (4-sigma binomial bound; a 10% rate error is caught, verified by probe.)
+- [x] Determinism: same parameters + seed → byte-identical city file.
+- [x] Round trip: write → read → write gives identical bytes.
+- [x] Versioning: loading a file with the wrong version fails with a clear error.
 
 ### 1.2 Reference engine skeleton (brute force, 1 s steps)
 
@@ -374,6 +374,7 @@ Workstreams are listed in rough dependency order.
 - [ ] Historical traces from KGEG and NSRDB.
 - [ ] Synthetic extremes: heat dome, multi-day Arctic cold snap, wildfire smoke week.
 - [ ] Interpolation to the engine step size.
+- [ ] CsCheck generators for weather traces in `Tests.Shared` - deferred from 0.7 and again from 1.1, because they need the weather model defined here ([0036](docs/decisions/0036-test-city-builder-deferred.md), [0038](docs/decisions/0038-city-generation.md)).
 
 **Tests:**
 - [ ] Unit: interpolation reproduces the source values at source timestamps.

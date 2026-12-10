@@ -1,0 +1,280 @@
+using Sim.Core.Cities;
+
+namespace Sim.CityBuilder;
+
+/// <summary>
+/// Builds a <see cref="City"/> from <see cref="CityParameters"/> (<c>PLAN.md</c> 1.1).
+/// <para>
+/// The whole method is deterministic and order-fixed: homes are assigned to circuits and
+/// transformers by arithmetic, and every random decision is a pure hash of
+/// (seed, stream, home index) via <see cref="SplitMix64"/>. There is no mutable RNG state, so
+/// nothing about the order this code happens to run in can affect the result.
+/// </para>
+/// </summary>
+internal static class CityGenerator
+{
+    /// <summary>
+    /// Nameplate values per device kind. <b>Placeholders, not measured.</b> Round numbers so nobody
+    /// mistakes them for data: <c>PLAN.md</c> 1.3 (thermal/HVAC) and 1.4 (devices) own the real device models and 1.13 owns
+    /// validation against reality. They are here because the file format needs columns to hold and
+    /// the engine needs limits to clamp against.
+    /// </summary>
+    private static (float MaxChargeKw, float MaxDischargeKw, double CapacityKwh) Nameplate(
+        DeviceKind kind) => kind switch
+        {
+            // Decision 0001: max charge draws (positive), max discharge is the export magnitude.
+            DeviceKind.Battery => (5.0f, 5.0f, 13.5),
+            DeviceKind.EvCharger => (7.2f, 0.0f, 0.0),
+
+            // PV never draws, so its charge limit is zero and its export limit is the array size.
+            DeviceKind.SolarPv => (0.0f, 6.0f, 0.0),
+            DeviceKind.HeatPump => (4.0f, 0.0f, 0.0),
+
+            // A water heater's tank stores energy thermally. Capacity is carried in kWh so the
+            // dispatch model can treat it as storage; 1.4 owns the thermal conversion.
+            DeviceKind.WaterHeater => (4.5f, 0.0f, 10.0),
+            DeviceKind.BaseLoad => (0.0f, 0.0f, 0.0),
+            _ => (0.0f, 0.0f, 0.0),
+        };
+
+    /// <summary>
+    /// Generates a city.
+    /// </summary>
+    /// <param name="parameters">The city parameters. Validated first.</param>
+    /// <exception cref="ArgumentOutOfRangeException">A parameter is not positive or not a fraction.</exception>
+    /// <exception cref="ArgumentException">The topology cannot hold the requested homes.</exception>
+    internal static City Generate(CityParameters parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        parameters.Validate();
+
+        int homeCount = parameters.HomeCount;
+        int circuitCount = parameters.CircuitCount;
+        int transformerCount = circuitCount * parameters.TransformersPerCircuit;
+
+        uint[] homeIds = new uint[homeCount];
+        int[] homeTransformerIndex = new int[homeCount];
+        int[] homeCircuitIndex = new int[homeCount];
+        int[] transformerCircuitIndex = new int[transformerCount];
+        int[] circuitSubstationIndex = new int[circuitCount];
+        RegionRange[] circuitRanges = new RegionRange[circuitCount];
+        RegionRange[] transformerRanges = new RegionRange[transformerCount];
+
+        // Homes are laid out circuit by circuit and, within a circuit, transformer by transformer.
+        // Because the loops below walk in exactly that order and assign consecutive indices, the
+        // sort decision 0006 requires is established by CONSTRUCTION rather than by a sort call -
+        // there is no point at which the array is unsorted. The property tests still assert it,
+        // because "by construction" is a claim about code that can be edited.
+        int homeIndex = 0;
+
+        for (int circuit = 0; circuit < circuitCount; circuit++)
+        {
+            int circuitStart = homeIndex;
+
+            // Evenly distribute homes across circuits, giving the remainder to the lowest-numbered
+            // circuits. Integer division alone would lose up to circuitCount-1 homes, which would
+            // silently produce a city smaller than requested.
+            int homesInCircuit = DistributeEvenly(homeCount, circuitCount, circuit);
+
+            // Decision 0006: every circuit belongs to exactly one substation. Spread circuits over
+            // substations the same way, so a substation's circuits are also contiguous.
+            circuitSubstationIndex[circuit] = AssignEvenly(circuit, circuitCount, parameters.SubstationCount);
+
+            int transformersInCircuit = parameters.TransformersPerCircuit;
+            int homesPlacedInCircuit = 0;
+
+            for (int t = 0; t < transformersInCircuit; t++)
+            {
+                int transformerIndex = (circuit * transformersInCircuit) + t;
+                transformerCircuitIndex[transformerIndex] = circuit;
+
+                int transformerStart = homeIndex;
+
+                // Spread the circuit's homes across its transformers, capped by the nameplate
+                // homes-per-transformer. Validate() has already guaranteed the capacity exists, so
+                // the cap can only bite when distribution is uneven.
+                int homesOnTransformer = Math.Min(
+                    DistributeEvenly(homesInCircuit, transformersInCircuit, t),
+                    parameters.HomesPerTransformer);
+
+                // Never place more than the circuit has left: the min() above can only reduce a
+                // share, so the last transformers absorb what rounding left over.
+                homesOnTransformer = Math.Min(homesOnTransformer, homesInCircuit - homesPlacedInCircuit);
+
+                for (int h = 0; h < homesOnTransformer; h++)
+                {
+                    // Ids are 1-based so that zero stays available as "unset" on the wire, matching
+                    // how proto3 decodes an absent field.
+                    homeIds[homeIndex] = (uint)(homeIndex + 1);
+                    homeTransformerIndex[homeIndex] = transformerIndex;
+                    homeCircuitIndex[homeIndex] = circuit;
+                    homeIndex++;
+                }
+
+                homesPlacedInCircuit += homesOnTransformer;
+                transformerRanges[transformerIndex] =
+                    new RegionRange(transformerStart, homesOnTransformer);
+            }
+
+            // Any homes rounding left unplaced would silently shrink the city, so this is checked
+            // rather than assumed. It is an invariant failure, not bad input - Validate() has
+            // already accepted the parameters - so it throws rather than returning a short city.
+            if (homesPlacedInCircuit != homesInCircuit)
+            {
+                throw new InvalidOperationException(
+                    $"Circuit {circuit} was allotted {homesInCircuit} homes but placed " +
+                    $"{homesPlacedInCircuit}. The distribution arithmetic in " +
+                    $"{nameof(CityGenerator)} is wrong, or capacity validation let through a " +
+                    "topology that cannot hold its homes.");
+            }
+
+            circuitRanges[circuit] = new RegionRange(circuitStart, homeIndex - circuitStart);
+        }
+
+        if (homeIndex != homeCount)
+        {
+            throw new InvalidOperationException(
+                $"Placed {homeIndex} homes but {homeCount} were requested.");
+        }
+
+        List<DeviceTable> devices = BuildDeviceTables(parameters, homeCount);
+
+        return new City(
+            homeIds,
+            homeTransformerIndex,
+            homeCircuitIndex,
+            transformerCircuitIndex,
+            circuitSubstationIndex,
+            circuitRanges,
+            transformerRanges,
+            devices,
+            parameters.SubstationCount);
+    }
+
+    /// <summary>
+    /// How many items the <paramref name="bucket"/>th of <paramref name="buckets"/> buckets gets
+    /// when <paramref name="total"/> items are split as evenly as possible. The first
+    /// <c>total % buckets</c> buckets get one extra, so the shares sum to the total exactly.
+    /// </summary>
+    private static int DistributeEvenly(int total, int buckets, int bucket)
+    {
+        int baseShare = total / buckets;
+        int remainder = total % buckets;
+        return baseShare + (bucket < remainder ? 1 : 0);
+    }
+
+    /// <summary>
+    /// Which parent the <paramref name="child"/>th of <paramref name="children"/> children belongs
+    /// to, spreading children over <paramref name="parents"/> parents in contiguous blocks.
+    /// </summary>
+    private static int AssignEvenly(int child, int children, int parents)
+    {
+        // Multiply before dividing so the blocks are contiguous and every parent is used. The
+        // obvious `child % parents` would interleave instead, scattering each substation's circuits
+        // across the array and destroying the contiguity decision 0006 wants at every level.
+        return (int)((long)child * parents / children);
+    }
+
+    private static List<DeviceTable> BuildDeviceTables(CityParameters parameters, int homeCount)
+    {
+        List<DeviceTable> tables = new(6);
+
+        // One table per kind, in a fixed order. The order is part of the file layout, so it must
+        // not depend on dictionary iteration or on which kinds happen to be populated.
+        (DeviceKind Kind, CityStream Stream, double Rate)[] optional =
+        [
+            (DeviceKind.Battery, CityStream.BatteryAdoption, parameters.Adoption.Battery),
+            (DeviceKind.EvCharger, CityStream.EvChargerAdoption, parameters.Adoption.EvCharger),
+            (DeviceKind.SolarPv, CityStream.SolarPvAdoption, parameters.Adoption.SolarPv),
+            (DeviceKind.HeatPump, CityStream.HeatPumpAdoption, parameters.Adoption.HeatPump),
+            (DeviceKind.WaterHeater, CityStream.WaterHeaterAdoption, parameters.Adoption.WaterHeater),
+        ];
+
+        // Device ids are assigned across all tables from one counter, so every device in the city
+        // has a unique id - DeviceInfo.device_id is city-wide, not per kind.
+        uint nextDeviceId = 1;
+
+        // Every home has a base load, so it is not subject to an adoption rate. Built first so its
+        // ids are the lowest and stable regardless of adoption settings.
+        tables.Add(BuildTable(
+            DeviceKind.BaseLoad,
+            AllHomes(homeCount),
+            parameters,
+            ref nextDeviceId));
+
+        foreach ((DeviceKind kind, CityStream stream, double rate) in optional)
+        {
+            List<int> adopters = new();
+
+            for (int home = 0; home < homeCount; home++)
+            {
+                // Strictly less than the rate: at rate 0 nothing adopts even if a draw returns
+                // exactly 0.0, and at rate 1 everything does. Using <= would let a zero rate
+                // produce adopters.
+                if (SplitMix64.NextDouble(parameters.Seed, (ulong)stream, (ulong)home) < rate)
+                {
+                    adopters.Add(home);
+                }
+            }
+
+            if (adopters.Count > 0)
+            {
+                tables.Add(BuildTable(kind, adopters, parameters, ref nextDeviceId));
+            }
+        }
+
+        return tables;
+    }
+
+    private static List<int> AllHomes(int homeCount)
+    {
+        List<int> homes = new(homeCount);
+        for (int i = 0; i < homeCount; i++)
+        {
+            homes.Add(i);
+        }
+
+        return homes;
+    }
+
+    private static DeviceTable BuildTable(
+        DeviceKind kind,
+        List<int> homeIndices,
+        CityParameters parameters,
+        ref uint nextDeviceId)
+    {
+        int count = homeIndices.Count;
+
+        uint[] deviceIds = new uint[count];
+        int[] homes = new int[count];
+        float[] maxCharge = new float[count];
+        float[] maxDischarge = new float[count];
+        double[] capacity = new double[count];
+        bool[] enrolled = new bool[count];
+
+        (float charge, float discharge, double kwh) = Nameplate(kind);
+
+        for (int i = 0; i < count; i++)
+        {
+            int home = homeIndices[i];
+
+            deviceIds[i] = nextDeviceId++;
+            homes[i] = home;
+            maxCharge[i] = charge;
+            maxDischarge[i] = discharge;
+            capacity[i] = kwh;
+
+            // Enrolment is per device, so the stream is offset by the kind. Without that, a home's
+            // battery and water heater would share a draw and always agree, making enrolment
+            // perfectly correlated within a home - a pattern nobody asked for and which would be
+            // invisible in the aggregate rate.
+            ulong enrollmentStream = (ulong)CityStream.Enrollment + ((ulong)kind * 1000UL);
+
+            enrolled[i] = kind != DeviceKind.BaseLoad
+                && SplitMix64.NextDouble(parameters.Seed, enrollmentStream, (ulong)home)
+                    < parameters.Adoption.Enrollment;
+        }
+
+        return new DeviceTable(kind, deviceIds, homes, maxCharge, maxDischarge, capacity, enrolled);
+    }
+}

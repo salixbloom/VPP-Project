@@ -3,10 +3,9 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** `PLAN.md` 0.1-0.6 complete and merged; **0.7 on
-`feature/test-infrastructure`** (PR #12), two of its four items partial by design. 147 push-tier
-tests green, plus 8 Integration/EndToEnd that need Docker. 24 projects. Phase 0 is complete except
-its two exit criteria, which are blocked on the dev-certificate trust below.
+**Current state:** `PLAN.md` Phase 0 complete except its two exit criteria (blocked on the
+certificate below); **1.1 on `feature/city-builder`**. 193 push-tier tests green, plus 8
+Integration/EndToEnd that need Docker. 24 projects.
 **One REQUIRED USER ACTION is open:** the ASP.NET dev certificate is valid but NOT trusted, which
 makes `dotnet run --project src/AppHost` hang at "Trusting certificates..." - see [USER] below.
 `develop` is the GitHub **default branch** and **squash merge is the only
@@ -973,6 +972,39 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   `dotnet tool restore`, `restore --locked-mode` (so the Windows-generated lock files DO restore on
   Linux), the Release build, the format gate, the push-tier test filter, and the coverlet coverage
   loop with its Linux apphost path - all green.
+- `2026-12-10T00:10Z` [TOOL] `PLAN.md` **1.1 complete** except weather-trace generators, which need
+  the weather model and are deferred to **1.8** (not 1.6 - 1.6 is Occupants; the first draft of this
+  note and three source comments had the wrong section numbers, now corrected).
+  `Sim.CityBuilder` generates a city; the **model and binary file format live in `Sim.Core`**,
+  because PLAN's own layout puts "homes, devices" there and the engine must load them. Record
+  [0038](../docs/decisions/0038-city-generation.md) carries the four decisions 1.1 forced.
+  Determinism verified end to end: same seed byte-identical, different seed differs.
+- `2026-12-10T00:10Z` [CODE] **`Random` is not usable for anything byte-identical.** Its sequence is
+  not guaranteed across .NET versions and changed at .NET 6, so a city regenerated after an SDK
+  upgrade would differ for no reason here and every golden file would look like a regression.
+  SplitMix64 is pinned in `Sim.CityBuilder` instead. This is **not** decision 0008's RNG: that is for
+  the engine, needs thread/order independence, and 1.5 still owns choosing it against published
+  reference vectors.
+- `2026-12-10T00:10Z` [CODE] **The coverage gate was measuring one test project per module, which is
+  wrong.** `Sim.Core`'s city code is exercised from `Sim.CityBuilder.Tests` and `Tests.Shared.Tests`,
+  so the gate failed at 54.74% while the code was well covered - a partial measurement, not missing
+  tests. `scripts/coverage.sh` now merges per module with `coverlet --merge-with`; merged `Sim.Core`
+  reads 93.96 line / 88.73 branch. **Trap:** coverlet treats `--output` as a literal FILE name unless
+  it ends in a separator, in which case it writes `coverage.json` beside the cobertura - without the
+  separator the merge chain silently has nothing to read. Thresholds ratcheted from measurement:
+  `Sim.Core` 85, `Contracts` 88, `Tests.Shared` 80 (was 72), `Sim.CityBuilder` 75 (newly gated).
+- `2026-12-10T00:10Z` [CODE] **A generator reached an asserted edge by luck, and only one runner
+  noticed.** `CityGenerators.CityWithDevices` drew an adoption percentage in [0,100] and relied on it
+  hitting exactly 0 to produce a device-free city - 1 chance in 101 per iteration, so the test
+  asserting that edge failed about one run in seven. It passed under `dotnet test` and failed under
+  coverlet purely because the seeds differed. Replaced with three explicit modes. **An edge a test
+  asserts on must be reachable by construction, not by luck**, and a flake visible in only one runner
+  is worse than a consistent failure. Confirmed fixed over 15 consecutive runs.
+- `2026-12-10T00:10Z` [TOOL] `DeviceKind` is **duplicated** between `Sim.Core.Cities` and
+  `Contracts.V1` on purpose - `Sim.Core` references nothing, and the model should drive the wire
+  format rather than inherit from it. The duplication is mitigated, not accepted:
+  `Architecture.Tests.DeviceKindAgreementTests` asserts identical names and values and was probed by
+  renumbering an enum member.
 - `2026-12-09T22:40Z` [CODE] **CI coverage had been collecting NOTHING since 0.2**, found by 0.7's
   new gate on its first gated run. `Directory.Build.props` sets `ContinuousIntegrationBuild=true`
   when `CI=true`, which enables deterministic source paths and rewrites every PDB's source document
