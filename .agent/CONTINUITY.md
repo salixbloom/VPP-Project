@@ -3,8 +3,9 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** `PLAN.md` 0.1-0.4 complete and merged to `develop` (`4090cb8`, PR #7); 64 tests
-green; `main` lags 9 commits. Next unstarted item is **0.5** (`SimTimeProvider`).
+**Current state:** `PLAN.md` 0.1-0.5 complete; 0.5 on `feature/sim-time` pending merge. 101 tests
+green. Next unstarted item is **0.6** (Aspire orchestration), which will hit the
+`Vpp.Ingest`/`ServiceDefaults` conflict record 0022 deliberately created.
 `develop` is the GitHub **default branch** and **squash merge is the only
 enabled merge method**, so the branching policy is repo-enforced. Branching policy is
 `feature/** -> develop (squash) -> main`; see
@@ -753,6 +754,27 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
 
 ## [OUTCOMES]
 
+- `2026-12-09T23:30Z` [USER] **Standing authority granted: merge my own PRs when everything looks
+  fine.** Recorded in `AGENTS.md`. "Looks fine" means checks verified green BEFORE merging, at
+  step level where a skip is possible - not after.
+- `2026-12-09T23:30Z` [CODE] **`PLAN.md` 0.5 COMPLETE** - all four test items, recorded in
+  [0031](../docs/decisions/0031-sim-time-provider.md). **101 tests green, up from 64.**
+  Design: `SimTimeProvider` (follows commands, never consults a wall clock) + `SimClockDriver`
+  (converts wall time to sim time per mode, takes an injected `TimeProvider` so `FakeTimeProvider`
+  drives it) + `ClockStateAdapter` in **Sim.Host**, so `Sim.Core` keeps no protobuf dependency -
+  a tighter line than the architecture rules require.
+  Key semantics: monotonic **within a run**; an earlier command is IGNORED whole, not thrown,
+  because broadcasts arrive late and duplicated; a higher `run_id` is the one legitimate rewind
+  and cancels timers; only `RealTime`/`Scaled` derive from wall time while `SingleStep`/
+  `AsFastAsPossible` advance via `Step()`; sub-second due times round UP (decision 0004 fixes the
+  step at 1 s) with the driver carrying the fraction so 0.25x still advances; a periodic timer
+  fires ONCE per catch-up rather than once per missed period.
+  **Proven non-vacuous:** inverting the rewind guard failed **18 tests**, with the build exit code
+  checked first so the result was not a stale assembly.
+- `2026-12-09T23:30Z` [CODE] **Scope note - 0.5 was nearly narrowed.** A provider that only
+  follows `ClockState` needs no wall clock, so the five modes would have been untestable and
+  `PLAN.md`'s "driven by FakeTimeProvider" unmet. `SimClockDriver` exists because of that gap;
+  without it the section would have looked done while 'real time' and 'x60' meant nothing.
 - `2026-12-09T22:30Z` [USER] **`PLAN.md` 0.4 MERGED to `develop` as `4090cb8` (PR #7).** Verified
   after merge: all 0.4 artefacts present on `develop` (`buf.yaml`, the five `.proto` files,
   `Topics.cs`, `MessageSerializer.cs`, record 0030); local build 22 assemblies 0W/0E; 64 tests
