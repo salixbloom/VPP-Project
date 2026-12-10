@@ -4,8 +4,37 @@ Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for t
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
 **Current state:** `PLAN.md` Phase 0 complete except its two exit criteria (blocked on the
-certificate below); **1.1 on `feature/city-builder`**. 193 push-tier tests green, plus 8
-Integration/EndToEnd that need Docker. 24 projects.
+certificate below); 1.1 merged; **1.2 on `feature/reference-engine`**. A separate fix for the
+nightly mutation gate is on `fix/mutation-test-projects` (PR #14). 207 push-tier tests green.
+24 projects.
+
+- `2026-12-10T11:50Z` [TOOL] `PLAN.md` **1.2 complete**, one item honestly partial. Record
+  [0039](../docs/decisions/0039-step-order-and-determinism.md) carries the step order and the
+  determinism design: regions own disjoint ranges, boundaries must align with transformers
+  (validated), and the circuit/substation roll-up is **serial and in index order** - that is what
+  makes results thread-count independent, and accumulating those totals in the parallel phase would
+  quietly break both properties 1.2 asks for.
+- `2026-12-10T11:50Z` [CODE] **"Zero allocations inside the step loop" holds for the kernel and NOT
+  the parallel path.** Measured: `SerialStep` 0 B, `ParallelStep` **2,483 B per call** -
+  `Parallel.For` allocates, roughly 210 MB of garbage per simulated day at 1 s steps. Ticked
+  partial with the figure; a fork-join with pre-allocated workers is deferred to **1.15**. The
+  allocation gate carries a named exception for `ParallelStep` only, probed so an unlisted
+  allocating benchmark still fails. Also: `ParallelStep` is **1.97x SLOWER** than serial on a
+  320-home city - parallel overhead dominates at small scale.
+- `2026-12-10T11:50Z` [CODE] **Two of 1.2's headline tests were vacuous as first written.** The
+  parallelism fixture built a city with **no devices**, so every net load was zero and the
+  determinism and metamorphic tests hashed the hash of zeros. Caught by a deliberate sensitivity
+  guard (`The_state_hash_responds_to_the_state`), now permanent.
+- `2026-12-10T11:50Z` [TOOL] **The thread-count determinism test is a PROBABILISTIC backstop.**
+  Injecting a real cross-region race it caught the bug on **2 process runs in 3**; repeating the
+  comparison 8x in one process measurably did **not** help, because the miss correlates with the
+  process (whether `Parallel.For` really runs regions concurrently depends on thread-pool state at
+  start-up). Repetitions removed again. The structural argument is the protection. A *different*
+  injection was caught by "stepping twice does not accumulate" and not by the determinism test at
+  all - these tests overlap unevenly.
+- `2026-12-10T11:50Z` [USER] **Docker was not running locally** after the restart, so 1.2's 8
+  Integration/EndToEnd tests are unverified on this machine. 1.2 touches no containers and CI runs
+  them. Start Docker Desktop before relying on a local Docker-tier run.
 **One REQUIRED USER ACTION is open:** the ASP.NET dev certificate is valid but NOT trusted, which
 makes `dotnet run --project src/AppHost` hang at "Trusting certificates..." - see [USER] below.
 `develop` is the GitHub **default branch** and **squash merge is the only
