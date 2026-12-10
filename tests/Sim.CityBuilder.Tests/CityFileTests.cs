@@ -267,6 +267,70 @@ public sealed class CityFileTests
         exception.Message.ShouldContain("negative");
     }
 
+    /// <summary>
+    /// A device kind this build does not know means the file came from a different version of the
+    /// model. It must fail rather than carry an unknown device into the engine, where every kernel
+    /// would silently ignore it.
+    /// </summary>
+    [Fact]
+    public void An_unknown_device_kind_is_rejected()
+    {
+        byte[] bytes = WriteToBytes(CityGenerator.Generate(Parameters()));
+
+        // Find the first device table's kind field: it follows magic (8), version (4), five counts
+        // (20), and the topology columns. Rather than compute that offset by hand - which would
+        // silently drift if the layout changed - locate the known first kind value (BaseLoad = 6)
+        // in the tail of the file and overwrite it.
+        City city = CityGenerator.Generate(Parameters());
+        int homes = city.HomeCount;
+        int transformers = city.TransformerCount;
+        int circuits = city.CircuitCount;
+
+        int offset = 8 + 4 + (5 * 4)
+            + (homes * 4)          // home ids
+            + (homes * 4)          // home transformer index
+            + (homes * 4)          // home circuit index
+            + (transformers * 4)   // transformer circuit index
+            + (circuits * 4)       // circuit substation index
+            + (circuits * 4 * 2)   // circuit ranges: starts then counts
+            + (transformers * 4 * 2);
+
+        BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(offset, 4))
+            .ShouldBe((int)DeviceKind.BaseLoad, "the offset arithmetic must find the first kind");
+
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(offset, 4), 4242);
+
+        using MemoryStream stream = new(bytes);
+
+        CityFileFormatException exception =
+            Should.Throw<CityFileFormatException>(() => CityFile.Read(stream));
+
+        exception.Message.ShouldContain("4242");
+        exception.Message.ShouldContain("unknown device kind");
+    }
+
+    /// <summary>
+    /// A boolean byte other than 0 or 1 means the layout has already shifted, so every later column
+    /// is misaligned. Coercing it to true would hide that.
+    /// </summary>
+    [Fact]
+    public void An_invalid_boolean_byte_is_rejected()
+    {
+        byte[] bytes = WriteToBytes(CityGenerator.Generate(Parameters()));
+
+        // The enrolled column is the last thing written for each device table, so the final byte of
+        // the file is a boolean flag. Anything but 0 or 1 must be refused.
+        bytes[^1] = 37;
+
+        using MemoryStream stream = new(bytes);
+
+        CityFileFormatException exception =
+            Should.Throw<CityFileFormatException>(() => CityFile.Read(stream));
+
+        exception.Message.ShouldContain("37");
+        exception.Message.ShouldContain("boolean");
+    }
+
     [Fact]
     public void A_city_round_trips_through_a_real_file()
     {

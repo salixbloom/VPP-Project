@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 
 namespace Sim.Core.Cities;
 
@@ -6,18 +7,35 @@ namespace Sim.Core.Cities;
 /// The versioned binary city file (<c>PLAN.md</c> 1.1: "versioned binary city file format that loads
 /// directly into arrays").
 /// <para>
-/// Binary and not JSON because of what 1.1 asks of it. "Loads directly into arrays" means the column
-/// layout on disk matches the layout in memory, so loading is a sized read per column rather than a
-/// parse plus a transpose - at 1,000,000 homes that is the difference between milliseconds and
-/// seconds. "Same parameters and seed produce a byte-identical file" is also far easier to honour in
-/// a fixed binary layout than in a text format, where number formatting and key order each
-/// introduce a way for two equivalent files to differ.
+/// Binary and not JSON because of what 1.1 asks of it. <b>"Loads directly into arrays" is literal
+/// here</b>: each column is one bulk read straight into the destination array's memory, with no
+/// per-element loop and no intermediate copy. The first version of this reader did loop, reading
+/// four bytes at a time - which contradicted this very paragraph and would have been millions of
+/// tiny reads at 1,000,000 homes.
+/// </para>
+/// <para>
+/// "Same parameters and seed produce a byte-identical file" is also far easier to honour in a fixed
+/// binary layout than in a text format, where number formatting and key order each introduce a way
+/// for two equivalent files to differ.
 /// </para>
 /// <para>
 /// <b>Everything is little-endian regardless of host.</b> A city file written on one machine must
-/// load on another and hash the same, so the format cannot inherit the host's byte order. Every
-/// read and write goes through <see cref="BinaryPrimitives"/> for that reason; <c>BitConverter</c>
-/// would silently be host-ordered.
+/// load on another and hash the same, so the format cannot inherit the host's byte order.
+/// </para>
+/// <para>
+/// That is also what bounds the implementation. On a little-endian host the file layout already
+/// matches memory, so a column is a straight <c>ReadExactly</c> over
+/// <see cref="MemoryMarshal.AsBytes{T}(Span{T})"/>. On a big-endian host it would not, and this
+/// class <b>refuses to run there</b> rather than converting.
+/// </para>
+/// <para>
+/// That refusal is deliberate. A byte-swapping path was written first and then deleted: no
+/// big-endian machine is available to test it on, so its cross-platform byte compatibility could
+/// only ever have been asserted, not verified - and a conversion that is subtly wrong produces
+/// silently wrong data, which is worse than a clear failure. It also cost coverage the gate
+/// correctly refused to overlook. .NET supports no mainstream big-endian platform today, so the
+/// practical cost is nil; if one ever matters, write the conversion <i>with</i> a machine to test
+/// it on.
 /// </para>
 /// </summary>
 public static class CityFile
@@ -47,6 +65,7 @@ public static class CityFile
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(city);
+        ThrowIfBigEndian();
 
         stream.Write(Magic);
         WriteInt32(stream, CurrentVersion);
@@ -90,6 +109,7 @@ public static class CityFile
     public static City Read(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
+        ThrowIfBigEndian();
 
         Span<byte> magic = stackalloc byte[Magic.Length];
         ReadExactly(stream, magic, "magic bytes");
@@ -186,6 +206,51 @@ public static class CityFile
         return Read(stream);
     }
 
+    /// <summary>
+    /// Writes one column. On a little-endian host this is a single write of the array's own
+    /// memory - the "loads directly into arrays" property, in the write direction.
+    /// </summary>
+    private static void WriteColumn<T>(Stream stream, ReadOnlySpan<T> values)
+        where T : unmanaged
+    {
+        stream.Write(MemoryMarshal.AsBytes(values));
+    }
+
+    /// <summary>
+    /// Reads one column straight into a new array. On a little-endian host the file layout already
+    /// matches memory, so this is one <c>ReadExactly</c> with no per-element loop.
+    /// </summary>
+    private static T[] ReadColumn<T>(Stream stream, int count, string what)
+        where T : unmanaged
+    {
+        T[] values = new T[count];
+
+        if (count == 0)
+        {
+            return values;
+        }
+
+        ReadExactly(stream, MemoryMarshal.AsBytes(values.AsSpan()), what);
+        return values;
+    }
+
+    /// <summary>
+    /// Refuses to run on a big-endian host. See the class remarks: converting was tried and
+    /// deleted, because it could not be tested and a wrong conversion is silently wrong data.
+    /// </summary>
+    private static void ThrowIfBigEndian()
+    {
+        if (!BitConverter.IsLittleEndian)
+        {
+            throw new PlatformNotSupportedException(
+                "The city file format is little-endian and is read and written by reinterpreting " +
+                "array memory directly, which is only valid on a little-endian host. Byte-order " +
+                "conversion is deliberately not implemented: it could not be tested on any " +
+                "available machine, and a conversion that is subtly wrong would produce silently " +
+                "wrong cities rather than this error.");
+        }
+    }
+
     private static void WriteInt32(Stream stream, int value)
     {
         Span<byte> buffer = stackalloc byte[sizeof(int)];
@@ -193,62 +258,49 @@ public static class CityFile
         stream.Write(buffer);
     }
 
-    private static void WriteUInt32Array(Stream stream, ReadOnlySpan<uint> values)
-    {
-        Span<byte> buffer = stackalloc byte[sizeof(uint)];
-        for (int i = 0; i < values.Length; i++)
-        {
-            BinaryPrimitives.WriteUInt32LittleEndian(buffer, values[i]);
-            stream.Write(buffer);
-        }
-    }
+    private static void WriteUInt32Array(Stream stream, ReadOnlySpan<uint> values) =>
+        WriteColumn(stream, values);
 
-    private static void WriteInt32Array(Stream stream, ReadOnlySpan<int> values)
-    {
-        for (int i = 0; i < values.Length; i++)
-        {
-            WriteInt32(stream, values[i]);
-        }
-    }
+    private static void WriteInt32Array(Stream stream, ReadOnlySpan<int> values) =>
+        WriteColumn(stream, values);
 
+    /// <summary>
+    /// Writes ranges as two separate int columns rather than as a block of structs.
+    /// <para>
+    /// Deliberate: C# does not guarantee field order for a record struct without an explicit
+    /// layout attribute, so reinterpreting <see cref="RegionRange"/>'s memory would make the file
+    /// format depend on a compiler detail. Two columns are also more consistent with the rest of
+    /// the layout, and they bulk-read just as well.
+    /// </para>
+    /// </summary>
     private static void WriteRangeArray(Stream stream, ReadOnlySpan<RegionRange> values)
     {
+        int[] starts = new int[values.Length];
+        int[] counts = new int[values.Length];
+
         for (int i = 0; i < values.Length; i++)
         {
-            WriteInt32(stream, values[i].Start);
-            WriteInt32(stream, values[i].Count);
+            starts[i] = values[i].Start;
+            counts[i] = values[i].Count;
         }
+
+        WriteColumn<int>(stream, starts);
+        WriteColumn<int>(stream, counts);
     }
 
-    private static void WriteSingleArray(Stream stream, ReadOnlySpan<float> values)
-    {
-        Span<byte> buffer = stackalloc byte[sizeof(float)];
-        for (int i = 0; i < values.Length; i++)
-        {
-            BinaryPrimitives.WriteSingleLittleEndian(buffer, values[i]);
-            stream.Write(buffer);
-        }
-    }
+    private static void WriteSingleArray(Stream stream, ReadOnlySpan<float> values) =>
+        WriteColumn(stream, values);
 
-    private static void WriteDoubleArray(Stream stream, ReadOnlySpan<double> values)
-    {
-        Span<byte> buffer = stackalloc byte[sizeof(double)];
-        for (int i = 0; i < values.Length; i++)
-        {
-            BinaryPrimitives.WriteDoubleLittleEndian(buffer, values[i]);
-            stream.Write(buffer);
-        }
-    }
+    private static void WriteDoubleArray(Stream stream, ReadOnlySpan<double> values) =>
+        WriteColumn(stream, values);
 
     private static void WriteBoolArray(Stream stream, ReadOnlySpan<bool> values)
     {
-        // One byte per flag, 0 or 1. Bit-packing would be smaller but makes the layout depend on
-        // the count's remainder, and a byte-identical guarantee is easier to keep when every
-        // column's size is exactly count x element size.
-        for (int i = 0; i < values.Length; i++)
-        {
-            stream.WriteByte(values[i] ? (byte)1 : (byte)0);
-        }
+        // One byte per flag. Bit-packing would be smaller but makes the layout depend on the
+        // count's remainder, and a byte-identical guarantee is easier to keep when every column is
+        // exactly count x element size. bool is one byte in .NET, so this needs no byte order and
+        // is a single bulk write on every host.
+        stream.Write(MemoryMarshal.AsBytes(values));
     }
 
     private static void ReadExactly(Stream stream, Span<byte> buffer, string what)
@@ -290,87 +342,57 @@ public static class CityFile
         return value;
     }
 
-    private static uint[] ReadUInt32Array(Stream stream, int count, string what)
-    {
-        uint[] values = new uint[count];
-        Span<byte> buffer = stackalloc byte[sizeof(uint)];
-        for (int i = 0; i < count; i++)
-        {
-            ReadExactly(stream, buffer, what);
-            values[i] = BinaryPrimitives.ReadUInt32LittleEndian(buffer);
-        }
+    private static uint[] ReadUInt32Array(Stream stream, int count, string what) =>
+        ReadColumn<uint>(stream, count, what);
 
-        return values;
-    }
-
-    private static int[] ReadInt32Array(Stream stream, int count, string what)
-    {
-        int[] values = new int[count];
-        for (int i = 0; i < count; i++)
-        {
-            values[i] = ReadInt32(stream, what);
-        }
-
-        return values;
-    }
+    private static int[] ReadInt32Array(Stream stream, int count, string what) =>
+        ReadColumn<int>(stream, count, what);
 
     private static RegionRange[] ReadRangeArray(Stream stream, int count, string what)
     {
+        int[] starts = ReadColumn<int>(stream, count, $"{what} starts");
+        int[] counts = ReadColumn<int>(stream, count, $"{what} counts");
+
         RegionRange[] values = new RegionRange[count];
         for (int i = 0; i < count; i++)
         {
-            int start = ReadInt32(stream, what);
-            int rangeCount = ReadInt32(stream, what);
-            values[i] = new RegionRange(start, rangeCount);
+            values[i] = new RegionRange(starts[i], counts[i]);
         }
 
         return values;
     }
 
-    private static float[] ReadSingleArray(Stream stream, int count, string what)
-    {
-        float[] values = new float[count];
-        Span<byte> buffer = stackalloc byte[sizeof(float)];
-        for (int i = 0; i < count; i++)
-        {
-            ReadExactly(stream, buffer, what);
-            values[i] = BinaryPrimitives.ReadSingleLittleEndian(buffer);
-        }
+    private static float[] ReadSingleArray(Stream stream, int count, string what) =>
+        ReadColumn<float>(stream, count, what);
 
-        return values;
-    }
-
-    private static double[] ReadDoubleArray(Stream stream, int count, string what)
-    {
-        double[] values = new double[count];
-        Span<byte> buffer = stackalloc byte[sizeof(double)];
-        for (int i = 0; i < count; i++)
-        {
-            ReadExactly(stream, buffer, what);
-            values[i] = BinaryPrimitives.ReadDoubleLittleEndian(buffer);
-        }
-
-        return values;
-    }
+    private static double[] ReadDoubleArray(Stream stream, int count, string what) =>
+        ReadColumn<double>(stream, count, what);
 
     private static bool[] ReadBoolArray(Stream stream, int count, string what)
     {
         bool[] values = new bool[count];
-        Span<byte> buffer = stackalloc byte[1];
-        for (int i = 0; i < count; i++)
-        {
-            ReadExactly(stream, buffer, what);
 
+        if (count == 0)
+        {
+            return values;
+        }
+
+        // One bulk read, then validate. Reading straight into bool[] means a byte other than 0 or 1
+        // would land in a bool, which is undefined behaviour territory in .NET, so the bytes are
+        // read into a span view and checked before being accepted.
+        Span<byte> bytes = MemoryMarshal.AsBytes(values.AsSpan());
+        ReadExactly(stream, bytes, what);
+
+        for (int i = 0; i < bytes.Length; i++)
+        {
             // Anything other than 0 or 1 means the file is not what this reader expects, so it is
             // rejected rather than coerced. Treating 37 as true would hide a layout mismatch that
             // has already shifted every later column.
-            values[i] = buffer[0] switch
+            if (bytes[i] > 1)
             {
-                0 => false,
-                1 => true,
-                _ => throw new CityFileFormatException(
-                    $"City file has an invalid boolean byte {buffer[0]} while reading {what}."),
-            };
+                throw new CityFileFormatException(
+                    $"City file has an invalid boolean byte {bytes[i]} while reading {what}.");
+            }
         }
 
         return values;

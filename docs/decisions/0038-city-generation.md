@@ -80,6 +80,45 @@ enums drifting quietly, which is strictly worse than the coupling it avoids.
 - Nameplate values and adoption rates are **placeholders, deliberately round**, so nobody mistakes
   them for data. 1.3 (thermal/HVAC) and 1.4 (devices) own the device models and 1.13 owns validation against reality.
 
+## The reader did not do what the plan asked, or what its own comment claimed
+
+`PLAN.md` 1.1 asks for a format that **"loads directly into arrays"**. The first implementation did
+not: it looped element by element, doing a four-byte `stream.Read` per value - roughly **1.4 million
+individual reads** for a 200,000-home city - while the class comment asserted the opposite ("a sized
+read per column... the difference between milliseconds and seconds").
+
+**Nothing else in the suite would have caught it.** Round trip, determinism, byte-identical output
+and the version failure all pass on the slow reader; they check what the bytes mean, not how they
+are read. Confirmed by forcing the element-wise path and watching 30 of 32 tests still pass.
+
+Fixed: each column is now one bulk read into the destination array's memory via
+`MemoryMarshal.AsBytes`. Measured 200,000 homes and 400,358 devices (12.4 MB) in **7.6 ms**, so
+roughly 38 ms extrapolated to the 1,000,000-home target - milliseconds, as claimed.
+
+Two details the fix required:
+
+- **Ranges are written as two int columns**, not as a block of `RegionRange` structs. C# does not
+  guarantee field order for a record struct without an explicit layout attribute, so reinterpreting
+  its memory would make the file format depend on a compiler detail.
+- **Booleans are bulk-read then validated.** Reading straight into `bool[]` means a byte other than
+  0 or 1 lands in a `bool`, so the bytes are checked through a span view before being accepted.
+
+The guard is `CityFileBulkLoadTests`, which **counts stream reads** rather than timing anything: a
+timing assertion would be flaky on a shared runner and would not say why a load was slow. The
+property is that reads scale with *columns*, not homes - 4,000 homes must load in under 100 reads,
+and ten times the homes must not mean ten times the reads. Element-wise reading gives 5,372 reads
+for 400 homes and 51,882 for 4,000; the bulk path gives the same handful either way.
+
+**The big-endian path was written, then deleted.** It is kept out rather than kept in: no
+big-endian machine is available to test it on, so its cross-platform byte compatibility could only
+have been asserted. Forcing it showed it was *self-consistent* - it round-trips and still produces
+byte-identical output - but self-consistency is not the property that matters, and a conversion that
+is subtly wrong produces silently wrong cities. It also lowered `Sim.Core` below its coverage gate,
+which was the gate doing its job: an uncoverable path is one nothing can vouch for.
+`CityFile.Write` and `Read` now throw `PlatformNotSupportedException` on a big-endian host with a
+message saying exactly that. .NET supports no mainstream big-endian platform today, so the practical
+cost is nil; if one ever matters, write the conversion *with* a machine to test it on.
+
 ## Two things measurement changed
 
 **The coverage gate was measuring one test project per module, which is wrong.** `Sim.Core`'s city
