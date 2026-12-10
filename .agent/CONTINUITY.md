@@ -981,6 +981,13 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   Closing this needs an assertion against the Aspire dashboard's OTLP store or a test collector.
   (2) the `docker info` guard added to `nightly.yml` has **never run** - nightly needs a
   `workflow_dispatch` or the 09:00 UTC cron, and neither has happened since the edit.
+  **Now closed, by direct measurement:** 0.6's "stub `Vpp.Ingest` receives *and logs* it" was
+  initially ticked on `/stats` counters alone, because the EndToEnd harness surfaces only container
+  logs - project-resource logs go to their own process output and were never captured. Running
+  `Sim.Host` and `Vpp.Ingest` against a standalone broker settled it: 6 batches published, each
+  logged as `Received batch N from circuit 1: 2 readings at sim time Ns` at Information level with
+  the source-generated event id. Structured logging works; note neither service has an
+  `appsettings.json`, so log levels are framework defaults and nothing is configured.
   Also unverified: the claim (in 0035 and the mounted config's comment) that Mosquitto 2.x refuses
   anonymous/remote connections by default. The config works; the default was never A/B tested.
 - `2026-12-09T19:10Z` [TOOL] **Analyzer suppressions narrowed** after being added too broadly.
