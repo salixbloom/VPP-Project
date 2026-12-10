@@ -972,14 +972,25 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   `dotnet tool restore`, `restore --locked-mode` (so the Windows-generated lock files DO restore on
   Linux), the Release build, the format gate, the push-tier test filter, and the coverlet coverage
   loop with its Linux apphost path - all green.
+- `2026-12-09T19:30Z` [TOOL] **OpenTelemetry export now VERIFIED end to end**, closing the gap
+  recorded below. Ran `otel/opentelemetry-collector-contrib` (debug exporter) with
+  `OTEL_EXPORTER_OTLP_ENDPOINT` pointed at it and both services against a standalone broker. The
+  collector received, from `service.name` `sim-host` and `vpp-ingest`: **spans** (19 "publish
+  telemetry batch", 24 "receive telemetry batch"), **logs** (29 records), and the **custom metrics**
+  `sim.batches_published`, `vpp.batches_received`, `vpp.readings_received` with real cumulative
+  values - `vpp.readings_received` reached 30, which is exactly 15 received batches x 2 readings.
+  (`vpp.malformed_payloads` is absent because it was never incremented; a counter with no recorded
+  value is not exported.)
+- `2026-12-09T19:30Z` [TOOL] **TRAP, worth knowing before reading any short telemetry run:** OTel's
+  **default metric export interval is 60 s**. A first attempt over ~30 s received runtime
+  (`dotnet.*`) metrics but NONE of the custom counters, which looks exactly like "custom metrics are
+  broken". They are not - setting `OTEL_METRIC_EXPORT_INTERVAL=5000` made all three appear. Spans
+  and logs export promptly, so a short run shows traces while silently omitting metrics. Do not
+  conclude a metric is missing from a run shorter than the interval.
 - `2026-12-09T19:10Z` [TOOL] **0.6 merged** as `cd2b78f` (squash, PR #11), feature branch deleted.
   CI run 55 on the merged head was green at run level, all three jobs including the coverage step.
-  **Two things in that PR are NOT verified** and must not be read as such:
-  (1) *no span or metric was ever observed leaving a process* - `ServiceDefaults`' OpenTelemetry
-  tick rests on wiring plus an in-process `Activity` id comparison, not on export. The OTLP
-  exporter is wired only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and no collector was checked.
-  Closing this needs an assertion against the Aspire dashboard's OTLP store or a test collector.
-  (2) the `docker info` guard added to `nightly.yml` has **never run** - nightly needs a
+  One thing in that PR is NOT verified:
+  the `docker info` guard added to `nightly.yml` has **never run** - nightly needs a
   `workflow_dispatch` or the 09:00 UTC cron, and neither has happened since the edit.
   **Now closed, by direct measurement:** 0.6's "stub `Vpp.Ingest` receives *and logs* it" was
   initially ticked on `/stats` counters alone, because the EndToEnd harness surfaces only container
