@@ -196,14 +196,14 @@ SpokaneVpp.sln
 
 ### 0.6 Aspire orchestration
 
-- [ ] `AppHost` with Mosquitto and TimescaleDB containers, plus `Sim.Host`, `Market.Sim`, `Vpp.Ingest` and `Dashboard` as stubs.
-- [ ] `ServiceDefaults`: OpenTelemetry traces + metrics, health checks, structured logging.
-- [ ] Stub `Sim.Host` publishes a fake `TelemetryBatch` each interval; stub `Vpp.Ingest` receives and logs it.
+- [x] `AppHost` with Mosquitto and TimescaleDB containers, plus `Sim.Host`, `Market.Sim`, `Vpp.Ingest` and `Dashboard` as stubs.
+- [x] `ServiceDefaults`: OpenTelemetry traces + metrics, health checks, structured logging.
+- [x] Stub `Sim.Host` publishes a fake `TelemetryBatch` each interval; stub `Vpp.Ingest` receives and logs it.
 
 **Tests:**
-- [ ] `Integration`: publish/subscribe round trip through a real Mosquitto container.
-- [ ] `EndToEnd`: start the whole AppHost with `DistributedApplicationTestingBuilder`, wait for health, assert that a batch published by the sim is received by ingest.
-- [ ] `EndToEnd`: a trace spans sim publish → ingest receive.
+- [x] `Integration`: publish/subscribe round trip through a real Mosquitto container.
+- [x] `EndToEnd`: start the whole AppHost with `DistributedApplicationTestingBuilder`, wait for health, assert that a batch published by the sim is received by ingest.
+- [x] `EndToEnd`: a trace spans sim publish → ingest receive.
 
 ### 0.7 Test infrastructure
 

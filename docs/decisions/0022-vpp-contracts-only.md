@@ -1,6 +1,11 @@
 # 0022. `Vpp.*` may reference only `Contracts`
 
-- **Status:** Accepted
+> **Superseded by [0033](0033-servicedefaults-carve-out.md).** `Vpp.Ingest` may now also
+> reference `ServiceDefaults`. The duplication this record chose to accept came due at
+> `PLAN.md` 0.6, and the owner chose the carve-out over it. Everything below stands as the
+> reasoning at the time.
+
+- **Status:** Superseded by [0033](0033-servicedefaults-carve-out.md)
 - **Date:** 2026-12-09
 
 ## Context

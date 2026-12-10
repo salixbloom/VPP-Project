@@ -1,0 +1,220 @@
+using System.Buffers;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using Contracts;
+using Contracts.V1;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using MQTTnet;
+using MQTTnet.Formatter;
+using MQTTnet.Packets;
+using OpenTelemetry.Context.Propagation;
+using ServiceDefaults;
+
+namespace Vpp.Ingest;
+
+/// <summary>
+/// Subscribes to simulated telemetry and records what arrived (<c>PLAN.md</c> 0.6). This is the VPP
+/// side of the pipeline the phase exists to prove: it sees MQTT messages and protobuf bytes, and
+/// nothing else.
+/// <para>
+/// Record 0033 permits the <c>ServiceDefaults</c> reference; the simulation assemblies remain
+/// forbidden, which is why this class reconstructs state from messages rather than reading it.
+/// </para>
+/// </summary>
+internal sealed partial class TelemetrySubscriber : BackgroundService
+{
+    private static readonly ActivitySource Activity = new(TelemetryNames.VppActivitySource);
+    private static readonly Meter Meter = new(TelemetryNames.VppMeter);
+
+    private static readonly Counter<long> BatchesReceived =
+        Meter.CreateCounter<long>("vpp.batches_received", "batches", "Telemetry batches received");
+    private static readonly Counter<long> ReadingsReceived =
+        Meter.CreateCounter<long>("vpp.readings_received", "readings", "Device readings received");
+    private static readonly Counter<long> MalformedPayloads =
+        Meter.CreateCounter<long>("vpp.malformed_payloads", "payloads", "Payloads that failed to parse");
+
+    private const int MaxConnectAttempts = 30;
+
+    /// <summary>Subscribes to every circuit's telemetry: the stub does not know how many exist.</summary>
+    private const string TelemetryWildcard = "sim/+/telemetry";
+
+    private readonly ILogger<TelemetrySubscriber> _logger;
+    private readonly IConfiguration _config;
+    private readonly IngestState _state;
+
+    public TelemetrySubscriber(
+        ILogger<TelemetrySubscriber> logger, IConfiguration config, IngestState state)
+    {
+        _logger = logger;
+        _config = config;
+        _state = state;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        string host = _config["MQTT_BROKER_HOST"] ?? "localhost";
+        int port = int.TryParse(_config["MQTT_BROKER_PORT"], out int p) ? p : 1883;
+
+        var factory = new MqttClientFactory();
+        using IMqttClient client = factory.CreateMqttClient();
+
+        client.ApplicationMessageReceivedAsync += OnMessageAsync;
+
+        MqttClientOptions options = new MqttClientOptionsBuilder()
+            .WithTcpServer(host, port)
+            .WithClientId($"vpp-ingest-{Environment.ProcessId}")
+            .WithCleanSession()
+            // Must match the publisher: user properties carrying the trace context are an MQTT 5
+            // feature.
+            .WithProtocolVersion(MqttProtocolVersion.V500)
+            .Build();
+
+        await ConnectWithRetryAsync(client, options, host, port, stoppingToken)
+            .ConfigureAwait(false);
+
+        await client.SubscribeAsync(
+            new MqttClientSubscribeOptionsBuilder()
+                .WithTopicFilter(f => f.WithTopic(TelemetryWildcard))
+                .Build(),
+            stoppingToken).ConfigureAwait(false);
+
+        LogSubscribed(TelemetryWildcard);
+
+        // Nothing more to do on this thread: delivery happens on the client's callback. Waiting on
+        // the stop token keeps the service alive without a polling loop.
+        try
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, stoppingToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown.
+        }
+
+        if (client.IsConnected)
+        {
+            await client.DisconnectAsync(cancellationToken: CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private Task OnMessageAsync(MqttApplicationMessageReceivedEventArgs args)
+    {
+        // Continue the publisher's trace rather than starting a new one. The context arrives in
+        // MQTT 5 user properties because the publisher put it there - nothing about MQTT does this
+        // on its own, unlike HTTP where instrumentation reads traceparent from the headers.
+        PropagationContext parent = ExtractParent(args.ApplicationMessage);
+
+        using Activity? activity = Activity.StartActivity(
+            "receive telemetry batch", ActivityKind.Consumer, parent.ActivityContext);
+
+        string topic = args.ApplicationMessage.Topic;
+
+        if (!Topics.TryParse(topic, out TopicKind kind, out uint circuitId)
+            || kind != TopicKind.Telemetry)
+        {
+            // The broker only sends what was subscribed, so this means the topic layout and the
+            // parser disagree - a bug, not bad input.
+            MalformedPayloads.Add(1);
+            LogUnexpectedTopic(topic);
+            return Task.CompletedTask;
+        }
+
+        ReadOnlySequence<byte> sequence = args.ApplicationMessage.Payload;
+        ReadOnlySpan<byte> payload = sequence.IsSingleSegment
+            ? sequence.FirstSpan
+            : BuffersExtensions.ToArray(in sequence);
+
+        if (!MessageSerializer.TryParse(TelemetryBatch.Parser, payload, out TelemetryBatch? batch)
+            || batch is null)
+        {
+            // TryParse rather than Parse: a malformed payload is something a real deployment sees
+            // (a half-written retained message, a mismatched schema), and it must not kill ingest.
+            MalformedPayloads.Add(1);
+            LogMalformed(topic, payload.Length);
+            return Task.CompletedTask;
+        }
+
+        activity?.SetTag("circuit.id", circuitId);
+        activity?.SetTag("batch.sequence", batch.Sequence);
+        activity?.SetTag("batch.readings", batch.Readings.Count);
+
+        BatchesReceived.Add(1);
+        ReadingsReceived.Add(batch.Readings.Count);
+        _state.Record(circuitId, batch, activity);
+
+        LogReceived(batch.Sequence, circuitId, batch.Readings.Count, batch.SimTimeSeconds);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Reads the W3C trace context out of the message's user properties. Returns a default context
+    /// when there are none, which makes the receive a root activity - the degradation path for a
+    /// publisher that is not instrumented, or an MQTT 3.1.1 broker path where user properties do
+    /// not survive.
+    /// </summary>
+    private static PropagationContext ExtractParent(MqttApplicationMessage message)
+    {
+        if (message.UserProperties is not { Count: > 0 } properties)
+        {
+            return default;
+        }
+
+        Dictionary<string, string> carrier = new(properties.Count, StringComparer.Ordinal);
+        foreach (MqttUserProperty property in properties)
+        {
+            carrier[property.Name] = property.ReadValueAsString();
+        }
+
+        return TraceContextCarrier.Extract(carrier);
+    }
+
+    private async Task ConnectWithRetryAsync(
+        IMqttClient client, MqttClientOptions options, string host, int port, CancellationToken ct)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await client.ConnectAsync(options, ct).ConfigureAwait(false);
+                LogConnected(host, port);
+                return;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (attempt >= MaxConnectAttempts)
+                {
+                    throw;
+                }
+
+                LogBrokerNotReady(host, port, attempt, ex.Message);
+                await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Connected to broker at {Host}:{Port}")]
+    private partial void LogConnected(string host, int port);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Subscribed to {TopicFilter}")]
+    private partial void LogSubscribed(string topicFilter);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Received batch {Sequence} from circuit {CircuitId}: {ReadingCount} readings at sim time {SimTimeSeconds}s")]
+    private partial void LogReceived(
+        ulong sequence, uint circuitId, int readingCount, long simTimeSeconds);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Unexpected topic {Topic} delivered to the telemetry subscription")]
+    private partial void LogUnexpectedTopic(string topic);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Malformed payload on {Topic} ({ByteCount} bytes); dropped")]
+    private partial void LogMalformed(string topic, int byteCount);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Broker at {Host}:{Port} not ready (attempt {Attempt}): {Reason}")]
+    private partial void LogBrokerNotReady(string host, int port, int attempt, string reason);
+}

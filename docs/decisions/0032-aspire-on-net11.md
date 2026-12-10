@@ -26,9 +26,13 @@ was stale rather than wrong-at-the-time.
 
 The runtime probe is the part that matters: it got past startup into Aspire's own initialisation,
 so the SDK is accepted at run time and not merely at compile time. It was not run to completion -
-that needs a container runtime, and Docker's Linux engine is down on this machine
-([0012](0012-docker-boundary.md)) - so **"Aspire orchestrates containers successfully" remains
-unproven**. Only the SDK question is settled.
+that needs a container runtime, and Docker's Linux engine was down on this machine at the time
+([0012](0012-docker-boundary.md)) - so **"Aspire orchestrates containers successfully" remained
+unproven** when this record was written. Only the SDK question was settled here.
+
+**Now proven**, in [0035](0035-aspire-17-orchestration.md): with Docker running, the AppHost brings
+up Mosquitto, TimescaleDB and all four services healthy, and the end-to-end tests pass against
+them. That record also documents the Aspire 17 API changes this one did not reach.
 
 ## Consequences
 
@@ -36,9 +40,9 @@ unproven**. Only the SDK question is settled.
   [0013](0013-target-framework-and-sdk-pin.md)'s `global.json`.
 - The probe was **reverted**: `src/AppHost` is a console stub again and the `Aspire.Hosting.AppHost`
   pin was removed, so nothing half-converted is left in the tree. 0.6 starts from clean.
-- **Aspire writes `aspire.config.json` next to the AppHost project on first run.** The probe's copy
-  was deleted. 0.6 must decide whether that file is committed or ignored; it is currently neither,
-  which means the first real 0.6 run will leave an untracked file.
+- ~~**Aspire writes `aspire.config.json` next to the AppHost project on first run.** 0.6 must decide
+  whether that file is committed or ignored.~~ **RESOLVED** in
+  [0035](0035-aspire-17-orchestration.md): gitignored, because it holds machine-local settings.
 - Running the AppHost will need Docker's Linux engine started. That is a user action, not something
   this project can arrange.
 

@@ -25,6 +25,7 @@ public sealed class DependencyRuleTests
     private static readonly Assembly VppIngest = typeof(global::Vpp.Ingest.AssemblyMarker).Assembly;
     private static readonly Assembly MarketSim = typeof(global::Market.Sim.AssemblyMarker).Assembly;
     private static readonly Assembly Dashboard = typeof(global::Dashboard.AssemblyMarker).Assembly;
+    private static readonly Assembly ServiceDefaults = typeof(global::ServiceDefaults.AssemblyMarker).Assembly;
 
     private static readonly Assembly[] SimAssemblies =
     [
@@ -44,7 +45,7 @@ public sealed class DependencyRuleTests
         Assembly[] all =
         [
             Contracts, SimCore, SimGrid, SimWeather, SimCityBuilder,
-            SimHost, VppIngest, MarketSim, Dashboard,
+            SimHost, VppIngest, MarketSim, Dashboard, ServiceDefaults,
         ];
 
         foreach (Assembly assembly in all)
@@ -86,18 +87,56 @@ public sealed class DependencyRuleTests
 
     /// <summary>
     /// PLAN.md 0.1: "Vpp.* never references Sim.*; it only talks through Contracts."
-    /// Enforced literally per user decision 2026-12-09: Contracts is the ONLY in-solution
-    /// dependency Vpp.* may have - ServiceDefaults included. See the Phase 0.6 consequence
-    /// recorded in .agent/CONTINUITY.md.
+    /// <para>
+    /// Record 0033 supersedes 0022's literal reading with an infrastructure carve-out:
+    /// <c>ServiceDefaults</c> is cross-cutting infrastructure - OpenTelemetry wiring, health
+    /// checks, service discovery - not simulation internals, so permitting it preserves the
+    /// rule's purpose (keep the VPP side blind to the simulation) while avoiding duplicated
+    /// telemetry configuration that would drift.
+    /// </para>
+    /// <para>
+    /// Everything else in the solution remains forbidden. The point of the rule is that the VPP
+    /// side sees messages only, which is what makes it a plausible stand-in for software talking
+    /// to real devices.
+    /// </para>
     /// </summary>
     [Fact]
-    public void Vpp_talks_only_through_contracts()
+    public void Vpp_talks_only_through_contracts_and_shared_infrastructure()
     {
         TestResult result = Types.InAssembly(VppIngest)
             .ShouldNot()
             .HaveDependencyOnAny(
                 "Sim.Core", "Sim.Grid", "Sim.Weather", "Sim.CityBuilder", "Sim.Host",
-                "Market.Sim", "Dashboard", "ServiceDefaults")
+                "Market.Sim", "Dashboard")
+            .GetResult();
+
+        result.IsSuccessful.ShouldBeTrue(Explain(result));
+    }
+
+    /// <summary>
+    /// Record 0033 permits <c>Vpp.Ingest</c> to reference <c>ServiceDefaults</c>. That carve-out
+    /// is only sound while <c>ServiceDefaults</c> stays pure infrastructure: if it ever referenced
+    /// <c>Sim.Core</c>, the VPP side would depend on the simulation transitively and
+    /// <see cref="Vpp_talks_only_through_contracts_and_shared_infrastructure"/> would still pass.
+    /// <para>
+    /// This test is the other half of that record. Without it, 0033 downgrades a hard guarantee to
+    /// an honour system.
+    /// </para>
+    /// <para>
+    /// <c>Contracts</c> is forbidden here too, though nothing needs it to be: telemetry wiring has
+    /// no business knowing the message schema, and a reference would mean infrastructure had grown
+    /// opinions about the domain.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ServiceDefaults_depends_on_nothing_else_in_the_solution()
+    {
+        TestResult result = Types.InAssembly(ServiceDefaults)
+            .ShouldNot()
+            .HaveDependencyOnAny(
+                "Contracts",
+                "Sim.Core", "Sim.Grid", "Sim.Weather", "Sim.CityBuilder", "Sim.Host",
+                "Vpp.Ingest", "Market.Sim", "Dashboard")
             .GetResult();
 
         result.IsSuccessful.ShouldBeTrue(Explain(result));

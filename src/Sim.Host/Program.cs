@@ -1,3 +1,26 @@
-// Sim.Host: Clock, scenario runner and publisher (PLAN.md 0.5, 1.12).
-// Not yet implemented - Phase 0 scaffolding only.
-Console.WriteLine("Sim.Host: not yet implemented.");
+// Sim.Host: clock, scenario runner and publisher (PLAN.md 0.5, 1.12).
+// At 0.6 this is the stub PLAN.md asks for - it publishes a fake TelemetryBatch each interval so
+// the pipeline can be proven end to end before the engine exists.
+//
+// A web host rather than a plain worker: PLAN.md 0.6's end-to-end test waits for health before it
+// asserts anything, and Aspire's resource readiness uses the same endpoints.
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using ServiceDefaults;
+using Sim.Host;
+
+WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+builder.AddServiceDefaults("sim-host");
+builder.Services.AddSingleton<PublishLog>();
+builder.Services.AddHostedService<TelemetryPublisher>();
+
+WebApplication app = builder.Build();
+app.MapDefaultEndpoints();
+
+// What the sim has published, including the trace ids. The end-to-end test compares these against
+// what ingest reports, which is how "a trace spans sim publish -> ingest receive" is checked
+// across two processes.
+app.MapGet("/published", (PublishLog log) => Results.Json(log.Snapshot()));
+
+await app.RunAsync().ConfigureAwait(false);

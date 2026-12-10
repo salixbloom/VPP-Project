@@ -187,12 +187,16 @@ jobs:
       - name: Build
         run: dotnet build SpokaneVpp.sln --no-restore --configuration Release
 
-      # --ignore-exit-code 8 tolerates MTP's "zero tests ran" because these
-      # categories are EMPTY until PLAN.md 0.6 lands.
-      # TODO(PLAN.md 0.6): REMOVE --ignore-exit-code 8 once Integration and
-      # EndToEnd tests exist. Until then this job goes green having run nothing,
-      # which is exactly the false signal the flag creates. It does NOT mask a
-      # real failure: a failing test still exits 2 (verified).
+      # --ignore-exit-code 8 has been REMOVED, as its TODO required: PLAN.md 0.6
+      # landed real Integration and EndToEnd tests, so "zero tests ran" (MTP exit
+      # code 8) now means the filter is broken or the tests vanished, and it must
+      # fail the job rather than go green having run nothing.
+      #
+      # The two --filter-trait flags OR together, so this runs Integration AND
+      # EndToEnd tests - verified locally, 61 tests from two unrelated categories
+      # in one run. Note the asymmetry with --filter-not-trait above, where
+      # multiple flags AND. Getting this backwards would run nothing and, now
+      # that exit code 8 is fatal, fail loudly rather than silently.
       - name: Test (Integration, EndToEnd)
         run: >
           dotnet test SpokaneVpp.sln
@@ -200,7 +204,6 @@ jobs:
           --
           --filter-trait "Category=Integration"
           --filter-trait "Category=EndToEnd"
-          --ignore-exit-code 8
 
   # ---------------------------------------------------------------------------
   # PR only. Smoke, not measurement - PLAN.md 1.15 owns the real suites.

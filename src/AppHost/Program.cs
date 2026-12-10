@@ -1,3 +1,96 @@
-// AppHost: Aspire orchestration. Wired in Phase 0.6; plain console until then.
-// Not yet implemented - Phase 0 scaffolding only.
-Console.WriteLine("AppHost: not yet implemented.");
+// AppHost: Aspire orchestration (PLAN.md 0.6).
+//
+// Brings up the containers the system depends on plus the four services, so that
+// "dotnet run --project src/AppHost brings everything up healthy" - PLAN.md's Phase 0 exit
+// criterion - is a single command.
+//
+// Needs a running container runtime. Decision 0012 keeps every non-.NET dependency in a container,
+// which is what makes this file the whole environment definition.
+using Aspire.Hosting;
+
+IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder(args);
+
+// Named once so the container declaration and its consumers cannot disagree about it.
+const string MqttEndpointName = "mqtt";
+
+// Each service declares an HTTP endpoint with no fixed port, so Aspire assigns a free one and
+// injects ASPNETCORE_URLS. Without a declared endpoint Aspire injects nothing, every service
+// falls back to Kestrel's default port, and all four fight over it - which is how this first
+// failed: "Failed to bind to address http://127.0.0.1:5000: address already in use".
+
+// Aspire 17 replaced the generic AddProject<Projects.X>() with AddDotnetProject(name, path): there
+// is no longer a generated Projects.* type per referenced project. Paths are relative to this
+// project directory and are therefore checked at run time, not compile time - hence the test in
+// tests/EndToEnd.Tests that every path here resolves, which a typo would otherwise only reveal
+// when the AppHost was run by hand.
+const string SimHostProject = "../Sim.Host/Sim.Host.csproj";
+const string VppIngestProject = "../Vpp.Ingest/Vpp.Ingest.csproj";
+const string MarketSimProject = "../Market.Sim/Market.Sim.csproj";
+const string DashboardProject = "../Dashboard/Dashboard.csproj";
+
+// ---------------------------------------------------------------------------------------------
+// Infrastructure
+// ---------------------------------------------------------------------------------------------
+
+// The MQTT broker every device and service talks through (decision 0005's topic layout).
+// Pinned to a concrete minor version rather than `latest`: an orchestration that silently changes
+// broker version between runs would undermine the reproducibility the container boundary is for.
+IResourceBuilder<ContainerResource> mosquitto = builder
+    .AddContainer("mosquitto", "eclipse-mosquitto", "2.0")
+    .WithBindMount("mosquitto/mosquitto.conf", "/mosquitto/config/mosquitto.conf", isReadOnly: true)
+    .WithEndpoint(port: 1883, targetPort: 1883, name: MqttEndpointName, scheme: "tcp");
+
+EndpointReference mqtt = mosquitto.GetEndpoint(MqttEndpointName);
+
+// Telemetry storage (PLAN.md Phase 2). Declared now because 0.6 asks for it in the AppHost, and
+// standing it up early proves the container works before anything depends on it.
+//
+// TimescaleDB is PostgreSQL plus an extension, so Aspire's PostgreSQL integration manages it with
+// the image swapped - that keeps the connection-string and health-check behaviour Aspire provides.
+//
+// Deliberately NO data volume. Phase 0 stores nothing durable, so there is nothing to keep, and a
+// volume that outlives a run leaks state between runs - the same reason the broker has
+// persistence off. Phase 2 can add one together with an explicit migration step.
+//
+// Aspire creates the "telemetry" database itself from a default CREATE DATABASE script. Its health
+// check polls before that script has run, so the container logs a few
+// 'FATAL: database "telemetry" does not exist' lines on every startup. That is startup noise, not
+// a fault: the end-to-end fixture waits for this resource to report healthy and does reach it.
+IResourceBuilder<PostgresDatabaseResource> telemetryDb = builder
+    .AddPostgres("timescale")
+    .WithImage("timescale/timescaledb", "2.17.2-pg17")
+    .AddDatabase("telemetry");
+
+// ---------------------------------------------------------------------------------------------
+// Services
+// ---------------------------------------------------------------------------------------------
+
+// Publishes the stub TelemetryBatch each interval.
+builder.AddDotnetProject("sim-host", SimHostProject)
+    .WithHttpEndpoint()
+    .WithEnvironment("MQTT_BROKER_HOST", mqtt.Property(EndpointProperty.Host))
+    .WithEnvironment("MQTT_BROKER_PORT", mqtt.Property(EndpointProperty.Port))
+    .WaitFor(mosquitto);
+
+// Receives it. The VPP side: messages only, no simulation types (PLAN.md 0.1, decision 0033).
+builder.AddDotnetProject("vpp-ingest", VppIngestProject)
+    .WithHttpEndpoint()
+    .WithEnvironment("MQTT_BROKER_HOST", mqtt.Property(EndpointProperty.Host))
+    .WithEnvironment("MQTT_BROKER_PORT", mqtt.Property(EndpointProperty.Port))
+    .WithReference(telemetryDb)
+    .WaitFor(mosquitto)
+    .WaitFor(telemetryDb);
+
+// Stubs until PLAN.md 1.13 and 4.x. Present because 0.6 names all four, and because a service
+// that is absent from the AppHost is a service nobody notices is missing.
+builder.AddDotnetProject("market-sim", MarketSimProject)
+    .WithHttpEndpoint()
+    .WithEnvironment("MQTT_BROKER_HOST", mqtt.Property(EndpointProperty.Host))
+    .WithEnvironment("MQTT_BROKER_PORT", mqtt.Property(EndpointProperty.Port))
+    .WaitFor(mosquitto);
+
+builder.AddDotnetProject("dashboard", DashboardProject)
+    .WithHttpEndpoint()
+    .WithExternalHttpEndpoints();
+
+await builder.Build().RunAsync().ConfigureAwait(false);
