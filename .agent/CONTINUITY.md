@@ -3,43 +3,22 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** `PLAN.md` Phase 0 complete except its two exit criteria (blocked on the
-certificate below); **1.1 on `feature/city-builder`**. 193 push-tier tests green, plus 8
-Integration/EndToEnd that need Docker. 24 projects.
-**One REQUIRED USER ACTION is open:** the ASP.NET dev certificate is valid but NOT trusted, which
-makes `dotnet run --project src/AppHost` hang at "Trusting certificates..." - see [USER] below.
-`develop` is the GitHub **default branch** and **squash merge is the only
-enabled merge method**, so the branching policy is repo-enforced. Branching policy is
-`feature/** -> develop (squash) -> main`; see
-`AGENTS.md` "Branching and merge policy". `develop` is pushed and tracks `origin/develop`.
-`PLAN.md` 0.1 and 0.2 committed on `main`. Primary remote is **GitHub**:
-`origin` = `git@github.com-salixbloom:salixbloom/VPP-Project.git`, so the `.github/workflows/*`
-from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendment after all.
-`gitlab` remains as a secondary remote whose `main` has DIVERGED - see [DECISIONS].
-`SpokaneVpp.sln` (legacy format, flat) with 22 projects. Verified: `--no-incremental` build
-produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
-`dotnet format --verify-no-changes` exit 0. Phase 0.2 (CI) onward not started.
+**Current state:** `PLAN.md` Phase 0 complete except its two exit criteria (certificate below);
+**1.1 complete and merged** (`develop` @ `d6ef66f`). 197 push-tier tests green, plus 8
+Integration/EndToEnd. 24 projects. Next unstarted item is **1.2** (reference engine skeleton).
 
----
-
-## [PLANS]
-
-- `2026-12-09T01:54Z` [USER] Scope is `PLAN.md` Phase 0 (Foundations) and Phase 1 (Simulation).
-  Later phases — VPP server, market/settlement, dashboard, scale proof — are out of scope but must
-  plug in without rework.
-- ~~`2026-12-09T01:54Z` [CODE] Next unstarted item is `PLAN.md` 0.1 ...~~ **SUPERSEDED**
-  `2026-12-09T02:40Z`: 0.1 is scaffolded and green. See [PROGRESS].
-- ~~`2026-12-09T01:54Z` [ASSUMPTION] Phase 0.1 has not been authorized to start ...~~
-  **SUPERSEDED** `2026-12-09T02:40Z` [USER]: the user authorized continuing with setup.
-- ~~`2026-12-09T02:40Z` [CODE] Next unstarted item is `PLAN.md` 0.2 ...~~ **SUPERSEDED**
-  `2026-12-09T05:40Z`: 0.2 workflows written and their commands verified locally.
-- `2026-12-09T05:40Z` [CODE] Next unstarted item is `PLAN.md` **0.3** (decision records).
-  `docs/decisions/` is still EMPTY and roughly fifteen `[ASSUMPTION]` entries in this file now need
-  records. 0.4 (contracts/protobuf) unblocks the `proto.yml` workflow, which cannot trigger until
-  a `.proto` and `buf.yaml` exist.
-
-## [DECISIONS]
-
+- `2026-12-10T19:30Z` [CODE] **Nightly ran for the first time with all jobs enabled, and mutation
+  failed - my bug, twice over.** The full test suite, the full benchmark run and the `docker info`
+  guard all PASSED, closing three items that had never executed in CI. Mutation failed because
+  `Sim.Core` was listed with `Sim.Core.Tests` alone: Stryker runs only the test projects it is
+  given, and 1.1's city model is tested from `Sim.CityBuilder.Tests` and `Tests.Shared.Tests`, so
+  every mutant those would have killed counted as survived. 73.01% before 1.1 with one project,
+  below 70 after, **78.76% (203 killed / 43 survived) with all three**. Fixed; `break` ratcheted
+  70 -> 75.
+  **The error message was also wrong**: it said "no project was mutated, so this run enforced
+  nothing" when Stryker had run and produced a 144 KB report - `ran` only incremented on success.
+  The identical conflation had been found and fixed in `scripts/coverage.sh` the day before and was
+  not carried across. Fixing a bug in one of two sibling scripts is not fixing the bug.
 - `2026-12-10T00:10Z` [TOOL] **0.6 blocker 1 SETTLED: no SDK install needed.** Aspire is at
   **17.0.1**, not the v13 whose docs said "The .NET 10.0 SDK is required for C# AppHosts" - that
   line is stale. Measured with a probe: `src/AppHost` with `IsAspireHost=true` and
