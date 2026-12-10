@@ -35,7 +35,9 @@ not apply.
 ### 2. The mutation threshold is 70%, measured not aspirational
 
 `Sim.Core`, measured 2026-12-09: **119 killed, 36 survived, 8 no-coverage, 65 ignored - score
-73.01%**. `break` is set to **70**, just below, so the gate is real and passes today. `low` 75 and
+73.01%**. Of the 65 ignored, only 11 come from this config (8 by `ignore-mutations`, 3 by
+`ignore-methods` - verified against the report's own `statusReason` rather than assumed); the other
+54 are Stryker's built-in "block already covered" filter. `break` is set to **70**, just below, so the gate is real and passes today. `low` 75 and
 `high` 85 are reporting bands, not gates.
 
 These are a **ratchet**. Raise them as the score rises; lowering one to turn a red build green needs
@@ -49,6 +51,12 @@ for project"**. Running it nightly would fail every night for a reason unrelated
 
 `scripts/mutation.sh` therefore skips it **loudly**, and - this is the part that matters - **fails
 if a skipped project has quietly gained tests**, so the skip cannot outlive its justification.
+
+`PLAN.md` 0.7's Stryker line is marked **partial**, not done, for this reason: half of what it names
+cannot run. It was initially ticked complete with a parenthetical caveat, which treated this
+differently from the `Tests.Shared` line immediately above it despite both being half-built. The
+inconsistency was the tell - two similar situations marked two different ways invites the reader to
+assume this half was finished.
 
 ### 4. Coverage must be scoped per module, with generated code excluded
 

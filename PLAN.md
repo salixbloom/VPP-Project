@@ -209,7 +209,7 @@ SpokaneVpp.sln
 
 - [~] `Tests.Shared` with `TestCityBuilder`, CsCheck generators, tolerance assertions, golden-file helpers and container fixtures (see [Shared test infrastructure](#shared-test-infrastructure-testsshared)). **Partial:** tolerance assertions, golden-file helpers, container fixtures and message generators are done. `TestCityBuilder` and the home/device/weather/scenario generators need the city model that 1.1 defines - deferred, see [0036](docs/decisions/0036-test-city-builder-deferred.md).
 - [x] `Sim.Benchmarks` project with a placeholder benchmark wired into CI and a stored baseline.
-- [x] Stryker.NET config for `Sim.Core` and `Sim.Grid`. (`Sim.Grid` is configured but skipped until it has code and tests - see [0037](docs/decisions/0037-mutation-and-coverage-gates.md).)
+- [~] Stryker.NET config for `Sim.Core` and `Sim.Grid`. **Partial:** `Sim.Core` is mutated and gated (73.01% measured, break 70). `Sim.Grid` is covered by the shared config but **no mutation run is possible** - it has no code and `Sim.Grid.Tests` has no tests, so Stryker exits 1 with "No test detected". Marked partial rather than done for the same reason as `Tests.Shared` above: half of what this line names cannot run. See [0037](docs/decisions/0037-mutation-and-coverage-gates.md); `scripts/mutation.sh` fails if `Sim.Grid` gains tests while still skipped.
 - [x] Coverage thresholds configured.
 
 ### Phase 0 done when
