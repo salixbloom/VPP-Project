@@ -3,10 +3,9 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** `PLAN.md` 0.1-0.6 complete; 0.1-0.5 merged, **0.6 on
-`feature/aspire-orchestration`**. 111 push-tier tests green, plus 2 Integration and 3 EndToEnd that
-need Docker. 23 projects. Next unstarted item is **0.7** (`Tests.Shared` content, Stryker config,
-coverage thresholds).
+**Current state:** `PLAN.md` 0.1-0.6 complete and merged (`develop` @ `cd2b78f`). 111 push-tier
+tests green, plus 2 Integration and 3 EndToEnd that need Docker. 23 projects. Next unstarted item
+is **0.7** (`Tests.Shared` content, Stryker config, coverage thresholds).
 **One REQUIRED USER ACTION is open:** the ASP.NET dev certificate is valid but NOT trusted, which
 makes `dotnet run --project src/AppHost` hang at "Trusting certificates..." - see [USER] below.
 `develop` is the GitHub **default branch** and **squash merge is the only
@@ -973,6 +972,23 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   `dotnet tool restore`, `restore --locked-mode` (so the Windows-generated lock files DO restore on
   Linux), the Release build, the format gate, the push-tier test filter, and the coverlet coverage
   loop with its Linux apphost path - all green.
+- `2026-12-09T19:10Z` [TOOL] **0.6 merged** as `cd2b78f` (squash, PR #11), feature branch deleted.
+  CI run 55 on the merged head was green at run level, all three jobs including the coverage step.
+  **Two things in that PR are NOT verified** and must not be read as such:
+  (1) *no span or metric was ever observed leaving a process* - `ServiceDefaults`' OpenTelemetry
+  tick rests on wiring plus an in-process `Activity` id comparison, not on export. The OTLP
+  exporter is wired only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and no collector was checked.
+  Closing this needs an assertion against the Aspire dashboard's OTLP store or a test collector.
+  (2) the `docker info` guard added to `nightly.yml` has **never run** - nightly needs a
+  `workflow_dispatch` or the 09:00 UTC cron, and neither has happened since the edit.
+  Also unverified: the claim (in 0035 and the mounted config's comment) that Mosquitto 2.x refuses
+  anonymous/remote connections by default. The config works; the default was never A/B tested.
+- `2026-12-09T19:10Z` [TOOL] **Analyzer suppressions narrowed** after being added too broadly.
+  `CA2007` stays off tree-wide in `tests/` (xunit.v3 installs no synchronization context, so there
+  is no deadlock to avoid). `CA1515` and `CA1812` are per-file: the two fixture files, plus
+  `PipelineTests.cs` for CA1812 only. Proved live elsewhere rather than assumed - a public type in
+  another test file fails CA1515, an internal unused type fails CA1812. The first attempt disabled
+  all three across `tests/**`, which contradicted the `AnalysisLevel=latest-all` policy.
 - `2026-12-09T18:40Z` [USER] **REQUIRED USER ACTION - AppHost CLI blocked on certificate trust.**
   `dotnet run --project src/AppHost` reaches *"Created settings file"* then *"Trusting
   certificates..."* and goes no further; it started no containers in 150 s. Cause measured, not
