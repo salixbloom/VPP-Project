@@ -32,9 +32,10 @@ nightly mutation gate is on `fix/mutation-test-projects` (PR #14). 207 push-tier
   start-up). Repetitions removed again. The structural argument is the protection. A *different*
   injection was caught by "stepping twice does not accumulate" and not by the determinism test at
   all - these tests overlap unevenly.
-- `2026-12-10T11:50Z` [USER] **Docker was not running locally** after the restart, so 1.2's 8
-  Integration/EndToEnd tests are unverified on this machine. 1.2 touches no containers and CI runs
-  them. Start Docker Desktop before relying on a local Docker-tier run.
+- `2026-12-10T12:10Z` [TOOL] 1.2's 8 Integration/EndToEnd tests **verified locally, 8/8 in 31 s**,
+  once Docker was started. (They had failed earlier purely because Docker Desktop was down after
+  the restart - `DockerUnavailableException`, not a code fault. Worth remembering as the first thing
+  to check when the whole Docker tier fails at once.)
 **One REQUIRED USER ACTION is open:** the ASP.NET dev certificate is valid but NOT trusted, which
 makes `dotnet run --project src/AppHost` hang at "Trusting certificates..." - see [USER] below.
 `develop` is the GitHub **default branch** and **squash merge is the only
