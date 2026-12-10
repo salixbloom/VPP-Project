@@ -21,9 +21,10 @@ files so `Directory.Build.props` is the single owner.
 - A different SDK on another machine fails loudly rather than silently building differently. CI uses
   `actions/setup-dotnet` with `global-json-file`, so the runner matches exactly - verified green.
 - Bumping the SDK is a deliberate, single-line change with a visible diff.
-- **Known friction:** Aspire's docs state "The .NET 10.0 SDK is required for C# AppHosts", and no
-  10.x SDK is installed here. Whether 11.0.100 satisfies that is unconfirmed and must be resolved
-  before `PLAN.md` 0.6. It may require a side-by-side .NET 10 SDK install.
+- ~~**Known friction:** Aspire's docs state "The .NET 10.0 SDK is required for C# AppHosts"...~~
+  **RESOLVED** - see [0032](0032-aspire-on-net11.md). Aspire **17.0.1** builds and starts on SDK
+  11.0.100, measured with a probe AppHost. The doc line was read when Aspire was at v13 and is
+  stale. No side-by-side SDK install is needed.
 
 ## Enforcement
 

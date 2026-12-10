@@ -50,6 +50,7 @@ contributor would otherwise have to reverse-engineer from config files.
 | [0029](0029-benchmarkdotnet-prerelease.md) | BenchmarkDotNet must be 0.16.0-preview.2 on .NET 11 |
 | [0030](0030-protobuf-contracts.md) | Protobuf contracts: Google.Protobuf, proto3, versioned package |
 | [0031](0031-sim-time-provider.md) | Sim time: a message-following provider, a wall-clock driver |
+| [0032](0032-aspire-on-net11.md) | Aspire 17 runs on the .NET 11 SDK; no side-by-side install |
 
 ## Adding a record
 
