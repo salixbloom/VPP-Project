@@ -106,6 +106,9 @@ jobs:
       #  - coverlet exits 2 on a threshold violation (verified by probe). That is a real gate,
       #    unlike the target's own exit code, which coverlet does not propagate.
       #
+      # The threshold is checked against BOTH line and branch coverage, because line coverage
+      # counts an untested `else` as covered whenever the `if` ran.
+      #
       # Modules whose behaviour is covered by the out-of-process Integration and EndToEnd suites
       # are measured but not gated - this instrumentation cannot see another process. The script
       # documents which, and why.

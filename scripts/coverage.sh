@@ -34,20 +34,25 @@ configuration="${3:-Release}"
 
 mkdir -p "$out"
 
-# test-project : module : line-threshold : branch-threshold
+# test-project : module : threshold
 #
-# Thresholds sit a few points below the measured value so ordinary churn does not break the build,
-# while a real regression still does. Measured 2026-12-09:
-#   Sim.Core      92.85 line / 89.53 branch
-#   Contracts     97.67 line / 100   branch  (generated code excluded)
-#   Tests.Shared  77.84 line / 80    branch
+# ONE number per module, enforced against BOTH line and branch coverage. coverlet's --threshold
+# takes a single value, and each --threshold-type it is given is checked against it, so the value
+# must sit below the LOWER of the two measured figures. Branch coverage is the stronger signal -
+# line coverage counts an untested `else` as covered if the `if` ran - so gating only lines would
+# have been the weaker choice.
 #
-# These are a RATCHET: raise them as coverage rises. Lowering one to make a red build green needs a
-# recorded reason, or the gate decays into decoration.
+# Measured 2026-12-09 (generated code excluded):
+#   Sim.Core      92.85 line / 89.53 branch  -> gate 85
+#   Contracts     97.67 line / 100   branch  -> gate 92
+#   Tests.Shared  77.84 line / 80    branch  -> gate 72
+#
+# A RATCHET: raise them as coverage rises. Lowering one to turn a red build green needs a recorded
+# reason, or the gate decays into decoration.
 THRESHOLDS=(
-  "Sim.Core.Tests:Sim.Core:88:85"
-  "Contracts.Tests:Contracts:92:95"
-  "Tests.Shared.Tests:Tests.Shared:72:75"
+  "Sim.Core.Tests:Sim.Core:85"
+  "Contracts.Tests:Contracts:92"
+  "Tests.Shared.Tests:Tests.Shared:72"
 )
 
 # Measured and reported, but not gated - see the header.
@@ -57,14 +62,13 @@ MEASURE_ONLY=(
   "Sim.CityBuilder.Tests:Sim.CityBuilder"
   "Sim.Grid.Tests:Sim.Grid"
   "Sim.Weather.Tests:Sim.Weather"
-  "Architecture.Tests:Architecture.Tests"
 )
 
 failed=0
 gated=0
 
 run_one() {
-  local name="$1" module="$2" line_threshold="${3:-}" branch_threshold="${4:-}"
+  local name="$1" module="$2" threshold="${3:-}"
   local dir="$root/tests/$name/bin/$configuration/net11.0"
   local target=""
 
@@ -92,25 +96,30 @@ run_one() {
     --exclude-by-attribute DebuggerNonUserCode
   )
 
-  if [ -n "$line_threshold" ]; then
-    # Verified: coverlet exits 2 and prints "The total line coverage is below the specified N" when
-    # a threshold is violated. This is a real gate, unlike the target's own exit code, which
-    # coverlet does NOT propagate.
-    args+=(--threshold "$line_threshold" --threshold-type line --threshold-stat total)
+  if [ -n "$threshold" ]; then
+    # Verified by probe: coverlet exits 2 and prints "The total <type> coverage is below the
+    # specified N" when a threshold is violated. This is a real gate, unlike the target's own exit
+    # code, which coverlet does NOT propagate.
+    args+=(
+      --threshold "$threshold"
+      --threshold-type line
+      --threshold-type branch
+      --threshold-stat total
+    )
   fi
 
   echo "::group::coverage $name ($module)"
   if dotnet coverlet "${args[@]}"; then
-    if [ -n "$line_threshold" ]; then
-      echo "ok   $module meets the $line_threshold% line threshold"
+    if [ -n "$threshold" ]; then
+      echo "ok   $module meets the $threshold% line AND branch threshold"
       gated=$((gated + 1))
     else
       echo "ok   $module measured (not gated)"
     fi
   else
     local rc=$?
-    if [ -n "$line_threshold" ] && [ "$rc" -eq 2 ]; then
-      echo "FAIL $module is below its $line_threshold% line threshold" >&2
+    if [ -n "$threshold" ] && [ "$rc" -eq 2 ]; then
+      echo "FAIL $module is below its $threshold% line or branch threshold" >&2
     else
       echo "ERROR coverlet failed for $name (exit $rc)" >&2
     fi
@@ -120,8 +129,8 @@ run_one() {
 }
 
 for entry in "${THRESHOLDS[@]}"; do
-  IFS=':' read -r name module line_threshold branch_threshold <<< "$entry"
-  run_one "$name" "$module" "$line_threshold" "$branch_threshold"
+  IFS=':' read -r name module threshold <<< "$entry"
+  run_one "$name" "$module" "$threshold"
 done
 
 for entry in "${MEASURE_ONLY[@]}"; do

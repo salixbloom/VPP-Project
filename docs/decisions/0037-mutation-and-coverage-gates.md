@@ -65,13 +65,24 @@ have measured mostly absence. And the `Contracts` gap is Google's generated seri
 nobody should test; worse, that figure would **decay as the schema grows**, so a threshold set
 against it would eventually fail for reasons unrelated to test quality.
 
-Enforced thresholds, each a few points below the measured value:
+Enforced thresholds. **One value per module, checked against both line and branch coverage**, so it
+must sit below the lower of the two:
 
-| Module | Measured (line / branch) | Line gate |
+| Module | Measured (line / branch) | Gate (line **and** branch) |
 |---|---|---|
-| `Sim.Core` | 92.85% / 89.53% | **88%** |
+| `Sim.Core` | 92.85% / 89.53% | **85%** |
 | `Contracts` | 97.67% / 100% | **92%** |
 | `Tests.Shared` | 77.84% / 80% | **72%** |
+
+Branch, not just line, because line coverage counts an untested `else` as covered whenever the `if`
+ran - gating lines alone would have been the weaker choice. coverlet's `--threshold` accepts only a
+single value (passing two fails with "expects a single argument"), and each `--threshold-type` given
+is checked against it, which is why there is one number rather than two.
+
+The first draft of `scripts/coverage.sh` carried a separate branch column that was parsed and then
+never passed to coverlet - a gate that read as enforced and enforced nothing. It was caught by
+re-reading the script rather than by any test, which is worth noting: a gate's own correctness has
+no gate.
 
 ### 5. Some modules are measured but deliberately not gated
 
@@ -92,9 +103,11 @@ will not say so. That is a known limitation, not a solved problem.
   coverlet does not propagate (recorded in 0024).
 - `nightly.yml` has **no `if: false` jobs left**. Mutation testing and the full benchmark run are
   both live.
-- Both gates were verified by **probe** rather than assumed: an unreachable coverage threshold exits
-  1 with "below the specified 99", and a `break` of 95 fails the mutation script. A gate nobody has
-  watched fail is not known to be a gate.
+- Both gates were verified by **probe** rather than assumed: a coverage threshold of 91 on
+  `Sim.Core` exits 1 with "The total **branch** coverage is below the specified 91" - note that 91
+  is above its branch figure but below its line figure, so this confirms the branch half is live -
+  and a `break` of 95 fails the mutation script. A gate nobody has watched fail is not known to be a
+  gate.
 - Logic lives in `scripts/coverage.sh` and `scripts/mutation.sh`, not inline in YAML, so a red gate
   can be reproduced locally. These are bash, which on Windows means Git Bash; that is already a
   dependency of this workflow.
