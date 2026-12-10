@@ -27,8 +27,30 @@ if [ "${#csvs[@]}" -eq 0 ]; then
   exit 1
 fi
 
+# Benchmarks permitted to allocate, each named INDIVIDUALLY with its reason. A blanket relaxation
+# would let the next allocating kernel through silently; naming them means a new one fails by
+# default and has to be argued for here.
+#
+#   ParallelStep - Parallel.For allocates per call: measured 2,483 B per step (2026-12-10). The
+#   STEP KERNEL itself is zero-allocation, which is what PLAN.md 1.2 requires and what SerialStep
+#   measures; this figure is parallel orchestration. Recorded in decision 0039, and flagged for
+#   PLAN.md 1.15: at 86,400 steps per simulated day that is about 210 MB of garbage, so a
+#   fork-join with pre-allocated workers may be needed at scale.
+ALLOWED_TO_ALLOCATE=(
+  "ParallelStep"
+)
+
+is_allowed() {
+  local method="$1"
+  for allowed in "${ALLOWED_TO_ALLOCATE[@]}"; do
+    [ "$method" = "$allowed" ] && return 0
+  done
+  return 1
+}
+
 failed=0
 checked=0
+excused=0
 
 for csv in "${csvs[@]}"; do
   echo "::group::allocations $(basename "$csv")"
@@ -60,8 +82,13 @@ for csv in "${csvs[@]}"; do
         echo "ok   $method: $alloc"
         ;;
       *)
-        echo "FAIL $method allocated $alloc, expected none" >&2
-        failed=1
+        if is_allowed "$method"; then
+          echo "note $method allocated $alloc - permitted, see ALLOWED_TO_ALLOCATE above"
+          excused=$((excused + 1))
+        else
+          echo "FAIL $method allocated $alloc, expected none" >&2
+          failed=1
+        fi
         ;;
     esac
   done < <(tail -n +2 "$csv" | tr -d '\r' | grep -v '^[[:space:]]*$')
@@ -75,5 +102,13 @@ if [ "$checked" -eq 0 ]; then
   exit 1
 fi
 
-echo "Checked $checked benchmark result(s) for allocations."
+echo "Checked $checked benchmark result(s) for allocations; $excused permitted to allocate."
+
+# An exception that no longer allocates should be removed from the list, or it silently excuses a
+# future regression in the same method.
+if [ "$excused" -eq 0 ] && [ "${#ALLOWED_TO_ALLOCATE[@]}" -gt 0 ]; then
+  echo "NOTE: nothing used the allocation exceptions. If a listed benchmark no longer allocates," >&2
+  echo "      remove it from ALLOWED_TO_ALLOCATE so it is gated again." >&2
+fi
+
 exit "$failed"

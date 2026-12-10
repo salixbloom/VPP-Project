@@ -3,9 +3,43 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** `PLAN.md` Phase 0 complete except its two exit criteria (certificate below);
-**1.1 complete and merged** (`develop` @ `d6ef66f`). 197 push-tier tests green, plus 8
-Integration/EndToEnd. 24 projects. Next unstarted item is **1.2** (reference engine skeleton).
+**Current state:** `PLAN.md` Phase 0 complete except its two exit criteria (blocked on the
+certificate below); **1.1 and 1.2 complete and merged** to `develop`. 214 push-tier tests green,
+plus 8 Integration/EndToEnd verified both locally and in CI. 24 projects. Next unstarted item is
+**1.3** (thermal model and HVAC).
+**One REQUIRED USER ACTION is open:** the ASP.NET dev certificate is valid but NOT trusted, which
+makes `dotnet run --project src/AppHost` hang at "Trusting certificates..." - see [USER] below.
+`develop` is the GitHub **default branch** and **squash merge is the only
+enabled merge method**, so the branching policy is repo-enforced. Branching policy is
+`feature/** -> develop (squash) -> main`; see
+`AGENTS.md` "Branching and merge policy". `develop` is pushed and tracks `origin/develop`.
+`PLAN.md` 0.1 and 0.2 committed on `main`. Primary remote is **GitHub**:
+`origin` = `git@github.com-salixbloom:salixbloom/VPP-Project.git`, so the `.github/workflows/*`
+from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendment after all.
+`gitlab` remains as a secondary remote whose `main` has DIVERGED - see [DECISIONS].
+`SpokaneVpp.sln` (legacy format, flat) with 22 projects. Verified: `--no-incremental` build
+produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
+`dotnet format --verify-no-changes` exit 0. Phase 0.2 (CI) onward not started.
+
+---
+
+## [PLANS]
+
+- `2026-12-09T01:54Z` [USER] Scope is `PLAN.md` Phase 0 (Foundations) and Phase 1 (Simulation).
+  Later phases — VPP server, market/settlement, dashboard, scale proof — are out of scope but must
+  plug in without rework.
+- ~~`2026-12-09T01:54Z` [CODE] Next unstarted item is `PLAN.md` 0.1 ...~~ **SUPERSEDED**
+  `2026-12-09T02:40Z`: 0.1 is scaffolded and green. See [PROGRESS].
+- ~~`2026-12-09T01:54Z` [ASSUMPTION] Phase 0.1 has not been authorized to start ...~~
+  **SUPERSEDED** `2026-12-09T02:40Z` [USER]: the user authorized continuing with setup.
+- ~~`2026-12-09T02:40Z` [CODE] Next unstarted item is `PLAN.md` 0.2 ...~~ **SUPERSEDED**
+  `2026-12-09T05:40Z`: 0.2 workflows written and their commands verified locally.
+- `2026-12-09T05:40Z` [CODE] Next unstarted item is `PLAN.md` **0.3** (decision records).
+  `docs/decisions/` is still EMPTY and roughly fifteen `[ASSUMPTION]` entries in this file now need
+  records. 0.4 (contracts/protobuf) unblocks the `proto.yml` workflow, which cannot trigger until
+  a `.proto` and `buf.yaml` exist.
+
+## [DECISIONS]
 
 - `2026-12-10T19:30Z` [CODE] **Nightly ran for the first time with all jobs enabled, and mutation
   failed - my bug, twice over.** The full test suite, the full benchmark run and the `docker info`
@@ -14,11 +48,12 @@ Integration/EndToEnd. 24 projects. Next unstarted item is **1.2** (reference eng
   given, and 1.1's city model is tested from `Sim.CityBuilder.Tests` and `Tests.Shared.Tests`, so
   every mutant those would have killed counted as survived. 73.01% before 1.1 with one project,
   below 70 after, **78.76% (203 killed / 43 survived) with all three**. Fixed; `break` ratcheted
-  70 -> 75.
+  70 -> 75. Note **mutation runs nightly and not in CI**, so a green PR says nothing about it.
   **The error message was also wrong**: it said "no project was mutated, so this run enforced
   nothing" when Stryker had run and produced a 144 KB report - `ran` only incremented on success.
   The identical conflation had been found and fixed in `scripts/coverage.sh` the day before and was
   not carried across. Fixing a bug in one of two sibling scripts is not fixing the bug.
+
 - `2026-12-10T00:10Z` [TOOL] **0.6 blocker 1 SETTLED: no SDK install needed.** Aspire is at
   **17.0.1**, not the v13 whose docs said "The .NET 10.0 SDK is required for C# AppHosts" - that
   line is stale. Measured with a probe: `src/AppHost` with `IsAspireHost=true` and
@@ -272,6 +307,21 @@ Integration/EndToEnd. 24 projects. Next unstarted item is **1.2** (reference eng
 
 ## [PROGRESS]
 
+- `2026-12-10T20:30Z` [CODE] **PR #14's edit to this file DELETED 36 lines of the preamble**,
+  which `AGENTS.md`'s supersede-don't-rewrite rule exists to prevent. Lost: the repo-policy
+  paragraph, the `---` separator, the whole `## [PLANS]` section with its five entries, the
+  `## [DECISIONS]` heading (orphaning every entry beneath it), and - worst - the standing **open
+  USER ACTION flag** for the untrusted dev certificate, the one line in this file announcing that
+  the owner is blocking something. Restored while resolving 1.2's merge conflict, which is the
+  only reason it was caught: the conflict forced a line-by-line comparison that a clean merge
+  would have skipped.
+  Two lessons. **Nothing in CI reads this file**, so no gate could have caught it and none will
+  catch the next one - green CI and a successful merge are both silent on it. And this is the
+  THIRD failure of the same edit on this same file in two days (an anchor that silently matched
+  nothing, a heredoc that asserted before writing, now a deletion), so the fault is the editing
+  method rather than any one edit: whole-region replacements where discrete, verified insertions
+  belong.
+
 - `2026-12-09T09:40Z` [CODE] **Process failure: the PR flow was bypassed twice.** Both changes
   since the policy was adopted were landed by local `git merge --squash` + push straight to
   `develop`, not through a pull request. The first (`cf9ee49`) was justified - `pull_request`
@@ -320,6 +370,41 @@ Integration/EndToEnd. 24 projects. Next unstarted item is **1.2** (reference eng
   worked. Use it for multi-line prose files.
 
 ## [DISCOVERIES]
+
+- `2026-12-10T11:50Z` [CODE] **"Zero allocations inside the step loop" holds for the kernel and
+  NOT the parallel path.** Measured: `SerialStep` 0 B, `ParallelStep` **2,483 B per call** -
+  `Parallel.For` allocates, roughly 210 MB of garbage per simulated day at 1 s steps. `PLAN.md`
+  1.2 is ticked partial with the figure; a fork-join with pre-allocated workers is deferred to
+  **1.15**, which owns performance. The allocation gate carries a named exception for
+  `ParallelStep` only, probed so an unlisted allocating benchmark still fails. Also: `ParallelStep`
+  is **1.97x SLOWER** than serial on a 320-home city - parallel overhead dominates at small scale,
+  so per-circuit regions are not automatically right at every city size.
+- `2026-12-10T11:50Z` [CODE] **Two of 1.2's headline tests were vacuous as first written.** The
+  parallelism fixture built a city with **no devices**, so every net load was zero and the
+  determinism and metamorphic tests were hashing the hash of zeros. Both passed while proving
+  nothing. Caught by a deliberate sensitivity guard (`The_state_hash_responds_to_the_state`),
+  which is now permanent because it protects 1.2's two headline properties.
+- `2026-12-10T11:50Z` [TOOL] **The two determinism guards have very different detection power, and
+  it was measured rather than assumed.** Injecting a real cross-region race, the thread-count test
+  caught it on **2 process runs in 3**; repeating the comparison 8x within one process measurably
+  did **not** help, because the miss correlates with the *process* - whether `Parallel.For` really
+  runs regions concurrently depends on thread-pool state at start-up. The repetitions were removed
+  again, having bought nothing. The **metamorphic** test is the dependable one: injecting a
+  realistic partition-dependent bug it failed **deterministically**, because a partition bug is a
+  logic error and shows every run while a race only shows when it manifests. A *third* injection
+  was caught by "stepping twice does not accumulate" and by neither of them. These tests overlap
+  unevenly, which is worth knowing before trusting any one of them.
+- `2026-12-10T11:50Z` [CODE] **A validator whose rejections are untested is not known to reject
+  anything.** `RegionPartition.Validate`'s failure paths had nothing exercising them, because the
+  engine only ever constructs valid partitions. Writing those tests found a bug in the validator
+  itself: given a partition built for a *larger* city it indexed past the end of the city's arrays
+  before reaching its own count checks and threw `IndexOutOfRangeException`, saying nothing about
+  what disagreed. Bounds are now checked before any dereference. This validator is the safety net
+  the entire lock-free design rests on.
+- `2026-12-10T12:10Z` [TOOL] 1.2's 8 Integration/EndToEnd tests **verified locally, 8/8 in 31 s**,
+  once Docker was started, and again in CI. They had failed earlier purely because Docker Desktop
+  was down after the restart - `DockerUnavailableException`, not a code fault. Worth remembering as
+  the first thing to check when the whole Docker tier fails at once.
 
 - `2026-12-09T20:30Z` [TOOL] **The GitHub MCP server connected, and the first thing it did was
   disprove a diagnosis already committed to the repo.** The real `buf breaking` failure was
@@ -760,6 +845,19 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   machine. With the daemon down, no image pull, DinD or socket-mount run has been validated here.
 
 ## [OUTCOMES]
+
+- `2026-12-10T11:50Z` [CODE] **`PLAN.md` 1.2 COMPLETE**, with one item honestly partial (see
+  [DISCOVERIES] on allocations). Record
+  [0039](../docs/decisions/0039-step-order-and-determinism.md) carries the nine-step order and the
+  determinism design: regions own disjoint ranges, boundaries must align with transformers
+  (validated), and the circuit/substation roll-up is **serial and in index order** - that is what
+  makes results thread-count independent, and accumulating those totals in the parallel phase
+  would quietly break both properties 1.2 asks for. Steps 1-5 and 8-9 are deliberate stubs owned
+  by 1.3, 1.4, 1.6, 1.8, 1.9, 1.11 and Phase 3. `Sim.Core` measures 91.45 line / 88.26 branch and
+  mutates at **79.85%** measured on the merged tree, a 4.85-point margin over the break threshold
+  of 75 that #14 set. That was run locally after resolving the merge rather than inferred from the
+  two branches' separate figures, because **mutation runs nightly and never in CI**, so the merge
+  itself is the one thing no gate would have checked before it landed.
 
 - `2026-12-09T23:30Z` [USER] **Standing authority granted: merge my own PRs when everything looks
   fine.** Recorded in `AGENTS.md`. "Looks fine" means checks verified green BEFORE merging, at
