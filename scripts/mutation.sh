@@ -22,7 +22,19 @@ if [ ! -f "$config" ]; then
   exit 1
 fi
 
-# project-directory : test-project (relative to the project directory)
+# project-directory : comma-separated test projects (relative to the project directory)
+#
+# EVERY test project that exercises the module must be listed. Stryker mutates the module and then
+# runs only the tests it was given, so a module tested from several projects scores against a
+# subset - every mutant the unlisted projects would have killed counts as survived.
+#
+# That is exactly how this broke. Sim.Core was listed with Sim.Core.Tests alone; PLAN.md 1.1 then
+# added the city model to Sim.Core, which is tested from Sim.CityBuilder.Tests and
+# Tests.Shared.Tests. The nightly score fell below the break threshold and the job failed - not
+# because the code was under-tested, but because the measurement saw a third of its tests.
+# Measured: 73.01% with one project before 1.1, below 70 with one project after, and 78.76%
+# (203 killed / 43 survived) with all three. scripts/coverage.sh had the same flaw and was fixed
+# first; this one was missed.
 #
 # PLAN.md 0.7 names Sim.Core AND Sim.Grid. Only Sim.Core can run today: Sim.Grid contains nothing
 # but AssemblyMarker and Sim.Grid.Tests contains no tests, so Stryker exits 1 with "No test
@@ -30,7 +42,7 @@ fi
 # therefore configured but skipped until PLAN.md 1.x gives it logic and tests, and the skip is
 # LOUD: see the check below, which fails if a skipped project has quietly gained tests.
 TARGETS=(
-  "src/Sim.Core:../../tests/Sim.Core.Tests/Sim.Core.Tests.csproj"
+  "src/Sim.Core:../../tests/Sim.Core.Tests/Sim.Core.Tests.csproj,../../tests/Sim.CityBuilder.Tests/Sim.CityBuilder.Tests.csproj,../../tests/Tests.Shared.Tests/Tests.Shared.Tests.csproj"
 )
 
 PENDING=(
@@ -39,13 +51,23 @@ PENDING=(
 
 failed=0
 ran=0
+attempted=0
 
 for entry in "${TARGETS[@]}"; do
-  IFS=':' read -r project_dir test_project <<< "$entry"
+  IFS=':' read -r project_dir test_projects <<< "$entry"
+
+  attempted=$((attempted + 1))
+
+  # One --test-project flag per project; verified that Stryker accepts the flag repeatedly.
+  project_flags=()
+  IFS=',' read -ra project_list <<< "$test_projects"
+  for tp in "${project_list[@]}"; do
+    project_flags+=(--test-project "$tp")
+  done
 
   echo "::group::mutation $project_dir"
   if (cd "$root/$project_dir" && dotnet stryker \
-        --test-project "$test_project" \
+        "${project_flags[@]}" \
         --config-file "$config" \
         --test-runner mtp); then
     echo "ok   $project_dir met the break threshold"
@@ -74,8 +96,17 @@ for entry in "${PENDING[@]}"; do
   fi
 done
 
+if [ "$attempted" -eq 0 ]; then
+  echo "ERROR: no project was even attempted, so this run enforced nothing." >&2
+  exit 1
+fi
+
 if [ "$ran" -eq 0 ]; then
-  echo "ERROR: no project was mutated, so this run enforced nothing." >&2
+  # Reached when every attempt FAILED. The earlier version printed "no project was mutated" here,
+  # which was wrong and misdirected the first real failure: Stryker had run, produced a 144 KB
+  # report, and reported a score below the threshold. Same conflation of "none ran" with "all
+  # failed" that scripts/coverage.sh had.
+  echo "ERROR: all $attempted project(s) failed - see the failures above." >&2
   exit 1
 fi
 
