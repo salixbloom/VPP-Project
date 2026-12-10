@@ -111,6 +111,13 @@ dotnet_diagnostic.CA1822.severity = none
 dotnet_diagnostic.CA1515.severity = none
 dotnet_diagnostic.CA1707.severity = none
 
+# CA5394 flags System.Random as cryptographically insecure. A benchmark needs REPRODUCIBLE inputs,
+# not unpredictable ones - comparing against a stored baseline is meaningless if the data changes
+# between runs - and nothing here is a security decision. Scoped to benchmarks/: when Sim.Core
+# gains its simulation RNG (PLAN.md 1.2) that is a separate choice deserving its own decision
+# record, not an inherited suppression.
+dotnet_diagnostic.CA5394.severity = none
+
 [src/**/AssemblyMarker.cs]
 # CA1515 wants types in an application assembly to be internal. These markers are the one
 # exception: they exist purely so Architecture.Tests can resolve the assembly via
@@ -118,7 +125,7 @@ dotnet_diagnostic.CA1707.severity = none
 # so the rule still applies to all real application types.
 dotnet_diagnostic.CA1515.severity = none
 
-[tests/{Integration.Tests/MosquittoFixture,EndToEnd.Tests/AppHostFixture}.cs]
+[tests/{Integration.Tests/ContainerCollections,EndToEnd.Tests/AppHostFixture}.cs]
 # xunit requires a fixture and its [CollectionDefinition] class to be public (CA1515), and
 # constructs both by reflection, which the analyzer cannot see (CA1812). Scoped to these two files
 # so both rules still apply to every other file under tests/.
@@ -129,3 +136,10 @@ dotnet_diagnostic.CA1812.severity = none
 # CA1812: the nested records here exist only as System.Text.Json deserialization targets for the
 # services' diagnostics endpoints. The serializer constructs them by reflection.
 dotnet_diagnostic.CA1812.severity = none
+
+[tests/Tests.Shared{,.Tests}/**.cs]
+# CA1716 flags the namespace `Tests.Shared` because `Shared` is a reserved word in Visual Basic.
+# The rule exists to protect consumers written in another language; this is an internal test-helper
+# library that nothing outside this solution references, and PLAN.md fixes the project name, so
+# renaming to satisfy a VB keyword would trade a plan-mandated name for a benefit nobody collects.
+dotnet_diagnostic.CA1716.severity = none

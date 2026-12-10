@@ -6,6 +6,7 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="MQTTnet" />
+    <PackageReference Include="Npgsql" />
     <PackageReference Include="Testcontainers" />
   </ItemGroup>
 </Project>

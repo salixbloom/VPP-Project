@@ -8,4 +8,16 @@
     <OutputType>Library</OutputType>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Message generators and the golden-file helpers work over the wire contracts. -->
+    <ProjectReference Include="..\..\src\Contracts\Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Container fixtures (PLAN.md "Shared test infrastructure"). Testcontainers is here rather
+         than in each test project so every integration test gets the same broker and database
+         configuration. -->
+    <PackageReference Include="Testcontainers" />
+  </ItemGroup>
+
 </Project>

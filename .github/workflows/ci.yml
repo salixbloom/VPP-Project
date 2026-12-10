@@ -56,8 +56,22 @@ jobs:
       - name: Restore (locked)
         run: dotnet restore SpokaneVpp.sln --locked-mode
 
+      # -p:DeterministicSourcePaths=false is REQUIRED for coverage, not a preference.
+      #
+      # Directory.Build.props sets ContinuousIntegrationBuild=true when CI=true, which turns on
+      # deterministic source paths and rewrites the source document paths inside every PDB. coverlet
+      # then finds no local source documents and skips every module: "Module has no local source
+      # documents matching heuristic 'MissingAll' (portable PDB)". The result is 0% for everything.
+      #
+      # This was happening SILENTLY from 0.2 until 0.7: the old coverage step measured and uploaded
+      # without gating, so empty reports looked like success. Reproduced locally by building with
+      # CI=true, and fixed by this flag (92.85% returns). Deterministic=true is untouched - only the
+      # source-path rewriting is disabled, and only in this job, which builds solely to run tests
+      # and measure coverage.
       - name: Build
-        run: dotnet build SpokaneVpp.sln --no-restore --configuration Release
+        run: >
+          dotnet build SpokaneVpp.sln --no-restore --configuration Release
+          -p:DeterministicSourcePaths=false
 
       - name: Format check
         run: dotnet format SpokaneVpp.sln --verify-no-changes --no-restore
@@ -92,56 +106,29 @@ jobs:
           --filter-not-trait "Category=Validation"
           --filter-not-trait "Category=Performance"
 
-      # coverlet requires an ABSOLUTE path to the target executable; a relative
-      # path fails with "The system cannot find the file specified" (verified).
-      # The apphost has no extension on Linux and .exe on Windows, so both are
-      # tried, keeping this runnable on either runner.
+      # PLAN.md 0.7: coverage thresholds. The logic lives in scripts/coverage.sh so it can be
+      # run identically on a developer machine - a gate that only exists inside a workflow is one
+      # nobody can reproduce when it goes red.
       #
-      # --targetargs is deliberately EMPTY. The native xunit.v3 executable is not
-      # the `dotnet test` CLI: it rejects --ignore-exit-code with
-      # "unknown option" and exits 3, which silently yields 0% coverage.
+      # This step now GATES, which the previous version did not. Three things made that possible:
       #
-      # NOTE: coverlet does NOT propagate the target's exit code - it returns 0
-      # even when the test run reports failures or runs zero tests (verified).
-      # So this step measures; it never gates. Any non-zero exit here is a
-      # coverlet/tooling failure and does fail the job.
-      - name: Collect coverage
-        run: |
-          set -u
-          out="$GITHUB_WORKSPACE/artifacts/coverage"
-          mkdir -p "$out"
-          failed=0
-          for proj in tests/*.Tests; do
-            name=$(basename "$proj")
-            dir="$GITHUB_WORKSPACE/$proj/bin/Release/net11.0"
-            target=""
-            for cand in "$dir/$name" "$dir/$name.exe"; do
-              [ -f "$cand" ] && target="$cand" && break
-            done
-            if [ -z "$target" ]; then
-              echo "skip $name: no executable under $dir"
-              continue
-            fi
-            echo "::group::coverage $name"
-            if dotnet coverlet "$dir" \
-                 --target "$target" \
-                 --targetargs "" \
-                 --format cobertura \
-                 --output "$out/$name.cobertura.xml"; then
-              echo "ok $name"
-            else
-              rc=$?
-              echo "ERROR: coverlet failed for $name (exit $rc)"
-              failed=1
-            fi
-            echo "::endgroup::"
-          done
-          ls -la "$out"
-          exit "$failed"
+      #  - Per-module scoping (--include "[Module]*"). coverlet instruments every loaded assembly,
+      #    so an unscoped run of Sim.Core.Tests reports 20.43% overall while Sim.Core itself is
+      #    92.85%. A global threshold would have been meaningless.
+      #  - Excluding generated code. Contracts measures 67.05% with generated protobuf included and
+      #    97.67% without; the gap is Google's serializers, and it would DECAY as the schema grows.
+      #  - coverlet exits 2 on a threshold violation (verified by probe). That is a real gate,
+      #    unlike the target's own exit code, which coverlet does not propagate.
+      #
+      # The threshold is checked against BOTH line and branch coverage, because line coverage
+      # counts an untested `else` as covered whenever the `if` ran.
+      #
+      # Modules whose behaviour is covered by the out-of-process Integration and EndToEnd suites
+      # are measured but not gated - this instrumentation cannot see another process. The script
+      # documents which, and why.
+      - name: Collect coverage and enforce thresholds
+        run: bash scripts/coverage.sh "$GITHUB_WORKSPACE/artifacts/coverage" "$GITHUB_WORKSPACE" Release
 
-      # TODO(PLAN.md 0.7): ReportGenerator turns these into an HTML report and
-      # enforces the coverage threshold. Not yet installed, so the raw Cobertura
-      # XML is published as-is and NO coverage threshold is enforced.
       - name: Upload coverage
         if: always()
         uses: actions/upload-artifact@v7
@@ -228,9 +215,41 @@ jobs:
       - name: Restore (locked)
         run: dotnet restore SpokaneVpp.sln --locked-mode
 
-      # Build only. Sim.Benchmarks currently defines NO benchmarks, so running
-      # it would measure nothing and prove nothing.
-      # TODO(PLAN.md 1.15): once step-kernel benchmarks exist, run them with a
-      # short job count and compare against the stored baseline.
       - name: Build benchmarks (Release)
         run: dotnet build benchmarks/Sim.Benchmarks --no-restore --configuration Release
+
+      # PLAN.md 0.7: "a placeholder benchmark wired into CI and a stored baseline."
+      #
+      # Deliberately NOT passing --job short. Measured on 2026-12-09: the flag
+      # ADDS a ShortRun job rather than replacing the configured one, so it is
+      # slower, not faster - and its 3 iterations reported SplitImportExport at
+      # ratio 1.18 (slower than baseline) with a 5.88us error on a 10.87us
+      # measurement, where 10 iterations report 0.83 (faster). ShortRun does not
+      # merely widen the error bars here, it reverses the ordering. Record 0002
+      # already said a ShortRunJob result must not back a decision; this is the
+      # second, sharper instance.
+      - name: Run placeholder benchmark
+        run: >
+          dotnet run --project benchmarks/Sim.Benchmarks
+          --no-build --configuration Release
+          -- --filter '*UnitsBenchmarks*'
+
+      # The ONLY gate, and the only one that means the same thing on every
+      # machine: allocations. Absolute timings are not gated - this runner is
+      # shared and its throughput varies, so a threshold calibrated on a
+      # developer machine would either fail constantly or be loosened until it
+      # caught nothing. benchmarks/baselines/README.md explains the reasoning,
+      # and PLAN.md 1.15 owns the real regression gate.
+      #
+      # The script fails on a missing directory or an empty report rather than
+      # passing vacuously - both were verified by probe.
+      - name: Check benchmark allocations
+        run: bash scripts/check-benchmark-allocations.sh BenchmarkDotNet.Artifacts/results
+
+      - name: Upload benchmark results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: benchmark-smoke
+          path: BenchmarkDotNet.Artifacts/results/
+          if-no-files-found: warn

@@ -66,9 +66,11 @@ jobs:
     name: Mutation testing (Stryker)
     runs-on: ubuntu-latest
     timeout-minutes: 180
-    # Disabled until the Stryker config from PLAN.md 0.7 exists. Enabling this
-    # job before then would fail every night for a reason unrelated to the code.
-    if: false
+    # ENABLED by PLAN.md 0.7: dotnet-stryker is in the tool manifest and
+    # stryker-config.json exists. Sim.Core is mutated and gated at a break
+    # threshold of 70% (measured 73.01%). Sim.Grid is configured but skipped
+    # until it has code and tests - see scripts/mutation.sh, which fails if it
+    # quietly gains tests while still being skipped.
 
     steps:
       - uses: actions/checkout@v7
@@ -77,20 +79,35 @@ jobs:
         with:
           global-json-file: global.json
 
-      # TODO(PLAN.md 0.7): add dotnet-stryker to dotnet-tools.json, add
-      # stryker-config.json for Sim.Core and Sim.Grid, then run it here and
-      # enforce the mutation-score gate. Publish the report as an artifact.
-      - name: Not yet configured
-        run: |
-          echo "Stryker is not configured. See PLAN.md 0.7." >&2
-          exit 1
+      - name: Restore local tools
+        run: dotnet tool restore
+
+      - name: Restore (locked)
+        run: dotnet restore SpokaneVpp.sln --locked-mode
+
+      # Stryker builds the projects it mutates, so no separate build step. It needs
+      # --test-runner mtp: this repo runs xunit.v3 on Microsoft.Testing.Platform with no
+      # Microsoft.NET.Test.Sdk, and Stryker's default VSTest runner discovers zero tests here
+      # ("Could not find testhost for test source"). The script passes it, along with an explicit
+      # --config-file, because Stryker reads its config from the current directory and each project
+      # is mutated from its own.
+      - name: Run mutation testing
+        run: bash scripts/mutation.sh "$GITHUB_WORKSPACE"
+
+      - name: Upload mutation report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-report
+          path: src/**/StrykerOutput/**/reports/
+          if-no-files-found: warn
 
   benchmarks:
     name: Full benchmarks and regression gate
     runs-on: ubuntu-latest
     timeout-minutes: 180
-    # Disabled until benchmarks and a stored baseline exist.
-    if: false
+    # ENABLED by PLAN.md 0.7: a placeholder benchmark and a stored baseline now
+    # exist. What is gated is allocations only - see the note on the gate below.
 
     steps:
       - uses: actions/checkout@v7
@@ -99,11 +116,36 @@ jobs:
         with:
           global-json-file: global.json
 
-      # TODO(PLAN.md 1.15): run the BenchmarkDotNet suites with MemoryDiagnoser,
-      # assert zero allocations per step kernel, compare against the stored
-      # baseline, and fail on a regression beyond the agreed threshold.
-      # Publish BenchmarkDotNet.Artifacts as a build artifact.
-      - name: Not yet configured
-        run: |
-          echo "No benchmarks defined and no baseline stored. See PLAN.md 1.15." >&2
-          exit 1
+      - name: Restore (locked)
+        run: dotnet restore SpokaneVpp.sln --locked-mode
+
+      - name: Build benchmarks (Release)
+        run: dotnet build benchmarks/Sim.Benchmarks --no-restore --configuration Release
+
+      # Every benchmark, not just the placeholder: nightly has the time budget
+      # that a PR does not, and UnitStructBenchmarks still backs decision 0002.
+      - name: Run all benchmarks
+        run: >
+          dotnet run --project benchmarks/Sim.Benchmarks
+          --no-build --configuration Release
+          -- --filter '*'
+
+      # The gate. Allocations are hardware-independent, so this is a real
+      # regression check; absolute timings are NOT gated, because a shared
+      # runner's throughput varies between runs and a threshold calibrated
+      # elsewhere would be either permanently red or meaningless. PLAN.md 1.15
+      # owns a real timing gate, which needs a dedicated runner or ratio-based
+      # comparison. benchmarks/baselines/README.md carries the full reasoning.
+      - name: Check benchmark allocations
+        run: bash scripts/check-benchmark-allocations.sh BenchmarkDotNet.Artifacts/results
+
+      # Uploaded so a drift in absolute timings is at least VISIBLE even though
+      # it is not gated. Without this the ungated measurement would be invisible
+      # as well as unenforced, which is how a 10x regression goes unnoticed.
+      - name: Upload benchmark results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: benchmarks-nightly
+          path: BenchmarkDotNet.Artifacts/
+          if-no-files-found: warn

@@ -3,9 +3,10 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** `PLAN.md` 0.1-0.6 complete and merged (`develop` @ `cd2b78f`). 111 push-tier
-tests green, plus 2 Integration and 3 EndToEnd that need Docker. 23 projects. Next unstarted item
-is **0.7** (`Tests.Shared` content, Stryker config, coverage thresholds).
+**Current state:** `PLAN.md` 0.1-0.6 complete and merged; **0.7 on
+`feature/test-infrastructure`** (PR #12), two of its four items partial by design. 147 push-tier
+tests green, plus 8 Integration/EndToEnd that need Docker. 24 projects. Phase 0 is complete except
+its two exit criteria, which are blocked on the dev-certificate trust below.
 **One REQUIRED USER ACTION is open:** the ASP.NET dev certificate is valid but NOT trusted, which
 makes `dotnet run --project src/AppHost` hang at "Trusting certificates..." - see [USER] below.
 `develop` is the GitHub **default branch** and **squash merge is the only
@@ -972,6 +973,36 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   `dotnet tool restore`, `restore --locked-mode` (so the Windows-generated lock files DO restore on
   Linux), the Release build, the format gate, the push-tier test filter, and the coverlet coverage
   loop with its Linux apphost path - all green.
+- `2026-12-09T22:40Z` [CODE] **CI coverage had been collecting NOTHING since 0.2**, found by 0.7's
+  new gate on its first gated run. `Directory.Build.props` sets `ContinuousIntegrationBuild=true`
+  when `CI=true`, which enables deterministic source paths and rewrites every PDB's source document
+  paths; coverlet then skips every module - *"no local source documents matching heuristic
+  'MissingAll' (portable PDB)"* - and reports 0%. Invisible for weeks because the old step measured
+  and uploaded **without gating**, and an empty report looks exactly like a passing one when nothing
+  checks it (the artifacts were 2.4 KB for eight projects). Reproduced locally with `CI=true`; fixed
+  by building that job with `-p:DeterministicSourcePaths=false` (92.85% returns). `Deterministic`
+  stays on; only source-path rewriting is off, only in the coverage job. Record 0024 corrected.
+  **Any earlier claim in this file or elsewhere that CI collected coverage was true only in the
+  sense that the command ran.**
+- `2026-12-09T22:40Z` [TOOL] **Stryker is NOT affected by the same problem** - checked, not assumed:
+  `CI=true bash scripts/mutation.sh` scores 73.01% and exits 0, because Stryker builds its own
+  mutated copies rather than reading the pre-built PDBs. So the nightly mutation job carries no
+  equivalent risk.
+- `2026-12-09T22:40Z` [TOOL] `PLAN.md` **0.7: two items complete, two partial.** Complete:
+  `Sim.Benchmarks` placeholder + stored baseline + CI wiring; coverage thresholds (per-module,
+  line AND branch, generated code excluded). Partial: `Tests.Shared` lacks `TestCityBuilder` and the
+  domain generators ([0036](../docs/decisions/0036-test-city-builder-deferred.md)); Stryker covers
+  `Sim.Core` (73.01%, break 70) but `Sim.Grid` cannot run at all - no code, no tests, Stryker exits
+  1 ([0037](../docs/decisions/0037-mutation-and-coverage-gates.md)).
+  **Still never executed in CI:** the nightly `mutation` and `benchmarks` jobs, and the `docker info`
+  guard added to nightly in 0.6. All three are locally probed only; the 09:00 UTC cron exercises
+  them.
+- `2026-12-09T22:40Z` [TOOL] Two measurement traps recorded in 0037, both of which produced a
+  plausible-but-wrong answer first: **ShortRunJob reverses a benchmark ordering** (reported
+  `SplitImportExport` at ratio 1.18 where 10 iterations give 0.83), and **equivalent mutants in
+  `SimTimer.Reschedule` indicate redundant code, not missing tests** - the catch-up branch recomputes
+  what the line above it already held, so the method reduces to the catch-up expression alone. That
+  simplification is recorded, deliberately not made, being 0.5 code outside 0.7's scope.
 - `2026-12-09T19:30Z` [TOOL] **OpenTelemetry export now VERIFIED end to end**, closing the gap
   recorded below. Ran `otel/opentelemetry-collector-contrib` (debug exporter) with
   `OTEL_EXPORTER_OTLP_ENDPOINT` pointed at it and both services against a standalone broker. The

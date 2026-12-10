@@ -26,9 +26,9 @@ namespace Integration.Tests;
 [Collection(MosquittoCollectionDefinition.Name)]
 public sealed class MqttRoundTripTests
 {
-    private readonly MosquittoFixture _broker;
+    private readonly MosquittoContainer _broker;
 
-    public MqttRoundTripTests(MosquittoFixture broker) => _broker = broker;
+    public MqttRoundTripTests(MosquittoContainer broker) => _broker = broker;
 
     private async Task<IMqttClient> ConnectAsync(string clientId)
     {
