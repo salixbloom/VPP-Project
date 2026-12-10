@@ -185,14 +185,14 @@ SpokaneVpp.sln
 
 ### 0.5 Sim time
 
-- [ ] `SimTimeProvider : TimeProvider` that follows `ClockState` messages.
-- [ ] Clock modes: real time, ×N, as fast as possible, paused, single step.
+- [x] `SimTimeProvider : TimeProvider` that follows `ClockState` messages.
+- [x] Clock modes: real time, ×N, as fast as possible, paused, single step.
 
 **Tests:**
-- [ ] Unit: each clock mode advances correctly, driven by `FakeTimeProvider`.
-- [ ] Unit: pause/resume and speed changes never make time go backwards.
-- [ ] Property: for any sequence of clock commands, sim time is monotonic.
-- [ ] Unit: timers scheduled against `SimTimeProvider` fire at the correct sim time at any speed.
+- [x] Unit: each clock mode advances correctly, driven by `FakeTimeProvider`.
+- [x] Unit: pause/resume and speed changes never make time go backwards.
+- [x] Property: for any sequence of clock commands, sim time is monotonic.
+- [x] Unit: timers scheduled against `SimTimeProvider` fire at the correct sim time at any speed.
 
 ### 0.6 Aspire orchestration
 
