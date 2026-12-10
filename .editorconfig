@@ -92,22 +92,16 @@ dotnet_diagnostic.CA1819.severity = warning
 dotnet_diagnostic.CA1707.severity = none
 dotnet_diagnostic.CA1861.severity = none
 
-# CA1515 wants types in an application assembly to be internal, and a test assembly is an
-# executable. xunit's own analyzer suppresses it for test classes but not for the types xunit also
-# requires to be public: fixtures, collection definitions and class data sources. Scoped to tests/
-# so the rule still applies in full to src/.
-dotnet_diagnostic.CA1515.severity = none
-
 # CA2007 (call ConfigureAwait) guards against deadlocks when a library captures a synchronization
 # context. xunit.v3 installs none, so there is no context to capture and no deadlock to avoid;
 # inside a test the rule only adds .ConfigureAwait(false) noise to every await and obscures what
 # the test is doing. Scoped to tests/ - it is still an error in src/, where the concern is real.
+#
+# This is the ONLY rule disabled tree-wide in tests/. CA1515 and CA1812 also fire here, but only
+# on specific files, and they are suppressed per-file below rather than across the tree: the point
+# of AnalysisLevel=latest-all is that the analyzers catch things, so a suppression should be as
+# narrow as the thing it is excusing.
 dotnet_diagnostic.CA2007.severity = none
-
-# CA1812 (uninstantiated internal type) misfires on types built by reflection, which in tests
-# means JSON deserialization targets and xunit fixtures. The analyzer cannot see those
-# constructions.
-dotnet_diagnostic.CA1812.severity = none
 
 [benchmarks/**/*.cs]
 # BenchmarkDotNet requires public types and non-static benchmark methods, and underscored method
@@ -123,3 +117,15 @@ dotnet_diagnostic.CA1707.severity = none
 # typeof(AssemblyMarker), which requires them to be public. Scoped to this filename only,
 # so the rule still applies to all real application types.
 dotnet_diagnostic.CA1515.severity = none
+
+[tests/{Integration.Tests/MosquittoFixture,EndToEnd.Tests/AppHostFixture}.cs]
+# xunit requires a fixture and its [CollectionDefinition] class to be public (CA1515), and
+# constructs both by reflection, which the analyzer cannot see (CA1812). Scoped to these two files
+# so both rules still apply to every other file under tests/.
+dotnet_diagnostic.CA1515.severity = none
+dotnet_diagnostic.CA1812.severity = none
+
+[tests/EndToEnd.Tests/PipelineTests.cs]
+# CA1812: the nested records here exist only as System.Text.Json deserialization targets for the
+# services' diagnostics endpoints. The serializer constructs them by reflection.
+dotnet_diagnostic.CA1812.severity = none
