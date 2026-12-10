@@ -244,8 +244,8 @@ Workstreams are listed in rough dependency order.
 
 ### 1.2 Reference engine skeleton (brute force, 1 s steps)
 
-- [ ] Struct-of-arrays state: home arrays plus one table per device type, each with `homeIdx[]`.
-- [ ] Fixed step order, documented in code and in a decision record:
+- [x] Struct-of-arrays state: home arrays plus one table per device type, each with `homeIdx[]`.
+- [x] Fixed step order, documented in code and in a decision record ([0039](docs/decisions/0039-step-order-and-determinism.md)). Steps 1-5 and 8-9 are deliberate stubs owned by 1.3, 1.4, 1.6, 1.8, 1.9, 1.11 and Phase 3; 1.2 implements 6 and 7:
   1. Sample weather
   2. Occupant events
   3. Local controllers choose device power
@@ -255,16 +255,16 @@ Workstreams are listed in rough dependency order.
   7. Aggregate to transformer → circuit → substation
   8. Grid checks
   9. Publisher decides what to report
-- [ ] `Parallel.For` over regions; each region writes only its own ranges.
-- [ ] Zero allocations inside the step loop.
+- [x] `Parallel.For` over regions; each region writes only its own ranges. (Region boundaries must align with transformers, validated; circuit and substation roll-up is serial and in index order, which is what makes results thread-count independent - see [0039](docs/decisions/0039-step-order-and-determinism.md).)
+- [~] Zero allocations inside the step loop. **Partial, measured:** the step kernel allocates **0 B**; `Parallel.For` allocates **2,483 B per call**, so the parallel path is not allocation-free. A fork-join with pre-allocated workers would fix it and is deferred to 1.15, which owns performance. See [0039](docs/decisions/0039-step-order-and-determinism.md).
 
 **Tests:**
-- [ ] Unit: a home with no devices has net load equal to its base load.
-- [ ] Conservation (property): every tick, each home's net load equals the sum of its components (with signs).
-- [ ] Conservation (property): transformer totals = sum of their homes; circuit totals = sum of transformers; substation = sum of circuits.
-- [ ] Determinism: same seed with 1, 2, 4 and N threads → identical state hashes at every checkpoint.
-- [ ] Metamorphic: splitting a circuit into two regions doesn't change any home's trajectory or the combined totals.
-- [ ] Benchmark: step kernel with `MemoryDiagnoser` shows zero allocations.
+- [x] Unit: a home with no devices has net load equal to its base load.
+- [x] Conservation (property): every tick, each home's net load equals the sum of its components (with signs).
+- [x] Conservation (property): transformer totals = sum of their homes; circuit totals = sum of transformers; substation = sum of circuits.
+- [x] Determinism: same seed with 1, 2, 4 and N threads → identical state hashes at every checkpoint. (A **probabilistic** backstop: caught an injected cross-region race on 2 runs in 3, and in-process repetition measurably did not help. The structural guarantee is the real protection - see [0039](docs/decisions/0039-step-order-and-determinism.md).)
+- [x] Metamorphic: splitting a circuit into two regions doesn't change any home's trajectory or the combined totals.
+- [x] Benchmark: step kernel with `MemoryDiagnoser` shows zero allocations. (Kernel 0 B; the `Parallel.For` path's 2,483 B is a named exception in the allocation gate.)
 
 ### 1.3 Thermal model and HVAC
 
