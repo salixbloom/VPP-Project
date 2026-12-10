@@ -183,9 +183,36 @@ not lost. The `Units.cs` survivors at the zero boundary are equivalent for the s
 `NoCoverage: 8` is a different matter and *is* a genuine gap worth closing when `Sim.Core` is next
 touched.
 
+## Correction (2026-12-10, after PLAN.md 1.1)
+
+The first real nightly run of this gate **failed**, and for the same reason the coverage gate had
+failed one day earlier: **a module was attributed to one test project.** Stryker mutates a module and
+runs only the test projects it is given, so `Sim.Core` - listed with `Sim.Core.Tests` alone - scored
+against a third of its tests once 1.1 added the city model, which is tested from
+`Sim.CityBuilder.Tests` and `Tests.Shared.Tests`. Every mutant those projects would have killed
+counted as survived.
+
+| Test projects named | Score |
+|---|---|
+| `Sim.Core.Tests` only, before 1.1 | 73.01% |
+| `Sim.Core.Tests` only, after 1.1 | below 70 - **nightly failed** |
+| All three, after 1.1 | **78.76%** (203 killed / 43 survived) |
+
+The code was not under-tested; the measurement was partial. `scripts/mutation.sh` now takes a list of
+test projects per module and passes one `--test-project` flag each. `break` is ratcheted 70 -> 75
+against the measured 78.76%.
+
+**The failure message was itself wrong**, and that is the more useful lesson. The script printed
+*"ERROR: no project was mutated, so this run enforced nothing"* when Stryker had in fact run,
+produced a 144 KB report and reported a score below the threshold - because `ran` only incremented
+on success, so "all attempts failed" was indistinguishable from "nothing ran". The identical
+conflation was found and fixed in `scripts/coverage.sh` the day before; it was not carried across to
+this script. **Fixing a bug in one of two sibling scripts is not fixing the bug.**
+
 ## Enforcement
 
 - `scripts/coverage.sh` - per-module thresholds, run by `ci.yml` on every push and PR. Fails if no
   module was gated, so a configuration slip cannot turn the gate into a no-op.
-- `scripts/mutation.sh` - Stryker for `Sim.Core`, run by `nightly.yml`. Fails if nothing was
-  mutated, and fails if a skipped project has gained tests.
+- `scripts/mutation.sh` - Stryker for `Sim.Core` across all three test projects that exercise it,
+  run by `nightly.yml`. Distinguishes "nothing attempted" from "all attempts failed", and fails if a
+  skipped project has gained tests.
