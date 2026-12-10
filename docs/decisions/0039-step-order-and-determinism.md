@@ -116,11 +116,31 @@ proving nothing. It was caught by a deliberate sensitivity guard -
 different hash, that some load is non-zero, and that both signs appear. That guard is now permanent,
 because the two tests it protects are 1.2's headline properties.
 
+### The metamorphic test's power, unlike the determinism test's, is reliable
+
+Worth stating alongside the caveat above, because the two are easy to lump together. Injecting a
+realistic partition-dependent bug - each transformer summing its *region's* home range instead of
+its own - `Splitting_circuits_into_more_regions_changes_nothing` failed **deterministically**, as did
+the conservation test. That is the difference between the two: a partition bug is a logic error and
+shows every run, while a race only shows when it manifests. So the metamorphic test is a dependable
+guard and the thread-count test is cover.
+
+### A validator that failed with the wrong exception
+
+`RegionPartition.Validate`'s failure paths were untested when 1.2 was first written - the engine only
+ever constructs valid partitions, so nothing exercised them. Writing those tests found a bug in it:
+given a partition built for a *larger* city, it indexed past the end of the city's arrays before
+reaching its own count checks and threw `IndexOutOfRangeException`, telling the reader nothing about
+what disagreed. A bounds check now runs before any dereference and the message names the mismatch.
+The lesson is narrow and repeatable: **a validator whose rejections are untested is not known to
+reject anything** - and this one is the safety net the entire lock-free design rests on.
+
 ## Enforcement
 
 - `tests/Sim.Core.Tests/ReferenceEngineTests.cs` - 1.2's required tests, plus the sensitivity guard
   above.
-- `RegionPartition.Validate` - rejects a partition that does not tile the city or whose boundaries
-  cut a transformer.
+- `RegionPartition.Validate` - rejects a partition that does not tile the city, whose boundaries cut
+  a transformer, or that was built for a different city. Its rejections are tested in
+  `tests/Sim.Core.Tests/RegionPartitionTests.cs`.
 - `benchmarks/Sim.Benchmarks/StepKernelBenchmarks.cs` and
   `scripts/check-benchmark-allocations.sh` - the kernel stays at zero allocations.

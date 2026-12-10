@@ -150,6 +150,22 @@ public sealed class RegionPartition
                     nameof(city));
             }
 
+            // Bounds BEFORE dereferencing. Without this, a partition built for a larger city - the
+            // realistic mismatch, a city regenerated at a different size while a partition is
+            // reused - indexed past the end below and threw IndexOutOfRangeException, which tells
+            // the reader nothing about what actually disagreed. Found by testing this method's
+            // failure paths, which nothing had exercised because the engine only ever builds valid
+            // partitions.
+            if (homes.End > city.HomeCount || transformers.End > city.TransformerCount)
+            {
+                throw new ArgumentException(
+                    $"Region {region} covers homes [{homes.Start}, {homes.End}) and transformers " +
+                    $"[{transformers.Start}, {transformers.End}), but this city has " +
+                    $"{city.HomeCount} homes and {city.TransformerCount} transformers. The " +
+                    "partition was built for a different city.",
+                    nameof(city));
+            }
+
             // The transformers a region owns must account for exactly the homes it owns, or a
             // transformer total would include homes another region is responsible for.
             int homesFromTransformers = 0;
