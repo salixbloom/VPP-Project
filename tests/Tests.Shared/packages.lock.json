@@ -166,6 +166,9 @@
           "Google.Protobuf": "[3.36.2, )"
         }
       },
+      "sim.core": {
+        "type": "Project"
+      },
       "Google.Protobuf": {
         "type": "CentralTransitive",
         "requested": "[3.36.2, )",

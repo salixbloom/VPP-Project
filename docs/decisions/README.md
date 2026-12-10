@@ -56,6 +56,7 @@ contributor would otherwise have to reverse-engineer from config files.
 | [0035](0035-aspire-17-orchestration.md) | Aspire 17: path-based projects, declared endpoints, no data volume |
 | [0036](0036-test-city-builder-deferred.md) | `TestCityBuilder` and domain generators wait for Phase 1.1 |
 | [0037](0037-mutation-and-coverage-gates.md) | Mutation and coverage gates: measured thresholds, MTP runner |
+| [0038](0038-city-generation.md) | City generation: pinned hash, authoritative home count, model in `Sim.Core` |
 
 ## Adding a record
 

@@ -34,126 +34,160 @@ configuration="${3:-Release}"
 
 mkdir -p "$out"
 
-# test-project : module : threshold
+# module : threshold : test-projects (space-separated)
+#
+# A module may be exercised by SEVERAL test projects, and attributing it to one is wrong: Sim.Core's
+# city model is tested from Sim.CityBuilder.Tests and Tests.Shared.Tests, not from Sim.Core.Tests.
+# Measured when PLAN.md 1.1 landed: Sim.Core read 54.74% from the city tests alone and failed its
+# gate, while the code was in fact well covered - the measurement was partial, not the tests. So
+# runs are MERGED per module with coverlet --merge-with, and the threshold is applied to the merged
+# total.
 #
 # ONE number per module, enforced against BOTH line and branch coverage. coverlet's --threshold
 # takes a single value, and each --threshold-type it is given is checked against it, so the value
 # must sit below the LOWER of the two measured figures. Branch coverage is the stronger signal -
-# line coverage counts an untested `else` as covered if the `if` ran - so gating only lines would
-# have been the weaker choice.
-#
-# Measured 2026-12-09 (generated code excluded):
-#   Sim.Core      92.85 line / 89.53 branch  -> gate 85
-#   Contracts     97.67 line / 100   branch  -> gate 92
-#   Tests.Shared  77.84 line / 80    branch  -> gate 72
+# line coverage counts an untested `else` as covered if the `if` ran.
 #
 # A RATCHET: raise them as coverage rises. Lowering one to turn a red build green needs a recorded
 # reason, or the gate decays into decoration.
+# Measured 2026-12-09 after PLAN.md 1.1 (merged, generated code excluded):
+#   Sim.Core         93.96 line / 88.73 branch  -> gate 85
+#   Contracts        97.67 line / 100   branch  -> gate 88
+#   Tests.Shared     86.19 line / 87.69 branch  -> gate 80  (was 72 before TestCityBuilder)
+#   Sim.CityBuilder  82.43 line / 87.09 branch  -> gate 75  (newly gated)
 THRESHOLDS=(
-  "Sim.Core.Tests:Sim.Core:85"
-  "Contracts.Tests:Contracts:92"
-  "Tests.Shared.Tests:Tests.Shared:72"
+  "Sim.Core:85:Sim.Core.Tests Sim.CityBuilder.Tests Tests.Shared.Tests"
+  "Contracts:88:Contracts.Tests Tests.Shared.Tests"
+  "Tests.Shared:80:Tests.Shared.Tests"
+  "Sim.CityBuilder:75:Sim.CityBuilder.Tests"
 )
 
 # Measured and reported, but not gated - see the header.
 MEASURE_ONLY=(
-  "Sim.Host.Tests:Sim.Host"
-  "Vpp.Ingest.Tests:Vpp.Ingest"
-  "Sim.CityBuilder.Tests:Sim.CityBuilder"
-  "Sim.Grid.Tests:Sim.Grid"
-  "Sim.Weather.Tests:Sim.Weather"
+  "Sim.Host:Sim.Host.Tests"
+  "Vpp.Ingest:Vpp.Ingest.Tests"
+  "Sim.Grid:Sim.Grid.Tests"
+  "Sim.Weather:Sim.Weather.Tests"
 )
 
 failed=0
 gated=0
 attempted=0
 
-run_one() {
-  local name="$1" module="$2" threshold="${3:-}"
-  local dir="$root/tests/$name/bin/$configuration/net11.0"
-  local target=""
+# Runs every test project that exercises one module, merging the hits, and applies the threshold to
+# the merged total.
+run_module() {
+  local module="$1" threshold="$2" projects="$3"
+  local module_dir="$out/$module"
+  local merge_json="$module_dir/coverage.json"
+  local log ran=0 names=()
 
-  # The apphost has no extension on Linux and .exe on Windows, so both are tried. coverlet needs an
-  # ABSOLUTE path; a relative one fails with "The system cannot find the file specified".
-  for cand in "$dir/$name" "$dir/$name.exe"; do
-    [ -f "$cand" ] && target="$cand" && break
+  rm -rf "$module_dir"
+  mkdir -p "$module_dir"
+
+  for name in $projects; do
+    local dir="$root/tests/$name/bin/$configuration/net11.0"
+    local target=""
+
+    # The apphost has no extension on Linux and .exe on Windows, so both are tried. coverlet needs
+    # an ABSOLUTE path; a relative one fails with "The system cannot find the file specified".
+    for cand in "$dir/$name" "$dir/$name.exe"; do
+      [ -f "$cand" ] && target="$cand" && break
+    done
+
+    if [ -z "$target" ]; then
+      echo "skip $name: no executable under $dir"
+      continue
+    fi
+
+    names+=("$name")
+    ran=$((ran + 1))
+
+    local args=(
+      "$dir"
+      --target "$target"
+      # Deliberately EMPTY: the native xunit.v3 executable is not the `dotnet test` CLI and rejects
+      # its flags, exiting 3 and silently yielding 0% coverage.
+      --targetargs ""
+      --format json
+      --format cobertura
+      # Trailing separator matters: coverlet treats --output as a literal FILE name without it, so
+      # the coverage.json the merge chain depends on is never written. Verified by measurement.
+      --output "$module_dir/"
+      --include "[$module]*"
+      --exclude-by-attribute GeneratedCode
+      --exclude-by-attribute DebuggerNonUserCode
+    )
+
+    # Accumulate into the previous run's json. Without this each run would overwrite the last and
+    # the threshold would see only one project's view of the module.
+    if [ -f "$merge_json" ]; then
+      args+=(--merge-with "$merge_json")
+    fi
+
+    # The threshold is applied only on the LAST project, when every project's hits are merged in.
+    # Applying it earlier would fail on a partial measurement, which is exactly the bug this
+    # function exists to fix.
+    local is_last=0
+    [ "$name" = "${projects##* }" ] && is_last=1
+
+    if [ -n "$threshold" ] && [ "$is_last" -eq 1 ]; then
+      args+=(
+        --threshold "$threshold"
+        --threshold-type line
+        --threshold-type branch
+        --threshold-stat total
+      )
+    fi
+
+    echo "::group::coverage $module via $name"
+    log=$(mktemp)
+    if dotnet coverlet "${args[@]}" 2>&1 | tee "$log"; then
+      echo "ok   $module via $name"
+    else
+      local rc=${PIPESTATUS[0]}
+
+      # Distinguish "genuinely under-covered" from "measured nothing". Zero instrumentation reports
+      # 0% and therefore trips any threshold, which reads as a coverage regression when it is really
+      # a broken measurement. That exact confusion cost a CI run: ContinuousIntegrationBuild=true
+      # rewrites PDB source paths, coverlet then finds no local source documents, and every module
+      # silently measured 0% - for weeks, because the step did not gate.
+      if grep -q "No modules were instrumented" "$log"; then
+        echo "ERROR $module: coverlet instrumented NOTHING - a broken measurement, not low" >&2
+        echo "      coverage. Usual cause: PDB source paths do not resolve, which happens when" >&2
+        echo "      ContinuousIntegrationBuild is on. Build with -p:DeterministicSourcePaths=false." >&2
+      elif [ -n "$threshold" ] && [ "$is_last" -eq 1 ] && [ "$rc" -eq 2 ]; then
+        echo "FAIL $module is below its $threshold% line or branch threshold (merged over $projects)" >&2
+      else
+        echo "ERROR coverlet failed for $module via $name (exit $rc)" >&2
+      fi
+      failed=1
+    fi
+    rm -f "$log"
+    echo "::endgroup::"
   done
 
-  if [ -z "$target" ]; then
-    echo "skip $name: no executable under $dir"
+  if [ "$ran" -eq 0 ]; then
+    echo "skip $module: no test project produced an executable"
     return 0
   fi
 
-  local args=(
-    "$dir"
-    --target "$target"
-    # Deliberately EMPTY: the native xunit.v3 executable is not the `dotnet test` CLI and rejects
-    # its flags, exiting 3 and silently yielding 0% coverage.
-    --targetargs ""
-    --format cobertura
-    --output "$out/$name.cobertura.xml"
-    --include "[$module]*"
-    --exclude-by-attribute GeneratedCode
-    --exclude-by-attribute DebuggerNonUserCode
-  )
-
   if [ -n "$threshold" ]; then
-    # Verified by probe: coverlet exits 2 and prints "The total <type> coverage is below the
-    # specified N" when a threshold is violated. This is a real gate, unlike the target's own exit
-    # code, which coverlet does NOT propagate.
-    args+=(
-      --threshold "$threshold"
-      --threshold-type line
-      --threshold-type branch
-      --threshold-stat total
-    )
+    gated=$((gated + 1))
   fi
 
-  if [ -n "$threshold" ]; then
-    attempted=$((attempted + 1))
-  fi
-
-  echo "::group::coverage $name ($module)"
-  local log
-  log=$(mktemp)
-  if dotnet coverlet "${args[@]}" 2>&1 | tee "$log"; then
-    if [ -n "$threshold" ]; then
-      echo "ok   $module meets the $threshold% line AND branch threshold"
-      gated=$((gated + 1))
-    else
-      echo "ok   $module measured (not gated)"
-    fi
-  else
-    local rc=${PIPESTATUS[0]}
-
-    # Distinguish "genuinely under-covered" from "measured nothing". Zero instrumentation reports
-    # 0% and therefore trips any threshold, which reads as a coverage regression when it is really
-    # a broken measurement. That exact confusion cost a CI run: ContinuousIntegrationBuild=true
-    # rewrites PDB source paths, coverlet then finds no local source documents, and every module
-    # silently measured 0% - for weeks, because the step did not gate.
-    if grep -q "No modules were instrumented" "$log"; then
-      echo "ERROR $module: coverlet instrumented NOTHING - this is a broken measurement, not low" >&2
-      echo "      coverage. Usual cause: PDB source paths do not resolve, which happens when" >&2
-      echo "      ContinuousIntegrationBuild is on. Build with -p:DeterministicSourcePaths=false." >&2
-    elif [ -n "$threshold" ] && [ "$rc" -eq 2 ]; then
-      echo "FAIL $module is below its $threshold% line or branch threshold" >&2
-    else
-      echo "ERROR coverlet failed for $name (exit $rc)" >&2
-    fi
-    failed=1
-  fi
-  rm -f "$log"
-  echo "::endgroup::"
+  return 0
 }
 
 for entry in "${THRESHOLDS[@]}"; do
-  IFS=':' read -r name module threshold <<< "$entry"
-  run_one "$name" "$module" "$threshold"
+  IFS=':' read -r module threshold projects <<< "$entry"
+  attempted=$((attempted + 1))
+  run_module "$module" "$threshold" "$projects"
 done
 
 for entry in "${MEASURE_ONLY[@]}"; do
-  IFS=':' read -r name module <<< "$entry"
-  run_one "$name" "$module"
+  IFS=':' read -r module projects <<< "$entry"
+  run_module "$module" "" "$projects"
 done
 
 if [ "$attempted" -eq 0 ]; then

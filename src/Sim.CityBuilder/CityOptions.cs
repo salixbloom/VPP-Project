@@ -1,0 +1,136 @@
+using System.Globalization;
+
+namespace Sim.CityBuilder;
+
+/// <summary>
+/// Command-line options for the city builder.
+/// <para>
+/// Hand-parsed rather than taking a parser package: decision 0012's toolchain policy keeps the
+/// dependency list short and this is a dozen flags. Every flag must have a value and an unknown flag
+/// is an error, because a silently ignored typo would produce a city with default parameters while
+/// appearing to honour the request - and the city is the engine's input, so a wrong one quietly
+/// invalidates everything downstream.
+/// </para>
+/// </summary>
+internal sealed record CityOptions(string OutputPath, CityParameters Parameters, bool ShowHelp)
+{
+    /// <summary>Usage text, printed for --help and on any input error.</summary>
+    internal const string Usage =
+        "Usage: sim-citybuilder --out <path> [options]\n" +
+        "\n" +
+        "  --out <path>                      Where to write the city file (required)\n" +
+        "  --homes <n>                       Total homes (default 1000)\n" +
+        "  --substations <n>                 Substations (default 1)\n" +
+        "  --circuits <n>                    Circuits, also the parallel region count (default 4)\n" +
+        "  --transformers-per-circuit <n>    Transformers in each circuit (default 10)\n" +
+        "  --homes-per-transformer <n>       Maximum homes on one transformer (default 30)\n" +
+        "  --seed <n>                        City seed (default 1)\n" +
+        "  --battery <fraction>              Battery adoption, 0..1 (default 0.05)\n" +
+        "  --ev <fraction>                   EV charger adoption (default 0.10)\n" +
+        "  --solar <fraction>                Solar PV adoption (default 0.15)\n" +
+        "  --heat-pump <fraction>            Heat pump adoption (default 0.30)\n" +
+        "  --water-heater <fraction>         Water heater adoption (default 0.40)\n" +
+        "  --enrollment <fraction>           Fraction of devices enrolled (default 0.50)\n" +
+        "  --help                            Show this message\n" +
+        "\n" +
+        "Home count is authoritative. circuits x transformers-per-circuit x homes-per-transformer\n" +
+        "must be at least the home count, or the parameters are rejected.";
+
+    /// <summary>Parses arguments.</summary>
+    /// <param name="args">The raw arguments.</param>
+    /// <exception cref="ArgumentException">A flag is unknown or missing its value.</exception>
+    /// <exception cref="FormatException">A value is not a number.</exception>
+    internal static CityOptions Parse(string[] args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+
+        if (args.Length == 0 || Array.Exists(args, a => a is "--help" or "-h"))
+        {
+            return new CityOptions(string.Empty, CityParameters.Small, ShowHelp: true);
+        }
+
+        string? outputPath = null;
+        CityParameters p = CityParameters.Small;
+        AdoptionRates a = AdoptionRates.Default;
+
+        for (int i = 0; i < args.Length; i += 2)
+        {
+            string flag = args[i];
+
+            if (i + 1 >= args.Length)
+            {
+                throw new ArgumentException($"Option '{flag}' needs a value.", nameof(args));
+            }
+
+            string value = args[i + 1];
+
+            switch (flag)
+            {
+                case "--out":
+                    outputPath = value;
+                    break;
+                case "--homes":
+                    p = p with { HomeCount = ParseInt(flag, value) };
+                    break;
+                case "--substations":
+                    p = p with { SubstationCount = ParseInt(flag, value) };
+                    break;
+                case "--circuits":
+                    p = p with { CircuitCount = ParseInt(flag, value) };
+                    break;
+                case "--transformers-per-circuit":
+                    p = p with { TransformersPerCircuit = ParseInt(flag, value) };
+                    break;
+                case "--homes-per-transformer":
+                    p = p with { HomesPerTransformer = ParseInt(flag, value) };
+                    break;
+                case "--seed":
+                    p = p with { Seed = ParseULong(flag, value) };
+                    break;
+                case "--battery":
+                    a = a with { Battery = ParseFraction(flag, value) };
+                    break;
+                case "--ev":
+                    a = a with { EvCharger = ParseFraction(flag, value) };
+                    break;
+                case "--solar":
+                    a = a with { SolarPv = ParseFraction(flag, value) };
+                    break;
+                case "--heat-pump":
+                    a = a with { HeatPump = ParseFraction(flag, value) };
+                    break;
+                case "--water-heater":
+                    a = a with { WaterHeater = ParseFraction(flag, value) };
+                    break;
+                case "--enrollment":
+                    a = a with { Enrollment = ParseFraction(flag, value) };
+                    break;
+                default:
+                    throw new ArgumentException($"Unknown option '{flag}'.", nameof(args));
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(outputPath))
+        {
+            throw new ArgumentException("--out is required.", nameof(args));
+        }
+
+        return new CityOptions(outputPath, p with { Adoption = a }, ShowHelp: false);
+    }
+
+    private static int ParseInt(string flag, string value) =>
+        int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
+            ? parsed
+            : throw new FormatException($"Option '{flag}' needs a whole number, got '{value}'.");
+
+    private static ulong ParseULong(string flag, string value) =>
+        ulong.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong parsed)
+            ? parsed
+            : throw new FormatException(
+                $"Option '{flag}' needs a non-negative whole number, got '{value}'.");
+
+    private static double ParseFraction(string flag, string value) =>
+        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed)
+            ? parsed
+            : throw new FormatException($"Option '{flag}' needs a number, got '{value}'.");
+}
