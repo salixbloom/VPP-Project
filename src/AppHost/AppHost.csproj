@@ -2,6 +2,28 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <IsAspireHost>true</IsAspireHost>
+    <UserSecretsId>spokane-vpp-apphost</UserSecretsId>
   </PropertyGroup>
+
+  <!--
+    Aspire 17's AddDotnetProject takes a path, not a generated Projects.* type, so these references
+    are NOT needed to name the services. They are kept so that building the AppHost builds
+    everything it launches. Without them, running the AppHost can start before the services
+    compile, and the failure surfaces as an unhealthy resource rather than a build error.
+    The AppHost calls no code in them.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\Sim.Host\Sim.Host.csproj" />
+    <ProjectReference Include="..\Vpp.Ingest\Vpp.Ingest.csproj" />
+    <ProjectReference Include="..\Market.Sim\Market.Sim.csproj" />
+    <ProjectReference Include="..\Dashboard\Dashboard.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" />
+    <PackageReference Include="Aspire.Hosting.PostgreSQL" />
+  </ItemGroup>
 
 </Project>

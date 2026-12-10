@@ -3,9 +3,12 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** `PLAN.md` 0.1-0.5 complete and merged (`develop` @ `a73c0de`). 101 tests green.
-Both 0.6 blockers are **settled** - see [DECISIONS] - so 0.6 (Aspire orchestration) is unblocked
-and is the next unstarted item.
+**Current state:** `PLAN.md` 0.1-0.6 complete; 0.1-0.5 merged, **0.6 on
+`feature/aspire-orchestration`**. 111 push-tier tests green, plus 2 Integration and 3 EndToEnd that
+need Docker. 23 projects. Next unstarted item is **0.7** (`Tests.Shared` content, Stryker config,
+coverage thresholds).
+**One REQUIRED USER ACTION is open:** the ASP.NET dev certificate is valid but NOT trusted, which
+makes `dotnet run --project src/AppHost` hang at "Trusting certificates..." - see [USER] below.
 `develop` is the GitHub **default branch** and **squash merge is the only
 enabled merge method**, so the branching policy is repo-enforced. Branching policy is
 `feature/** -> develop (squash) -> main`; see
@@ -970,6 +973,44 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   `dotnet tool restore`, `restore --locked-mode` (so the Windows-generated lock files DO restore on
   Linux), the Release build, the format gate, the push-tier test filter, and the coverlet coverage
   loop with its Linux apphost path - all green.
+- `2026-12-09T18:40Z` [USER] **REQUIRED USER ACTION - AppHost CLI blocked on certificate trust.**
+  `dotnet run --project src/AppHost` reaches *"Created settings file"* then *"Trusting
+  certificates..."* and goes no further; it started no containers in 150 s. Cause measured, not
+  guessed: `dotnet dev-certs https --check --trust` reports *"The following certificates were found,
+  but none of them is trusted: 1 certificate"* (a valid `CN=localhost` cert exists, expiring
+  2027-12-08). Trusting it writes to the Windows certificate store and raises a confirmation
+  dialog, so it is the owner's to run, not this agent's:
+  `! dotnet dev-certs https --trust`
+  Until then `PLAN.md`'s Phase 0 "done when" items - *"`dotnet run --project src/AppHost` brings
+  everything up healthy"* and *"visible as a trace in the Aspire dashboard"* - stay **unticked**.
+  They are NOT blocked on code: the same orchestration comes up healthy under
+  `DistributedApplicationTestingBuilder`, which bypasses the CLI's cert step, and all three
+  EndToEnd tests pass against it.
+- `2026-12-09T18:40Z` [TOOL] `PLAN.md` **0.6 complete and verified with Docker running** (28.1.1,
+  linux). AppHost brings up Mosquitto + TimescaleDB + four services; EndToEnd 3/3 in ~32 s;
+  Integration 2/2 against a real broker. Decisions [0033](../docs/decisions/0033-servicedefaults-carve-out.md)
+  (supersedes 0022), [0034](../docs/decisions/0034-mqtt-trace-propagation.md),
+  [0035](../docs/decisions/0035-aspire-17-orchestration.md) record the substance. Two **real bugs**
+  were found by the tests rather than by inspection, both of which would have failed silently:
+  (1) `Propagators.DefaultTextMapPropagator` is a **no-op** until the OTel SDK replaces it, so
+  trace injection wrote nothing; `TraceContextCarrier` now names its own propagator;
+  (2) all four services bound Kestrel's default port because Aspire injects `ASPNETCORE_URLS` only
+  for projects that declare an endpoint. Also corrected: a comment claiming "the trace context
+  rides on the MQTT message" (MQTT carries none - it is now injected into MQTT 5 user properties),
+  and a comment blaming the Postgres data volume for a `database "telemetry" does not exist` error
+  that is in fact harmless startup noise from health checks polling ahead of Aspire's creation
+  script.
+- `2026-12-09T18:40Z` [TOOL] **Aspire 17 API changes**, neither guessable from circulating
+  templates: `AddProject<Projects.X>()` is obsoleted in favour of `AddDotnetProject(name, path)`
+  from the separate `Aspire.Hosting.Dotnet` package, so project wiring is a **runtime** string
+  rather than a compile-time type - hence `tests/Architecture.Tests/AppHostWiringTests.cs`, which
+  asserts every `.csproj` path in `Program.cs` resolves. `Projects.AppHost` IS still generated for
+  a project referencing the AppHost, so `CreateAsync<Projects.AppHost>()` is unchanged.
+- `2026-12-09T18:40Z` [TOOL] **`--filter-trait` flags OR; `--filter-not-trait` flags AND.**
+  Verified locally: two `--filter-trait` flags for unrelated categories ran 61 tests in one pass.
+  CI's `docker-tests` job therefore runs both Integration and EndToEnd, and its
+  `--ignore-exit-code 8` has been **removed** as its own TODO required - those categories now hold
+  real tests, so "zero tests ran" must fail the job.
 - `2026-12-09T08:20Z` [CODE] **Still UNVERIFIED in 0.2**, and each needs a specific trigger:
   `docker-tests` and `benchmark-smoke` have never run - they need an actual **pull request**;
   `nightly.yml` has never run - it needs a `workflow_dispatch` or the first 09:00 UTC cron;

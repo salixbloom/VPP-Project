@@ -40,6 +40,13 @@ jobs:
       - name: Restore local tools
         run: dotnet tool restore
 
+      # This job runs the Docker-dependent categories (PLAN.md 0.6 landed real
+      # Integration and EndToEnd tests), so a missing runtime must fail here and
+      # say so, rather than surfacing later as container startup errors inside a
+      # test and reading like a product failure.
+      - name: Verify a container runtime is present
+        run: docker info --format '{{.ServerVersion}} {{.OSType}}'
+
       - name: Restore (locked)
         run: dotnet restore SpokaneVpp.sln --locked-mode
 

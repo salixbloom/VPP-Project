@@ -36,3 +36,8 @@ Thumbs.db
 ## comparison and are never committed. *.verified.* ARE committed - they are the approved
 ## snapshots, and PLAN.md forbids updating them silently.
 *.received.*
+
+# Aspire writes this beside the AppHost on first run. It holds machine-local settings (dashboard
+# URLs, generated tokens), so it is per-developer state, not project configuration - decision 0032
+# left the choice open and this settles it as ignored.
+aspire.config.json

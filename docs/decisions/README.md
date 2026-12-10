@@ -40,7 +40,7 @@ contributor would otherwise have to reverse-engineer from config files.
 | [0019](0019-solution-file-format.md) | Legacy `.sln`, projects added flat |
 | [0020](0020-package-management.md) | Central package management with committed lock files |
 | [0021](0021-assembly-markers.md) | An `AssemblyMarker` type per source project |
-| [0022](0022-vpp-contracts-only.md) | `Vpp.*` may reference only `Contracts` |
+| [0022](0022-vpp-contracts-only.md) | ~~`Vpp.*` may reference only `Contracts`~~ (superseded by 0033) |
 | [0023](0023-branching-and-merges.md) | `feature/**` to `develop` (squash) to `main` |
 | [0024](0024-ci-tiering.md) | CI tiers, trait filters and the exit-code-8 problem |
 | [0025](0025-commit-authorship.md) | Commits authored with the ID-based GitHub noreply address |
@@ -51,6 +51,9 @@ contributor would otherwise have to reverse-engineer from config files.
 | [0030](0030-protobuf-contracts.md) | Protobuf contracts: Google.Protobuf, proto3, versioned package |
 | [0031](0031-sim-time-provider.md) | Sim time: a message-following provider, a wall-clock driver |
 | [0032](0032-aspire-on-net11.md) | Aspire 17 runs on the .NET 11 SDK; no side-by-side install |
+| [0033](0033-servicedefaults-carve-out.md) | `Vpp.*` may also reference `ServiceDefaults` (supersedes 0022) |
+| [0034](0034-mqtt-trace-propagation.md) | Trace context over MQTT: explicit, with a named propagator |
+| [0035](0035-aspire-17-orchestration.md) | Aspire 17: path-based projects, declared endpoints, no data volume |
 
 ## Adding a record
 
