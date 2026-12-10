@@ -66,6 +66,7 @@ MEASURE_ONLY=(
 
 failed=0
 gated=0
+attempted=0
 
 run_one() {
   local name="$1" module="$2" threshold="${3:-}"
@@ -108,8 +109,14 @@ run_one() {
     )
   fi
 
+  if [ -n "$threshold" ]; then
+    attempted=$((attempted + 1))
+  fi
+
   echo "::group::coverage $name ($module)"
-  if dotnet coverlet "${args[@]}"; then
+  local log
+  log=$(mktemp)
+  if dotnet coverlet "${args[@]}" 2>&1 | tee "$log"; then
     if [ -n "$threshold" ]; then
       echo "ok   $module meets the $threshold% line AND branch threshold"
       gated=$((gated + 1))
@@ -117,14 +124,25 @@ run_one() {
       echo "ok   $module measured (not gated)"
     fi
   else
-    local rc=$?
-    if [ -n "$threshold" ] && [ "$rc" -eq 2 ]; then
+    local rc=${PIPESTATUS[0]}
+
+    # Distinguish "genuinely under-covered" from "measured nothing". Zero instrumentation reports
+    # 0% and therefore trips any threshold, which reads as a coverage regression when it is really
+    # a broken measurement. That exact confusion cost a CI run: ContinuousIntegrationBuild=true
+    # rewrites PDB source paths, coverlet then finds no local source documents, and every module
+    # silently measured 0% - for weeks, because the step did not gate.
+    if grep -q "No modules were instrumented" "$log"; then
+      echo "ERROR $module: coverlet instrumented NOTHING - this is a broken measurement, not low" >&2
+      echo "      coverage. Usual cause: PDB source paths do not resolve, which happens when" >&2
+      echo "      ContinuousIntegrationBuild is on. Build with -p:DeterministicSourcePaths=false." >&2
+    elif [ -n "$threshold" ] && [ "$rc" -eq 2 ]; then
       echo "FAIL $module is below its $threshold% line or branch threshold" >&2
     else
       echo "ERROR coverlet failed for $name (exit $rc)" >&2
     fi
     failed=1
   fi
+  rm -f "$log"
   echo "::endgroup::"
 }
 
@@ -138,9 +156,17 @@ for entry in "${MEASURE_ONLY[@]}"; do
   run_one "$name" "$module"
 done
 
+if [ "$attempted" -eq 0 ]; then
+  echo "ERROR: no module was gated - every threshold was SKIPPED." >&2
+  echo "This run enforced nothing, which is a failure, not a pass." >&2
+  exit 1
+fi
+
 if [ "$gated" -eq 0 ]; then
-  echo "ERROR: no module was gated." >&2
-  echo "Every threshold was skipped, so this run enforced nothing - which is a failure, not a pass." >&2
+  # Reached when thresholds ran and all of them failed. The earlier version reported this as
+  # "every threshold was skipped", which was wrong and sent the first real failure down the wrong
+  # path entirely.
+  echo "ERROR: all $attempted gated module(s) failed - see the failures above." >&2
   exit 1
 fi
 

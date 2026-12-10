@@ -104,6 +104,39 @@ This is the honest reading of a low number, and it is also the easy thing to get
 direction: if those services later grow logic that *should* have unit tests, the absence of a gate
 will not say so. That is a known limitation, not a solved problem.
 
+### 6. CI coverage had been measuring nothing since 0.2, and the gate is what found it
+
+The gate's first gated CI run failed - every module reported **0%**:
+
+```
+Skipping module 'Sim.Core.dll': not eligible for instrumentation.
+Module has no local source documents matching heuristic 'MissingAll' (portable PDB).
+No modules were instrumented. Selected: 1, Instrumented: 0
+```
+
+Cause: `Directory.Build.props` sets `ContinuousIntegrationBuild=true` when `CI=true`, which enables
+deterministic source paths and rewrites the source document paths inside every PDB. coverlet cannot
+then resolve a single source file, so it skips every module and reports zero.
+
+**This was happening from 0.2 onward and nobody could have noticed**, because the old step measured
+and uploaded without gating: an empty report is indistinguishable from a passing one when nothing
+checks it. The uploaded Cobertura files were 2.4 KB for eight projects. Every statement anyone made
+about "CI collects coverage" was true only in the sense that the command ran.
+
+Reproduced locally by building with `CI=true` (zero instrumentation) and fixed by building the
+coverage job with `-p:DeterministicSourcePaths=false` (92.85% returns). `Deterministic=true` is
+untouched - only source-path rewriting is disabled, and only in the job that builds purely to run
+tests and measure coverage.
+
+Two lessons worth keeping, both about gates rather than coverage:
+
+- An ungated measurement decays silently. This one was broken for weeks while looking healthy.
+- `scripts/coverage.sh` now distinguishes **"instrumented nothing"** from **"below threshold"**.
+  Zero instrumentation trips any threshold, so the first failure reported itself as a coverage
+  regression when the measurement was simply broken - and the script's own summary compounded it by
+  saying "every threshold was skipped" when in fact every threshold had run and failed. Both
+  messages are fixed.
+
 ## Consequences
 
 - CI's coverage step **gates** where it previously only measured and uploaded. coverlet exits 2 on a

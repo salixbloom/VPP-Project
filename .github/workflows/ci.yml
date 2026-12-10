@@ -56,8 +56,22 @@ jobs:
       - name: Restore (locked)
         run: dotnet restore SpokaneVpp.sln --locked-mode
 
+      # -p:DeterministicSourcePaths=false is REQUIRED for coverage, not a preference.
+      #
+      # Directory.Build.props sets ContinuousIntegrationBuild=true when CI=true, which turns on
+      # deterministic source paths and rewrites the source document paths inside every PDB. coverlet
+      # then finds no local source documents and skips every module: "Module has no local source
+      # documents matching heuristic 'MissingAll' (portable PDB)". The result is 0% for everything.
+      #
+      # This was happening SILENTLY from 0.2 until 0.7: the old coverage step measured and uploaded
+      # without gating, so empty reports looked like success. Reproduced locally by building with
+      # CI=true, and fixed by this flag (92.85% returns). Deterministic=true is untouched - only the
+      # source-path rewriting is disabled, and only in this job, which builds solely to run tests
+      # and measure coverage.
       - name: Build
-        run: dotnet build SpokaneVpp.sln --no-restore --configuration Release
+        run: >
+          dotnet build SpokaneVpp.sln --no-restore --configuration Release
+          -p:DeterministicSourcePaths=false
 
       - name: Format check
         run: dotnet format SpokaneVpp.sln --verify-no-changes --no-restore
