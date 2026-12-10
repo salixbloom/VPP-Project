@@ -20,11 +20,21 @@ chose to enforce the sentence literally.
 
 - The VPP side cannot accidentally reach into simulation internals: it sees messages only, which is
   what makes it a plausible stand-in for software talking to real devices.
-- **Unresolved consequence for `PLAN.md` 0.6**, which wants `ServiceDefaults` to supply OpenTelemetry,
-  health checks and shared config to the services - and `Vpp.Ingest` is one of them. Under literal
-  enforcement it cannot reference it. 0.6 must either configure OTel and health inside `Vpp.Ingest`
-  itself, or amend this record. **Do not quietly re-add the reference** - the rule will fail, and
-  that is intended.
+- **Consequence for `PLAN.md` 0.6, now settled.** 0.6 wants `ServiceDefaults` to supply
+  OpenTelemetry, health checks and shared config to the services, and `Vpp.Ingest` is one of them.
+  Under literal enforcement it cannot reference it.
+  **Resolution: `Vpp.Ingest` configures its own OpenTelemetry and health checks.** This rule stands
+  unchanged, because relaxing it would reverse an explicit owner decision ("enforce `PLAN.md`
+  literally") rather than settle it.
+  The cost is real and should be stated rather than discovered: the OTel exporter wiring, resource
+  attributes and health-check endpoints will exist **twice** - once in `ServiceDefaults` for
+  `Sim.Host`/`Market.Sim`/`Dashboard`, once inside `Vpp.Ingest`. Those copies can drift.
+  **Superseding this record remains available** if that duplication proves worse than the coupling
+  it avoids: the argument for a carve-out is that `ServiceDefaults` is cross-cutting infrastructure
+  rather than simulation internals, so the *spirit* of "only talks through `Contracts`" - keep the
+  VPP side blind to the simulation - would survive it. That case was put to the owner once and
+  literal enforcement was chosen; it is not being re-litigated unilaterally.
+  **Do not quietly re-add the reference** - the rule will fail, and that is intended.
 - `PLAN.md`'s sentence names only `Vpp.*`, so `Market.Sim` and `Dashboard` keep their
   `ServiceDefaults` references.
 

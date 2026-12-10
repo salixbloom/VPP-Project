@@ -3,9 +3,9 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** `PLAN.md` 0.1-0.5 complete; 0.5 on `feature/sim-time` pending merge. 101 tests
-green. Next unstarted item is **0.6** (Aspire orchestration), which will hit the
-`Vpp.Ingest`/`ServiceDefaults` conflict record 0022 deliberately created.
+**Current state:** `PLAN.md` 0.1-0.5 complete and merged (`develop` @ `a73c0de`). 101 tests green.
+Both 0.6 blockers are **settled** - see [DECISIONS] - so 0.6 (Aspire orchestration) is unblocked
+and is the next unstarted item.
 `develop` is the GitHub **default branch** and **squash merge is the only
 enabled merge method**, so the branching policy is repo-enforced. Branching policy is
 `feature/** -> develop (squash) -> main`; see
@@ -37,6 +37,32 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   a `.proto` and `buf.yaml` exist.
 
 ## [DECISIONS]
+
+- `2026-12-10T00:10Z` [TOOL] **0.6 blocker 1 SETTLED: no SDK install needed.** Aspire is at
+  **17.0.1**, not the v13 whose docs said "The .NET 10.0 SDK is required for C# AppHosts" - that
+  line is stale. Measured with a probe: `src/AppHost` with `IsAspireHost=true` and
+  `DistributedApplication.CreateBuilder` **builds 0W/0E on SDK 11.0.100**, and
+  `dotnet run` reaches Aspire's own startup ("Created settings file", "Trusting certificates"),
+  so the SDK is accepted at run time and not merely at compile time. Recorded as
+  [0032]; the open risk in [0013] is closed.
+  **Still unproven: that Aspire can actually orchestrate containers here** - the probe was not run
+  to completion because Docker's Linux engine is down. Only the SDK question is settled.
+  The probe was **fully reverted** (AppHost is a console stub again, the Aspire pin removed, tree
+  clean, 101 tests green) so 0.6 starts from a clean base.
+  Side effect noted for 0.6: Aspire writes `aspire.config.json` beside the AppHost project on
+  first run. The probe's copy was deleted; 0.6 must decide commit-or-ignore, since it is currently
+  neither.
+- `2026-12-10T00:10Z` [CODE] **0.6 blocker 2 SETTLED without reversing an owner decision:**
+  `Vpp.Ingest` will **configure its own** OpenTelemetry and health checks rather than referencing
+  `ServiceDefaults`, so record [0022]'s literal rule stands. The cost is stated in 0022 rather
+  than discovered later: exporter wiring, resource attributes and health endpoints will exist
+  twice and can drift. Superseding 0022 with an infrastructure carve-out remains available - the
+  argument being that `ServiceDefaults` is cross-cutting infrastructure, not simulation internals,
+  so the spirit of the rule survives it - but that case was put to the owner once and literal
+  enforcement was chosen, so it is not being re-litigated unilaterally.
+- `2026-12-10T00:10Z` [CODE] Process slip: the Aspire probe was initially made **while on
+  `develop`**, which `AGENTS.md` forbids. Caught before any commit; the changes were stashed onto
+  `feature/settle-06-blockers` and `develop`'s tree left untouched.
 
 - `2026-12-09T13:00Z` [USER] **Unit types NOT adopted - decision closed.** The owner delegated the
   choice to "whichever is easier" once performance was ruled out, and that is the status quo: plain
