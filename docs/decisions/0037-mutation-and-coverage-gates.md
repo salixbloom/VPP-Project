@@ -1,0 +1,137 @@
+# 0037. Mutation and coverage gates: measured thresholds, per-module scoping, MTP runner
+
+- **Status:** Accepted
+- **Date:** 2026-12-09
+
+## Context
+
+`PLAN.md` 0.7 asks for "Stryker.NET config for `Sim.Core` and `Sim.Grid`" and "coverage thresholds
+configured". Both are gates, and a gate is only worth having if it fails when it should. Setting
+either number by taste would have produced one of the two useless outcomes: a threshold so low
+nothing trips it, or one so high the build is permanently red and routinely overridden.
+
+So both were **measured first**, and the measuring turned up four things that changed the design.
+
+## Decision
+
+### 1. Stryker must use the MTP test runner, not VSTest
+
+Stryker's default runner is VSTest. This repo runs **xunit.v3 on Microsoft.Testing.Platform** and
+references no `Microsoft.NET.Test.Sdk`, so VSTest discovers **zero** tests:
+
+```
+Could not find testhost for test source ...Sim.Core.Tests.dll
+Verify that: - The test project references the 'Microsoft.NET.Test.Sdk' NuGet package.
+```
+
+That is the same VSTest/MTP incompatibility that forced the test-platform choice in 0.2. The fix is
+`--test-runner mtp`. Note the valid values are `vstest` and `mtp` only - `dotnettest` is **not** one
+of them, and passing it is accepted silently and then ignored, which cost a wasted run.
+
+Stryker also reads `stryker-config.json` from the **current directory**, and each project is mutated
+from its own directory, so `--config-file` must be passed explicitly or the thresholds silently do
+not apply.
+
+### 2. The mutation threshold is 70%, measured not aspirational
+
+`Sim.Core`, measured 2026-12-09: **119 killed, 36 survived, 8 no-coverage, 65 ignored - score
+73.01%**. `break` is set to **70**, just below, so the gate is real and passes today. `low` 75 and
+`high` 85 are reporting bands, not gates.
+
+These are a **ratchet**. Raise them as the score rises; lowering one to turn a red build green needs
+a recorded reason, or the gate becomes decoration.
+
+### 3. `Sim.Grid` is configured but cannot run yet
+
+`PLAN.md` names it, so the config covers it. But `Sim.Grid` contains nothing except
+`AssemblyMarker`, `Sim.Grid.Tests` contains no tests, and Stryker exits 1 with **"No test detected
+for project"**. Running it nightly would fail every night for a reason unrelated to the code.
+
+`scripts/mutation.sh` therefore skips it **loudly**, and - this is the part that matters - **fails
+if a skipped project has quietly gained tests**, so the skip cannot outlive its justification.
+
+### 4. Coverage must be scoped per module, with generated code excluded
+
+Two measurements forced this:
+
+| Measurement | Unscoped | Scoped / excluded |
+|---|---|---|
+| `Sim.Core.Tests` run total | 20.43% | **92.85%** (`Sim.Core` only) |
+| `Contracts` line coverage | 67.05% | **97.67%** (generated protobuf excluded) |
+
+coverlet instruments every assembly a test run loads, so a run of `Sim.Core.Tests` reports
+`Contracts` and `Tests.Shared` at 0% simply because it never touches them - a global threshold would
+have measured mostly absence. And the `Contracts` gap is Google's generated serializers, which
+nobody should test; worse, that figure would **decay as the schema grows**, so a threshold set
+against it would eventually fail for reasons unrelated to test quality.
+
+Enforced thresholds, each a few points below the measured value:
+
+| Module | Measured (line / branch) | Line gate |
+|---|---|---|
+| `Sim.Core` | 92.85% / 89.53% | **88%** |
+| `Contracts` | 97.67% / 100% | **92%** |
+| `Tests.Shared` | 77.84% / 80% | **72%** |
+
+### 5. Some modules are measured but deliberately not gated
+
+`Sim.Host` (13.19%) and `Vpp.Ingest` (21.91%) are **not** untested. Their behaviour is covered by
+the Integration and EndToEnd suites, which run each service as a **separate process** that
+in-process instrumentation cannot observe. A threshold here would punish tested code by a mechanism
+incapable of seeing the tests. `ServiceDefaults` is the same case. Cross-process coverage is out of
+scope for Phase 0.
+
+This is the honest reading of a low number, and it is also the easy thing to get wrong in the other
+direction: if those services later grow logic that *should* have unit tests, the absence of a gate
+will not say so. That is a known limitation, not a solved problem.
+
+## Consequences
+
+- CI's coverage step **gates** where it previously only measured and uploaded. coverlet exits 2 on a
+  violation (verified by probe), which is a real gate - unlike the target's own exit code, which
+  coverlet does not propagate (recorded in 0024).
+- `nightly.yml` has **no `if: false` jobs left**. Mutation testing and the full benchmark run are
+  both live.
+- Both gates were verified by **probe** rather than assumed: an unreachable coverage threshold exits
+  1 with "below the specified 99", and a `break` of 95 fails the mutation script. A gate nobody has
+  watched fail is not known to be a gate.
+- Logic lives in `scripts/coverage.sh` and `scripts/mutation.sh`, not inline in YAML, so a red gate
+  can be reproduced locally. These are bash, which on Windows means Git Bash; that is already a
+  dependency of this workflow.
+
+## A finding worth keeping: mutation testing found redundant code, not a test gap
+
+Several survivors in `SimTimer.Reschedule` are **equivalent mutants**, and tracing why is
+informative. The code is:
+
+```csharp
+long next = _dueAtSeconds + _periodSeconds;
+if (next <= nowSeconds)
+{
+    long missed = (nowSeconds - _dueAtSeconds) / _periodSeconds;
+    next = _dueAtSeconds + ((missed + 1) * _periodSeconds);
+}
+```
+
+When `nowSeconds < _dueAtSeconds + _periodSeconds`, integer division makes `missed` zero and the
+catch-up branch recomputes **exactly** `_dueAtSeconds + _periodSeconds` - the value the first line
+already held. The branch is self-correcting, so mutating that first line changes nothing observable,
+and no test can kill it.
+
+The conclusion is about the code, not the tests: **the first assignment and the branch are
+redundant**, and the whole method reduces to the catch-up expression alone (valid because
+`Reschedule` is only called after firing, so `nowSeconds >= _dueAtSeconds`). That simplification is
+**not** being made here - it is `Sim.Core` code from 0.5 and out of 0.7's scope - but it is recorded
+so the next person does not mistake these survivors for missing tests, and so the simplification is
+not lost. The `Units.cs` survivors at the zero boundary are equivalent for the same reason:
+`netKw > 0 ? netKw : 0` and `netKw >= 0 ? netKw : 0` agree at zero.
+
+`NoCoverage: 8` is a different matter and *is* a genuine gap worth closing when `Sim.Core` is next
+touched.
+
+## Enforcement
+
+- `scripts/coverage.sh` - per-module thresholds, run by `ci.yml` on every push and PR. Fails if no
+  module was gated, so a configuration slip cannot turn the gate into a no-op.
+- `scripts/mutation.sh` - Stryker for `Sim.Core`, run by `nightly.yml`. Fails if nothing was
+  mutated, and fails if a skipped project has gained tests.

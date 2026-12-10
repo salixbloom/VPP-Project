@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Collects coverage per module and enforces a threshold where the measurement is meaningful
+# (PLAN.md 0.7, "Coverage thresholds configured").
+#
+# Usage: coverage.sh <output-directory> [repo-root] [configuration]
+#
+# WHY PER-MODULE RATHER THAN ONE GLOBAL NUMBER
+# --------------------------------------------
+# coverlet instruments every assembly loaded by a test run, so a run of Sim.Core.Tests reports
+# Contracts and Tests.Shared at 0% simply because it never touches them. Measured: that run's
+# "Total" is 20.43% while Sim.Core itself is 92.85%. A global threshold would therefore be either
+# meaningless or permanently red, and the fix - excluding modules per run with --include - is what
+# makes a threshold mean "this module is covered".
+#
+# WHY GENERATED CODE IS EXCLUDED
+# ------------------------------
+# Contracts measures 67.05% line with generated protobuf included and 97.67% without. The missing
+# third is Google's generated serializers, which nobody should be writing tests for. Worse, the
+# figure would DECAY as the schema grows, so a threshold set against it would fail for a reason
+# unrelated to test quality.
+#
+# WHY SOME MODULES HAVE NO THRESHOLD
+# ----------------------------------
+# Sim.Host (13.19%) and Vpp.Ingest (21.91%) are not untested - their behaviour is covered by the
+# Integration and EndToEnd suites, which run each service as a SEPARATE PROCESS. This in-process
+# instrumentation cannot see that, so a threshold here would punish code that is tested, by a
+# mechanism that cannot observe it. ServiceDefaults is the same case. Cross-process coverage
+# collection is out of scope for Phase 0; PLAN.md 2.x and 4.x can revisit.
+set -uo pipefail
+
+out="${1:?usage: coverage.sh <output-directory> [repo-root] [configuration]}"
+root="${2:-$(pwd)}"
+configuration="${3:-Release}"
+
+mkdir -p "$out"
+
+# test-project : module : line-threshold : branch-threshold
+#
+# Thresholds sit a few points below the measured value so ordinary churn does not break the build,
+# while a real regression still does. Measured 2026-12-09:
+#   Sim.Core      92.85 line / 89.53 branch
+#   Contracts     97.67 line / 100   branch  (generated code excluded)
+#   Tests.Shared  77.84 line / 80    branch
+#
+# These are a RATCHET: raise them as coverage rises. Lowering one to make a red build green needs a
+# recorded reason, or the gate decays into decoration.
+THRESHOLDS=(
+  "Sim.Core.Tests:Sim.Core:88:85"
+  "Contracts.Tests:Contracts:92:95"
+  "Tests.Shared.Tests:Tests.Shared:72:75"
+)
+
+# Measured and reported, but not gated - see the header.
+MEASURE_ONLY=(
+  "Sim.Host.Tests:Sim.Host"
+  "Vpp.Ingest.Tests:Vpp.Ingest"
+  "Sim.CityBuilder.Tests:Sim.CityBuilder"
+  "Sim.Grid.Tests:Sim.Grid"
+  "Sim.Weather.Tests:Sim.Weather"
+  "Architecture.Tests:Architecture.Tests"
+)
+
+failed=0
+gated=0
+
+run_one() {
+  local name="$1" module="$2" line_threshold="${3:-}" branch_threshold="${4:-}"
+  local dir="$root/tests/$name/bin/$configuration/net11.0"
+  local target=""
+
+  # The apphost has no extension on Linux and .exe on Windows, so both are tried. coverlet needs an
+  # ABSOLUTE path; a relative one fails with "The system cannot find the file specified".
+  for cand in "$dir/$name" "$dir/$name.exe"; do
+    [ -f "$cand" ] && target="$cand" && break
+  done
+
+  if [ -z "$target" ]; then
+    echo "skip $name: no executable under $dir"
+    return 0
+  fi
+
+  local args=(
+    "$dir"
+    --target "$target"
+    # Deliberately EMPTY: the native xunit.v3 executable is not the `dotnet test` CLI and rejects
+    # its flags, exiting 3 and silently yielding 0% coverage.
+    --targetargs ""
+    --format cobertura
+    --output "$out/$name.cobertura.xml"
+    --include "[$module]*"
+    --exclude-by-attribute GeneratedCode
+    --exclude-by-attribute DebuggerNonUserCode
+  )
+
+  if [ -n "$line_threshold" ]; then
+    # Verified: coverlet exits 2 and prints "The total line coverage is below the specified N" when
+    # a threshold is violated. This is a real gate, unlike the target's own exit code, which
+    # coverlet does NOT propagate.
+    args+=(--threshold "$line_threshold" --threshold-type line --threshold-stat total)
+  fi
+
+  echo "::group::coverage $name ($module)"
+  if dotnet coverlet "${args[@]}"; then
+    if [ -n "$line_threshold" ]; then
+      echo "ok   $module meets the $line_threshold% line threshold"
+      gated=$((gated + 1))
+    else
+      echo "ok   $module measured (not gated)"
+    fi
+  else
+    local rc=$?
+    if [ -n "$line_threshold" ] && [ "$rc" -eq 2 ]; then
+      echo "FAIL $module is below its $line_threshold% line threshold" >&2
+    else
+      echo "ERROR coverlet failed for $name (exit $rc)" >&2
+    fi
+    failed=1
+  fi
+  echo "::endgroup::"
+}
+
+for entry in "${THRESHOLDS[@]}"; do
+  IFS=':' read -r name module line_threshold branch_threshold <<< "$entry"
+  run_one "$name" "$module" "$line_threshold" "$branch_threshold"
+done
+
+for entry in "${MEASURE_ONLY[@]}"; do
+  IFS=':' read -r name module <<< "$entry"
+  run_one "$name" "$module"
+done
+
+if [ "$gated" -eq 0 ]; then
+  echo "ERROR: no module was gated." >&2
+  echo "Every threshold was skipped, so this run enforced nothing - which is a failure, not a pass." >&2
+  exit 1
+fi
+
+echo "Enforced coverage thresholds on $gated module(s)."
+ls -la "$out"
+exit "$failed"

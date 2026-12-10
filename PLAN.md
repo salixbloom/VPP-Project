@@ -207,10 +207,10 @@ SpokaneVpp.sln
 
 ### 0.7 Test infrastructure
 
-- [ ] `Tests.Shared` with `TestCityBuilder`, CsCheck generators, tolerance assertions, golden-file helpers and container fixtures (see [Shared test infrastructure](#shared-test-infrastructure-testsshared)).
-- [ ] `Sim.Benchmarks` project with a placeholder benchmark wired into CI and a stored baseline.
-- [ ] Stryker.NET config for `Sim.Core` and `Sim.Grid`.
-- [ ] Coverage thresholds configured.
+- [~] `Tests.Shared` with `TestCityBuilder`, CsCheck generators, tolerance assertions, golden-file helpers and container fixtures (see [Shared test infrastructure](#shared-test-infrastructure-testsshared)). **Partial:** tolerance assertions, golden-file helpers, container fixtures and message generators are done. `TestCityBuilder` and the home/device/weather/scenario generators need the city model that 1.1 defines - deferred, see [0036](docs/decisions/0036-test-city-builder-deferred.md).
+- [x] `Sim.Benchmarks` project with a placeholder benchmark wired into CI and a stored baseline.
+- [x] Stryker.NET config for `Sim.Core` and `Sim.Grid`. (`Sim.Grid` is configured but skipped until it has code and tests - see [0037](docs/decisions/0037-mutation-and-coverage-gates.md).)
+- [x] Coverage thresholds configured.
 
 ### Phase 0 done when
 
@@ -232,6 +232,7 @@ Workstreams are listed in rough dependency order.
 - [ ] `Sim.CityBuilder` generates a random synthetic city from parameters: home count, circuits, transformers per circuit, homes per transformer, device adoption rates, seed.
 - [ ] Homes sorted by circuit, then transformer, so each region is a contiguous range in every array.
 - [ ] Versioned binary city file format that loads directly into arrays.
+- [ ] `TestCityBuilder` in `Tests.Shared`, plus CsCheck generators for homes, devices and weather traces - deferred here from 0.7 because they need these types ([0036](docs/decisions/0036-test-city-builder-deferred.md)).
 
 **Tests:**
 - [ ] Property: every home belongs to exactly one transformer, every transformer to one circuit, every circuit to one substation.
