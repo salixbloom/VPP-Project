@@ -268,22 +268,24 @@ Workstreams are listed in rough dependency order.
 
 ### 1.3 Thermal model and HVAC
 
-- [ ] One-resistance, one-capacitance (1R1C) thermal model per home using the exact exponential update.
-- [ ] Thermostat with deadband and schedules (including setbacks).
-- [ ] Heat pump: efficiency (COP) falls and capacity shrinks with outdoor temperature; backup resistance heat below a cutoff and during setback recovery.
-- [ ] Gas furnace / electric resistance / AC variants, driven by the home's archetype.
+- [x] One-resistance, one-capacitance (1R1C) thermal model per home using the exact exponential update. (Exact rather than Euler so that step size is a performance choice and not a correctness one - 1.12 and 1.14 may take much longer steps. See [0040](docs/decisions/0040-thermal-model-and-hvac.md).)
+- [x] Thermostat with deadband and schedules (including setbacks). (A setback is a schedule window with a lower setpoint, not a separate concept, which is what makes recovery detectable. DST is deliberately not modelled - see [0040](docs/decisions/0040-thermal-model-and-hvac.md).)
+- [x] Heat pump: efficiency (COP) falls and capacity shrinks with outdoor temperature; backup resistance heat below a cutoff and during setback recovery. (Backup engages on **droop** rather than on a schedule transition; the first version defined required heat as holding heat and a 3 °C setback took **16 hours** to recover - see [0040](docs/decisions/0040-thermal-model-and-hvac.md).)
+- [x] Gas furnace / electric resistance / AC variants, driven by the home's archetype. (Four archetypes; equipment is on/off unless it genuinely modulates, which matters because modulating-to-load would have made the deadband test vacuous.)
+
+**Not wired into the engine yet.** The models are complete and tested, but `City` carries no per-home archetype - 1.1 never asked for thermal parameters - so the reference engine's steps 3 and 5 remain the stubs [0039](docs/decisions/0039-step-order-and-determinism.md) describes. Wiring needs a per-home archetype index in the city model and file, and 1.4 needs the same per-home device state for batteries, EVs and PV, so the state layout is done once for all device kinds rather than for HVAC alone.
 
 **Tests:**
-- [ ] Analytical: with constant inputs, temperature converges to T_out + Q·R.
-- [ ] Analytical: exact update matches the closed-form solution at any step size.
-- [ ] Analytical: a fine-step Euler integration converges to the exact update as the step shrinks.
-- [ ] Property: indoor temperature never moves past the target the physics allows (no overshoot from the update itself).
-- [ ] Property: with HVAC off, indoor temperature moves monotonically toward outdoor temperature.
-- [ ] Unit: thermostat holds temperature within its deadband in steady weather.
-- [ ] Unit: backup heat engages below the cutoff and during recovery, and not otherwise.
-- [ ] Metamorphic: colder outdoor temperature never reduces heating energy; hotter never reduces cooling energy.
-- [ ] Metamorphic: better insulation (higher R) never increases HVAC energy for the same weather and setpoints.
-- [ ] Golden: a single home's 48-hour trajectory under a fixed weather trace matches the stored CSV.
+- [x] Analytical: with constant inputs, temperature converges to T_out + Q·R. (The one analytical test an Euler implementation also passes, because Euler converges to the same limit - noted in the test so its passing is not read as evidence the update is exact.)
+- [x] Analytical: exact update matches the closed-form solution at any step size. (Expressed as composition - N steps of dt equal one step of N·dt - because comparing against a re-typed copy of the implementation's own formula proves nothing. Two rows originally used one step and asserted nothing; caught by the Euler probe.)
+- [x] Analytical: a fine-step Euler integration converges to the exact update as the step shrinks. (Asserts the error *ratio* falls with step size, not just a bound, plus that the finest run lands on the right value.)
+- [x] Property: indoor temperature never moves past the target the physics allows (no overshoot from the update itself).
+- [x] Property: with HVAC off, indoor temperature moves monotonically toward outdoor temperature.
+- [x] Unit: thermostat holds temperature within its deadband in steady weather. (All four archetypes, and asserts the home actually sweeps its band rather than sitting still, which is the vacuity an output-matches-load design would have introduced.)
+- [x] Unit: backup heat engages below the cutoff and during recovery, and not otherwise. (All three clauses, the negative one included.)
+- [x] Metamorphic: colder outdoor temperature never reduces heating energy; hotter never reduces cooling energy.
+- [x] Metamorphic: better insulation (higher R) never increases HVAC energy for the same weather and setpoints.
+- [x] Golden: a single home's 48-hour trajectory under a fixed weather trace matches the stored CSV. (Physical sanity is asserted **before** the comparison, which is what caught the recovery bug; a golden alone would have frozen it. The trace was self-fulfilling until the output directory was wiped - see [0040](docs/decisions/0040-thermal-model-and-hvac.md).)
 
 ### 1.4 Devices
 
