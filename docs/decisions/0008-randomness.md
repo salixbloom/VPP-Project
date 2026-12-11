@@ -23,9 +23,15 @@ A **counter-based RNG** (Philox-style). Every value is a pure function of:
 There is no mutable RNG state. A value can be computed at any time, on any thread, in any order, and
 is always the same.
 
-The specific algorithm is **not yet pinned**. `PLAN.md` 1.5 requires known-answer tests against
+~~The specific algorithm is **not yet pinned**. `PLAN.md` 1.5 requires known-answer tests against
 published reference vectors for whichever is chosen, and that choice deserves its own record when
-it is made.
+it is made.~~
+
+**SETTLED** 2026-12-11 by [0042](0042-philox-counter-based-rng.md): **Philox-4x32-10**, verified
+against three published known-answer vectors. That record also shows the vectors were not a
+formality - with the key schedule subtly wrong, all three fail while every determinism and
+statistical test in the suite still passes, so the external reference is the only thing that
+distinguishes Philox from a plausible impostor.
 
 ## Consequences
 
