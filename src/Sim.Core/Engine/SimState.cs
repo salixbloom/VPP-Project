@@ -1,4 +1,5 @@
 using Sim.Core.Cities;
+using Sim.Core.Thermal;
 
 namespace Sim.Core.Engine;
 
@@ -28,6 +29,8 @@ public sealed class SimState
     private readonly double[] _circuitNetKw;
     private readonly double[] _substationNetKw;
     private readonly DeviceState[] _devices;
+    private readonly float[] _homeIndoorC;
+    private readonly HvacMode[] _homeHvacMode;
 
     /// <summary>Allocates state for a city. The only allocation point.</summary>
     /// <param name="city">The city this state belongs to.</param>
@@ -46,6 +49,30 @@ public sealed class SimState
         for (int i = 0; i < city.Devices.Count; i++)
         {
             _devices[i] = new DeviceState(city.Devices[i]);
+        }
+
+        // Per-home thermal state. Indoor temperature starts at each home's own comfort heating
+        // setpoint rather than at a single global number, so a run does not open with every home
+        // in a recovery transient that has nothing to do with the scenario.
+        _homeIndoorC = new float[city.HomeCount];
+        _homeHvacMode = new HvacMode[city.HomeCount];
+
+        ReadOnlySpan<HomeArchetype> archetypes = HomeArchetype.All;
+        ReadOnlySpan<int> archetypeIndex = city.HomeArchetypeIndex;
+
+        for (int home = 0; home < city.HomeCount; home++)
+        {
+            HomeArchetype archetype = archetypes[archetypeIndex[home]];
+
+            // The warmest heating setpoint in the schedule: the comfort target, not a setback.
+            float comfort = float.MinValue;
+            foreach (SetpointWindow window in archetype.Schedule.Windows)
+            {
+                comfort = Math.Max(comfort, window.HeatingC);
+            }
+
+            _homeIndoorC[home] = comfort;
+            _homeHvacMode[home] = HvacMode.Off;
         }
 
         SimTimeSeconds = 0;
@@ -78,6 +105,34 @@ public sealed class SimState
     public IReadOnlyList<DeviceState> Devices => _devices;
 
     /// <summary>
+    /// Per-home indoor air temperature, °C - the 1R1C model's state variable (1.3).
+    /// </summary>
+    public ReadOnlySpan<float> HomeIndoorC => _homeIndoorC;
+
+    /// <summary>
+    /// Per-home thermostat mode. This is hysteresis memory, not just an output: whether a home at
+    /// 20.5 °C is heating depends on whether it was heating a moment ago.
+    /// </summary>
+    public ReadOnlySpan<HvacMode> HomeHvacMode => _homeHvacMode;
+
+    /// <summary>
+    /// Outdoor air temperature, °C, for the current step.
+    /// <para>
+    /// <b>Set from outside, not modelled.</b> <c>PLAN.md</c> 1.8 owns weather and
+    /// <c>Sim.Weather</c> is still empty, so the engine's step 1 leaves this alone and a scenario
+    /// or test supplies it. That is the same split 1.3 and 1.4 use for every driving input, and it
+    /// keeps the engine honest: nothing here invents weather.
+    /// </para>
+    /// </summary>
+    public float OutdoorC { get; set; }
+
+    /// <summary>
+    /// Plane-of-array irradiance, W/m², for the current step. Set from outside for the same reason
+    /// as <see cref="OutdoorC"/>.
+    /// </summary>
+    public float IrradianceWPerM2 { get; set; }
+
+    /// <summary>
     /// Writable views, for the engine only. Public read access is spans; writes go through here so
     /// that a caller holding a <see cref="SimState"/> cannot corrupt it by accident.
     /// </summary>
@@ -94,6 +149,12 @@ public sealed class SimState
 
     /// <inheritdoc cref="HomeNetKwWritable"/>
     internal DeviceState[] DevicesWritable => _devices;
+
+    /// <summary>Writable view of indoor temperature, for the engine.</summary>
+    internal float[] HomeIndoorCWritable => _homeIndoorC;
+
+    /// <summary>Writable view of thermostat mode, for the engine.</summary>
+    internal HvacMode[] HomeHvacModeWritable => _homeHvacMode;
 }
 
 /// <summary>
@@ -106,6 +167,7 @@ public sealed class DeviceState
     private readonly float[] _powerKw;
     private readonly float[] _stateOfChargeFraction;
     private readonly float[] _temperatureC;
+    private readonly bool[] _heating;
 
     /// <summary>Allocates state for one device table.</summary>
     /// <param name="table">The table this state shadows.</param>
@@ -117,6 +179,7 @@ public sealed class DeviceState
         _powerKw = new float[table.Count];
         _stateOfChargeFraction = new float[table.Count];
         _temperatureC = new float[table.Count];
+        _heating = new bool[table.Count];
     }
 
     /// <summary>The device kind, matching the table.</summary>
@@ -131,6 +194,12 @@ public sealed class DeviceState
     /// <summary>Per-device relevant temperature in degrees Celsius (decision 0002).</summary>
     public ReadOnlySpan<float> TemperatureC => _temperatureC;
 
+    /// <summary>
+    /// Whether a thermostatic device's element is running. Hysteresis memory for the water
+    /// heater's deadband, the same role <see cref="SimState.HomeHvacMode"/> plays for the home.
+    /// </summary>
+    public ReadOnlySpan<bool> Heating => _heating;
+
     /// <summary>Number of devices.</summary>
     public int Count => _powerKw.Length;
 
@@ -142,4 +211,7 @@ public sealed class DeviceState
 
     /// <inheritdoc cref="SimState.HomeNetKwWritable"/>
     internal float[] TemperatureCWritable => _temperatureC;
+
+    /// <summary>Writable view of the heating flag.</summary>
+    internal bool[] HeatingWritable => _heating;
 }

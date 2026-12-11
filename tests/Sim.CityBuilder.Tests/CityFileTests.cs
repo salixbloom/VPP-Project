@@ -278,9 +278,13 @@ public sealed class CityFileTests
         byte[] bytes = WriteToBytes(CityGenerator.Generate(Parameters()));
 
         // Find the first device table's kind field: it follows magic (8), version (4), five counts
-        // (20), and the topology columns. Rather than compute that offset by hand - which would
-        // silently drift if the layout changed - locate the known first kind value (BaseLoad = 6)
-        // in the tail of the file and overwrite it.
+        // (20), and the topology columns.
+        //
+        // This offset IS computed by hand, and an earlier version of this comment claimed it was
+        // not - which was wrong, and the mismatch cost real time when format version 2 added the
+        // home archetype column and shifted everything below it. The offset is kept explicit
+        // because the test is about a specific byte, but every term is now named so the next
+        // column addition is a one-line edit with an obvious place to make it.
         City city = CityGenerator.Generate(Parameters());
         int homes = city.HomeCount;
         int transformers = city.TransformerCount;
@@ -293,7 +297,8 @@ public sealed class CityFileTests
             + (transformers * 4)   // transformer circuit index
             + (circuits * 4)       // circuit substation index
             + (circuits * 4 * 2)   // circuit ranges: starts then counts
-            + (transformers * 4 * 2);
+            + (transformers * 4 * 2)
+            + (homes * 4);         // home archetype index, added in format version 2
 
         BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(offset, 4))
             .ShouldBe((int)DeviceKind.BaseLoad, "the offset arithmetic must find the first kind");

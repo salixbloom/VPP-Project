@@ -27,13 +27,20 @@ namespace Sim.Core.Thermal;
 /// <param name="Equipment">The HVAC equipment this class of home has.</param>
 /// <param name="Schedule">Its thermostat schedule.</param>
 /// <param name="DeadbandC">Its thermostat deadband, °C.</param>
+/// <param name="BaseLoadDailyKwh">
+/// Daily non-flexible appliance energy, kWh - the scale 1.4's <c>BaseLoad</c> applies its profile
+/// to. On the archetype rather than per home because it varies with the same thing the envelope
+/// does: house size and age. A per-home draw around this figure belongs to the city builder, which
+/// owns variation.
+/// </param>
 public sealed record HomeArchetype(
     string Name,
     float ResistanceCPerKw,
     float CapacityKwhPerC,
     HvacEquipment Equipment,
     ThermostatSchedule Schedule,
-    float DeadbandC)
+    float DeadbandC,
+    double BaseLoadDailyKwh = 12.0)
 {
     /// <summary>
     /// The home's thermal time constant in hours, <c>R·C</c>. Reported because it is the single
@@ -62,7 +69,8 @@ public sealed record HomeArchetype(
             BackupCapacityKw: 0.0f,
             BlowerKw: 0.45f),
         Schedule: ThermostatSchedule.Conventional,
-        DeadbandC: Thermostat.DefaultDeadbandC);
+        DeadbandC: Thermostat.DefaultDeadbandC,
+        BaseLoadDailyKwh: 13.5);
 
     /// <summary>
     /// Mid-century house on electric resistance heat - baseboards or a resistance furnace. The
@@ -84,7 +92,8 @@ public sealed record HomeArchetype(
             BackupCapacityKw: 0.0f,
             BlowerKw: 0.25f),
         Schedule: ThermostatSchedule.Conventional,
-        DeadbandC: Thermostat.DefaultDeadbandC);
+        DeadbandC: Thermostat.DefaultDeadbandC,
+        BaseLoadDailyKwh: 11.0);
 
     /// <summary>
     /// Retrofit or 1990s-2000s house with a standard single-speed air-source heat pump and
@@ -107,7 +116,8 @@ public sealed record HomeArchetype(
             BackupCapacityKw: 10.0f,
             BlowerKw: 0.4f),
         Schedule: ThermostatSchedule.Conventional,
-        DeadbandC: Thermostat.DefaultDeadbandC);
+        DeadbandC: Thermostat.DefaultDeadbandC,
+        BaseLoadDailyKwh: 12.5);
 
     /// <summary>
     /// New tight construction with a cold-climate inverter heat pump: better envelope, much flatter
@@ -132,13 +142,26 @@ public sealed record HomeArchetype(
             BlowerKw: 0.3f,
             Modulating: true),            // inverter-driven: the one archetype that genuinely modulates
         Schedule: ThermostatSchedule.Conventional,
-        DeadbandC: Thermostat.DefaultDeadbandC);
+        DeadbandC: Thermostat.DefaultDeadbandC,
+        BaseLoadDailyKwh: 10.0);
 
     /// <summary>
     /// Every archetype, in a fixed order. The order is part of the contract: a per-home archetype
     /// index refers to a position here, so inserting rather than appending would silently
     /// reinterpret every stored city. Appending is safe; reordering is not.
     /// </summary>
-    public static ReadOnlySpan<HomeArchetype> All =>
-        new[] { OlderGasFurnace, ElectricResistance, StandardHeatPump, ColdClimateHeatPump };
+    public static ReadOnlySpan<HomeArchetype> All => AllArchetypes;
+
+    /// <summary>
+    /// The backing array, allocated once.
+    /// <para>
+    /// <b>This used to be <c>new[] { ... }</c> inside the property body, which allocated a fresh
+    /// array on every single read.</b> Harmless while nothing in a hot path called it; the moment
+    /// the engine wiring made steps 3 and 5 live, it ran twice per region per step and showed up
+    /// as <c>SerialStep</c> going from 0 B to kilobytes - breaking the zero-allocation guarantee
+    /// 1.2 established. Caught by the benchmark allocation gate, which is exactly what it is for.
+    /// </para>
+    /// </summary>
+    private static readonly HomeArchetype[] AllArchetypes =
+        [OlderGasFurnace, ElectricResistance, StandardHeatPump, ColdClimateHeatPump];
 }

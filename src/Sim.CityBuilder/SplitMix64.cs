@@ -136,4 +136,10 @@ internal enum CityStream : ulong
 
     /// <summary>Whether a device is enrolled for VPP dispatch, given that it exists.</summary>
     Enrollment = 6,
+
+    /// <summary>
+    /// Which housing archetype a home is, deciding its envelope, HVAC equipment and schedule.
+    /// A stream of its own so the housing mix cannot correlate with device adoption.
+    /// </summary>
+    Archetype = 7,
 }

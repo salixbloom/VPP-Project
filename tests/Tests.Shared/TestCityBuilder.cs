@@ -78,23 +78,56 @@ public sealed class TestCityBuilder
     public TestCityBuilder WithDevice(
         DeviceKind kind,
         IEnumerable<int> homeIndices,
-        float maxChargeKw = 0f,
-        float maxDischargeKw = 0f,
-        double capacityKwh = 0.0,
+        float? maxChargeKw = null,
+        float? maxDischargeKw = null,
+        double? capacityKwh = null,
         bool enrolled = true)
     {
         ArgumentNullException.ThrowIfNull(homeIndices);
 
+        (float charge, float discharge, double kwh) = DefaultNameplate(kind);
+
         _devices.Add(new DeviceSpec(
             kind,
             [.. homeIndices.Distinct().Order()],
-            maxChargeKw,
-            maxDischargeKw,
-            capacityKwh,
+            maxChargeKw ?? charge,
+            maxDischargeKw ?? discharge,
+            capacityKwh ?? kwh,
             enrolled));
 
         return this;
     }
+
+    /// <summary>
+    /// Nameplate limits a device gets when the caller does not say.
+    /// <para>
+    /// <b>These used to default to zero, and that became a real hazard the moment the engine was
+    /// wired up.</b> While steps 3 and 5 were stubs, a test injected device power directly and the
+    /// nameplates were never read, so zero was harmless. Now local control derives power FROM the
+    /// nameplates - so a zero-rated PV array exports nothing, a zero-capacity battery stores
+    /// nothing, and any test using the defaults would quietly be driving dead devices while still
+    /// passing. That is the same vacuity that has bitten this project repeatedly, arriving by a new
+    /// route.
+    /// </para>
+    /// <para>
+    /// The figures mirror <c>CityGenerator.Nameplate</c> deliberately: a city built for a test
+    /// should behave like a generated one, and two tables of plausible numbers that drift apart
+    /// would be worse than one.
+    /// </para>
+    /// </summary>
+    /// <param name="kind">The device kind.</param>
+    /// <returns>Charge limit, discharge limit and capacity.</returns>
+    private static (float MaxChargeKw, float MaxDischargeKw, double CapacityKwh) DefaultNameplate(
+        DeviceKind kind) => kind switch
+        {
+            DeviceKind.Battery => (5.0f, 5.0f, 13.5),
+            DeviceKind.EvCharger => (7.2f, 0.0f, 0.0),
+            DeviceKind.SolarPv => (0.0f, 6.0f, 0.0),
+            DeviceKind.HeatPump => (4.0f, 0.0f, 0.0),
+            DeviceKind.WaterHeater => (4.5f, 0.0f, 10.0),
+            DeviceKind.BaseLoad => (0.0f, 0.0f, 0.0),
+            _ => (0.0f, 0.0f, 0.0),
+        };
 
     private readonly List<DeviceSpec> _devices = [];
 

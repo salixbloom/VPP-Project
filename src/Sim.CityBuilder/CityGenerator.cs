@@ -1,4 +1,5 @@
 using Sim.Core.Cities;
+using Sim.Core.Thermal;
 
 namespace Sim.CityBuilder;
 
@@ -138,6 +139,7 @@ internal static class CityGenerator
         }
 
         List<DeviceTable> devices = BuildDeviceTables(parameters, homeCount);
+        int[] homeArchetypeIndex = AssignArchetypes(parameters, homeIds);
 
         return new City(
             homeIds,
@@ -148,7 +150,106 @@ internal static class CityGenerator
             circuitRanges,
             transformerRanges,
             devices,
-            parameters.SubstationCount);
+            parameters.SubstationCount,
+            homeArchetypeIndex);
+    }
+
+    /// <summary>
+    /// Gives every home an archetype, drawn from the requested mix.
+    /// </summary>
+    /// <remarks>
+    /// Uses <see cref="SplitMix64"/> keyed on the home id, not <c>SimRandom</c>. The two generators
+    /// have different jobs and decision 0038 drew the line deliberately: this is <i>generation</i>,
+    /// which happens once, offline and single-threaded, and whose only hard requirement is a
+    /// byte-identical file from the same parameters and seed. <c>SimRandom</c> (Philox, decision
+    /// 0042) is the <i>engine</i> generator, which additionally has to be safe to call from any
+    /// thread in any order. Using the engine's generator here would work but would blur a boundary
+    /// both records are explicit about.
+    /// <para>
+    /// Keying on the home id rather than on a running counter means a home's archetype does not
+    /// depend on how many homes were placed before it, so the mix is stable under a topology change
+    /// that does not move that home.
+    /// </para>
+    /// </remarks>
+    /// <param name="parameters">Generation parameters, carrying the mix and the seed.</param>
+    /// <param name="homeIds">Home ids, one per home.</param>
+    /// <returns>Per-home index into <c>HomeArchetype.All</c>.</returns>
+    private static int[] AssignArchetypes(CityParameters parameters, uint[] homeIds)
+    {
+        int archetypeCount = HomeArchetype.All.Length;
+
+        double[] weights = parameters.ArchetypeMix ?? EvenMix(archetypeCount);
+
+        if (weights.Length != archetypeCount)
+        {
+            throw new ArgumentException(
+                $"The archetype mix has {weights.Length} weights but there are {archetypeCount} " +
+                "archetypes. Weights are positional, so a mismatch would silently shift every " +
+                "home's housing type.",
+                nameof(parameters));
+        }
+
+        double total = 0.0;
+        foreach (double weight in weights)
+        {
+            if (weight < 0.0)
+            {
+                throw new ArgumentException(
+                    "Archetype mix weights cannot be negative.", nameof(parameters));
+            }
+
+            total += weight;
+        }
+
+        if (total <= 0.0)
+        {
+            throw new ArgumentException(
+                "Archetype mix weights sum to zero, so no archetype could be chosen.",
+                nameof(parameters));
+        }
+
+        int[] assigned = new int[homeIds.Length];
+
+        for (int home = 0; home < homeIds.Length; home++)
+        {
+            // A distinct stream constant so archetype assignment cannot correlate with device
+            // adoption, which is drawn from the same seed elsewhere in this file.
+            double target = SplitMix64.NextDouble(
+                parameters.Seed, (ulong)CityStream.Archetype, homeIds[home]) * total;
+
+            double cumulative = 0.0;
+            int chosen = archetypeCount - 1;
+            for (int i = 0; i < archetypeCount; i++)
+            {
+                cumulative += weights[i];
+                if (target < cumulative)
+                {
+                    chosen = i;
+                    break;
+                }
+            }
+
+            // A zero-weight archetype must never be chosen, which the fallback above could
+            // otherwise violate for a mix ending in zeros.
+            while (chosen > 0 && weights[chosen] <= 0.0)
+            {
+                chosen--;
+            }
+
+            assigned[home] = chosen;
+        }
+
+        return assigned;
+    }
+
+    /// <summary>An even mix over every archetype.</summary>
+    /// <param name="count">Number of archetypes.</param>
+    /// <returns>Equal weights.</returns>
+    private static double[] EvenMix(int count)
+    {
+        double[] weights = new double[count];
+        Array.Fill(weights, 1.0);
+        return weights;
     }
 
     /// <summary>

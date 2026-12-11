@@ -56,7 +56,13 @@ public static class CityFile
     /// would trade a loud failure for a quiet wrong answer.
     /// </para>
     /// </summary>
-    public const int CurrentVersion = 1;
+    /// <summary>
+    /// Format version. <b>2</b> adds the per-home archetype column, which 1.3's thermal model needs
+    /// and version 1 had no place for. There is deliberately no upgrade path from version 1: a city
+    /// is a pure function of its parameters and seed (decision 0038), so regenerating is cheaper and
+    /// safer than migrating, and the version check says so.
+    /// </summary>
+    public const int CurrentVersion = 2;
 
     /// <summary>Writes a city. The bytes are fully determined by the city's contents.</summary>
     /// <param name="stream">Destination, written from the current position.</param>
@@ -85,6 +91,7 @@ public static class CityFile
         WriteInt32Array(stream, city.CircuitSubstationIndex);
         WriteRangeArray(stream, city.CircuitRanges);
         WriteRangeArray(stream, city.TransformerRanges);
+        WriteInt32Array(stream, city.HomeArchetypeIndex);
 
         for (int i = 0; i < city.Devices.Count; i++)
         {
@@ -147,6 +154,8 @@ public static class CityFile
         RegionRange[] circuitRanges = ReadRangeArray(stream, circuitCount, "circuit ranges");
         RegionRange[] transformerRanges =
             ReadRangeArray(stream, transformerCount, "transformer ranges");
+        int[] homeArchetypeIndex =
+            ReadInt32Array(stream, homeCount, "home archetype index");
 
         DeviceTable[] devices = new DeviceTable[tableCount];
         for (int i = 0; i < tableCount; i++)
@@ -182,7 +191,8 @@ public static class CityFile
             circuitRanges,
             transformerRanges,
             devices,
-            substationCount);
+            substationCount,
+            homeArchetypeIndex);
     }
 
     /// <summary>Writes a city to a file, replacing any existing one.</summary>
