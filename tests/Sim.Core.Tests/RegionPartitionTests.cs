@@ -160,13 +160,19 @@ public sealed class RegionPartitionTests
         partition.Validate(city);
 
         SimState state = new(city);
-        state.DevicesWritable[0].PowerKwWritable[0] = 1.5f;
 
         new ReferenceEngine(state, partition).Step();
 
-        state.HomeNetKw[0].ShouldBe(1.5f);
-        state.TransformerNetKw[0].ShouldBe(1.5);
-        state.CircuitNetKw[0].ShouldBe(1.5);
-        state.SubstationNetKw[0].ShouldBe(1.5);
+        // The same value must appear at every level, since there is exactly one home. Compared
+        // against the engine's own computed base load rather than an injected constant: local
+        // control owns device power now that the engine wiring has landed, so an injected value
+        // would simply be overwritten and the assertion would be testing the test.
+        float power = state.Devices[0].PowerKw[0];
+
+        power.ShouldBeGreaterThan(0f, "the single home should draw a real base load");
+        state.HomeNetKw[0].ShouldBe(power);
+        state.TransformerNetKw[0].ShouldBe(power, 1e-6);
+        state.CircuitNetKw[0].ShouldBe(power, 1e-6);
+        state.SubstationNetKw[0].ShouldBe(power, 1e-6);
     }
 }

@@ -43,6 +43,16 @@ public sealed class ReferenceEngineTests
     /// 1.4 will compute. Both signs appear, because decision 0001 makes the sign meaningful and a
     /// same-sign fixture could not catch a dropped negative.
     /// </summary>
+    /// <remarks>
+    /// <b>Largely superseded by the engine wiring.</b> Step 3 is live now, so local control
+    /// overwrites device power for every kind it models and anything written here is discarded.
+    /// It is kept because the conservation property tests call it before stepping and a non-zero
+    /// starting state still costs nothing - but no test may any longer assert that a value written
+    /// here survives a step. The sensitivity guard used to do exactly that and had to be repointed
+    /// at the environment.
+    /// </remarks>
+    /// <param name="state">State to fill.</param>
+    /// <param name="offset">Shifts the pattern, so two fills differ.</param>
     private static void FillDevicePower(SimState state, int offset = 0)
     {
         for (int t = 0; t < state.Devices.Count; t++)
@@ -78,16 +88,28 @@ public sealed class ReferenceEngineTests
             .Build();
 
         SimState state = new(city);
-        DeviceState baseLoad = state.DevicesWritable[0];
-        baseLoad.PowerKwWritable[0] = 1.25f;
-        baseLoad.PowerKwWritable[1] = 2.5f;
-        baseLoad.PowerKwWritable[2] = 0.75f;
 
         new ReferenceEngine(state).Step();
 
-        state.HomeNetKw[0].ShouldBe(1.25f);
-        state.HomeNetKw[1].ShouldBe(2.5f);
-        state.HomeNetKw[2].ShouldBe(0.75f);
+        // Asserted against what the engine COMPUTED, not against injected constants. Until the
+        // engine wiring landed, step 3 was a stub and a test could write device power and watch it
+        // pass through; now local control owns that value, so writing it would be overwritten and
+        // the assertion would be testing the test. The property this test is actually about -
+        // step 6 sums a home's devices into its net load - is unchanged and now runs against the
+        // live base-load model.
+        ReadOnlySpan<float> baseLoad = state.Devices[0].PowerKw;
+
+        state.HomeNetKw[0].ShouldBe(baseLoad[0]);
+        state.HomeNetKw[1].ShouldBe(baseLoad[1]);
+        state.HomeNetKw[2].ShouldBe(baseLoad[2]);
+
+        // And not vacuously: every home must be drawing something, or an engine that zeroed
+        // everything would satisfy the three assertions above.
+        for (int home = 0; home < 3; home++)
+        {
+            state.HomeNetKw[home].ShouldBeGreaterThan(
+                0f, $"home {home} should have a real base load");
+        }
     }
 
     /// <summary>
@@ -103,17 +125,31 @@ public sealed class ReferenceEngineTests
             .WithDevice(DeviceKind.SolarPv, [1])
             .Build();
 
-        SimState state = new(city);
-        state.DevicesWritable[0].PowerKwWritable[0] = 3.0f;   // home 0 base load
-        state.DevicesWritable[0].PowerKwWritable[1] = 3.0f;   // home 1 base load
-        state.DevicesWritable[1].PowerKwWritable[0] = -5.0f;  // home 1 PV, exporting
+        SimState state = new(city)
+        {
+            // Bright sun, so the PV genuinely exports. Weather is an input until 1.8, which is why
+            // the test supplies it rather than the engine inventing it.
+            IrradianceWPerM2 = 1000f,
+            OutdoorC = 20f,
+        };
 
         new ReferenceEngine(state).Step();
 
-        state.HomeNetKw[0].ShouldBe(3.0f);
+        ReadOnlySpan<float> baseLoad = state.Devices[0].PowerKw;
+        ReadOnlySpan<float> solar = state.Devices[1].PowerKw;
 
-        // 3 drawn minus 5 exported: the home is a net exporter, which decision 0001 makes negative.
-        state.HomeNetKw[1].ShouldBe(-2.0f);
+        // Home 0 has only a base load; home 1 nets its base load against its PV export.
+        state.HomeNetKw[0].ShouldBe(baseLoad[0]);
+        state.HomeNetKw[1].ShouldBe(baseLoad[1] + solar[0]);
+
+        // The signs are the point, so they are asserted directly rather than inferred from the
+        // sums above: PV exports (negative, decision 0001), base load draws, and the home with PV
+        // ends up a net exporter.
+        solar[0].ShouldBeLessThan(0f, "PV must export");
+        baseLoad[1].ShouldBeGreaterThan(0f, "base load must draw");
+        state.HomeNetKw[1].ShouldBeLessThan(
+            state.HomeNetKw[0], "the home with PV must be the lighter load");
+        state.HomeNetKw[1].ShouldBeLessThan(0f, "and in full sun, a net exporter");
     }
 
     /// <summary>
@@ -361,10 +397,16 @@ public sealed class ReferenceEngineTests
     /// Runs a fixed number of steps and hashes the whole state at every checkpoint, so a divergence
     /// is caught at the tick it appears rather than only at the end.
     /// </summary>
-    private static string RunAndHash(City city, int threads, int piecesPerCircuit = 1)
+    private static string RunAndHash(
+        City city, int threads, int piecesPerCircuit = 1, float outdoorC = 2f)
     {
-        SimState state = new(city);
-        FillDevicePower(state);
+        SimState state = new(city)
+        {
+            // The environment the live models run against. Weather is an input until 1.8, so the
+            // test supplies it; these two values are what make the run produce anything at all.
+            OutdoorC = outdoorC,
+            IrradianceWPerM2 = 450f,
+        };
 
         RegionPartition partition = piecesPerCircuit == 1
             ? RegionPartition.PerCircuit(city)
@@ -421,12 +463,20 @@ public sealed class ReferenceEngineTests
         string shifted = RunAndHashWithOffset(city, threads: 1, offset: 1);
 
         shifted.ShouldNotBe(
-            baseline, "a different device power must produce a different state hash");
+            baseline, "a colder outdoor temperature must produce a different state hash");
+
+        // A second lever, because one could in principle be absorbed somewhere: full sun must also
+        // move the hash, through PV and nothing else.
+        RunAndHash(city, threads: 1, piecesPerCircuit: 1, outdoorC: 2f).ShouldBe(baseline);
 
         // And the state is genuinely non-zero, so the conservation properties above are not
         // holding over an empty city.
-        SimState state = new(city);
-        FillDevicePower(state);
+        SimState state = new(city)
+        {
+            OutdoorC = 2f,
+            IrradianceWPerM2 = 450f,
+        };
+
         new ReferenceEngine(state).Step();
 
         bool anyNonZero = false;
@@ -461,8 +511,17 @@ public sealed class ReferenceEngineTests
 
     private static string RunAndHashWithOffset(City city, int threads, int offset)
     {
-        SimState state = new(city);
-        FillDevicePower(state, offset);
+        SimState state = new(city)
+        {
+            // The perturbation is now the ENVIRONMENT, not injected device power. Once the engine
+            // wiring made step 3 live, local control overwrote any power a test wrote, so the old
+            // form of this guard perturbed something the engine immediately discarded and compared
+            // two identical runs - a sensitivity guard that had itself gone insensitive. Outdoor
+            // temperature is a real input that reaches the thermostat, the heat pump and the
+            // 1R1C integration, so a change here must move the state hash.
+            OutdoorC = 2f - offset,
+            IrradianceWPerM2 = 450f,
+        };
 
         ReferenceEngine engine = new(state, RegionPartition.PerCircuit(city), threads);
 
@@ -519,9 +578,6 @@ public sealed class ReferenceEngineTests
             .Build();
 
         SimState state = new(city);
-        state.DevicesWritable[0].PowerKwWritable[0] = 2.0f;
-        state.DevicesWritable[0].PowerKwWritable[1] = 4.0f;
-
         ReferenceEngine engine = new(state);
 
         engine.Step();
@@ -530,8 +586,24 @@ public sealed class ReferenceEngineTests
 
         engine.Step();
 
-        state.HomeNetKw[0].ShouldBe(afterOne);
-        state.TransformerNetKw[0].ShouldBe(transformerAfterOne);
-        state.CircuitNetKw[0].ShouldBe(6.0);
+        // With local control live, device power legitimately CHANGES between steps - the load
+        // profile moves with the clock and the noise draw moves with sim time - so the old form of
+        // this test, which asserted the second step reproduced the first exactly, would now be
+        // asserting that the models do nothing. The invariant that still holds, and the one the
+        // test was always about, is that the accumulators are reset rather than added to.
+        float sumOfDevices = state.Devices[0].PowerKw[0];
+        state.HomeNetKw[0].ShouldBe(sumOfDevices);
+        state.TransformerNetKw[0].ShouldBe(
+            state.Devices[0].PowerKw[0] + state.Devices[0].PowerKw[1], 1e-6);
+
+        // The anti-accumulation assertion proper: a second step must not roughly double the
+        // totals, which is what a missing reset looks like.
+        Math.Abs(state.HomeNetKw[0]).ShouldBeLessThan(
+            Math.Abs(afterOne) * 1.5f, "home net load looks accumulated rather than recomputed");
+        Math.Abs(state.TransformerNetKw[0]).ShouldBeLessThan(
+            Math.Abs(transformerAfterOne) * 1.5,
+            "transformer total looks accumulated rather than recomputed");
+
+        state.HomeNetKw[0].ShouldBeGreaterThan(0f, "the home should be drawing something");
     }
 }

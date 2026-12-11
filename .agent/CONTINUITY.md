@@ -3,16 +3,13 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** **`PLAN.md` Phase 0 is COMPLETE** (all four exit criteria verified
-2026-12-10 after the owner trusted the dev certificate). **1.1-1.4 merged** (1.4's base-load data
-item partial); **1.5 (randomness) on `feature/counter-based-rng`**. 358 push-tier tests green (1
-skipped: the golden regenerator), plus 8 Integration/EndToEnd. 24 projects.
-**The largest open item in Phase 1 is ENGINE WIRING**, deferred from 1.3 to 1.4 and still not done:
-`City` carries no per-home archetype or device state, so the reference engine's steps 3 and 5 are
-the stubs 0039 describes. **1.5 was done first on purpose** - its RNG is what lets the engine draw
-randomness inside `Parallel.For` without risking decision 0008's thread-count independence, so
-wiring first would have meant either stubbing base-load noise or inventing a generator 1.5 then
-replaced. Every prerequisite now exists.
+**Current state:** **`PLAN.md` Phase 0 COMPLETE; 1.1-1.5 merged** (1.4's base-load data item
+partial). **ENGINE WIRING on `feature/engine-wiring`** - the integration 1.3 deferred to 1.4 and
+1.4 deferred again is now DONE: steps 3 and 5 are live, so the engine actually runs the thermal
+model and four of the five device models rather than aggregating injected numbers. 364 push-tier
+tests green (1 skipped), plus 8 Integration/EndToEnd. 24 projects.
+**Next unstarted PLAN item is 1.6** (occupants), which is also what unblocks the last gaps: the EV
+charger needs arrival/departure sessions, and hot-water draws and internal gains are still zero.
 **No REQUIRED USER ACTION is open.** The dev-certificate item is closed: the owner ran
 `dotnet dev-certs https --trust`, and `dotnet run --project src/AppHost` no longer hangs at
 "Trusting certificates...".
@@ -377,6 +374,37 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   worked. Use it for multi-line prose files.
 
 ## [DISCOVERIES]
+
+- `2026-12-11T05:00Z` [CODE] **The wiring broke 1.2's zero-allocation guarantee and the benchmark
+  caught it.** `SerialStep` went 0 B -> 5 KB per step. Two causes, the same mistake twice:
+  `HomeArchetype.All` had `new[] { ... }` in the property BODY so every read allocated a fresh
+  array, and `BatterySpec`/`SolarPvSpec`/`WaterHeaterSpec` are records (reference types) so every
+  `with` in `DeviceSpecs` heap-allocated per device per step. Fixed by caching the array and
+  precomputing specs once in the engine constructor; `SerialStep` is back to **0 B** and
+  `ParallelStep` is 2,321 B, slightly BELOW 1.2's 2,483 B.
+  **CI would not have caught this**: the smoke job runs only `UnitsBenchmarks`, so the step kernel
+  is measured nightly. Found by running the benchmark deliberately after a change to the kernel -
+  worth doing as a habit whenever that file changes.
+- `2026-12-11T05:00Z` [TOOL] **Parallelism now pays, reversing 1.2's finding.** `ParallelStep` was
+  1.97x SLOWER than serial when the kernel did nothing; with real physics it is **2.25x faster**
+  (39.29 us serial vs 17.46 us parallel). 1.2's figure was not wrong - it measured an engine that
+  computed nothing - but it would have been easy to carry forward as a standing fact.
+- `2026-12-11T05:00Z` [CODE] **A sensitivity guard that had itself gone insensitive.** 1.2's
+  `The_state_hash_responds_to_the_state` perturbed device power to prove the hash responds to
+  state; once step 3 became live it overwrote that power, so the guard compared two identical runs
+  and would have passed forever. Now perturbs OUTDOOR TEMPERATURE, which reaches the thermostat,
+  the heat pump and the 1R1C integration. Four other 1.2 tests had the same shape - they asserted
+  injected power survived a step, which was only ever true of the stub - and now assert against
+  what the engine computed.
+- `2026-12-11T05:00Z` [CODE] **`TestCityBuilder` defaulted every nameplate to ZERO**, which was
+  harmless while the engine was a stub and became a trap the moment power is derived from
+  nameplates: a zero-rated PV array exports nothing, a zero-capacity battery stores nothing, and
+  any test using the defaults would drive dead devices while passing. Defaults now mirror
+  `CityGenerator.Nameplate` so a test city behaves like a generated one.
+- `2026-12-11T05:00Z` [TOOL] **MUTATION HAS FALLEN THREE ITEMS RUNNING: 82.12 -> 80.14 -> 77.81,
+  break 75.** The margin is now **2.81 points**, down from 7. Same cause each time - new code whose
+  outcomes are asserted but whose every branch is not. One more item like this fails the gate.
+  Treat it as a standing flag for the next item, not as a number to adjust.
 
 - `2026-12-11T03:20Z` [TOOL] **EIGHTEEN PASSING TESTS SAY NOTHING ABOUT WHETHER A GENERATOR IS
   PHILOX.** Demonstrated, not assumed: moving the key bump so it also happens before the FIRST
@@ -965,6 +993,16 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   machine. With the daemon down, no image pull, DinD or socket-mount run has been validated here.
 
 ## [OUTCOMES]
+
+- `2026-12-11T05:00Z` [CODE] **ENGINE WIRING DONE** - the integration deferred twice is closed.
+  Record [0043](../docs/decisions/0043-engine-wiring.md). `City` carries a per-home archetype
+  index (**city file format version 2**, no migration from v1 - regenerate), `CityParameters` has
+  an `ArchetypeMix`, `SimState` has per-home indoor temperature and thermostat mode, and the
+  reference engine's steps 3 and 5 drive the thermal model, base load, PV, the battery and the
+  water heater. **The EV charger is still inert** - it needs 1.6's sessions - and hot-water draws
+  and internal gains are zero for the same reason.
+  `Sim.Core` **95.34 line / 91.07 branch** (both up), mutation **77.81%** (down again, see
+  DISCOVERIES).
 
 - `2026-12-11T03:20Z` [CODE] **`PLAN.md` 1.5 COMPLETE: Philox-4x32-10**, settling the algorithm
   choice decision 0008 deliberately left open. Record

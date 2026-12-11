@@ -32,6 +32,11 @@ public sealed class City
     /// <param name="transformerRanges">Home range per transformer.</param>
     /// <param name="devices">Device tables, one per kind present.</param>
     /// <param name="substationCount">Number of substations.</param>
+    /// <param name="homeArchetypeIndex">
+    /// Per-home index into <c>HomeArchetype.All</c>, giving each home its envelope, HVAC equipment
+    /// and thermostat schedule. Optional: pass <c>null</c> and every home gets archetype 0, which
+    /// keeps the constructor usable from benchmarks and from tests that care only about topology.
+    /// </param>
     public City(
         uint[] homeIds,
         int[] homeTransformerIndex,
@@ -41,7 +46,8 @@ public sealed class City
         RegionRange[] circuitRanges,
         RegionRange[] transformerRanges,
         IReadOnlyList<DeviceTable> devices,
-        int substationCount)
+        int substationCount,
+        int[]? homeArchetypeIndex = null)
     {
         ArgumentNullException.ThrowIfNull(homeIds);
         ArgumentNullException.ThrowIfNull(homeTransformerIndex);
@@ -61,6 +67,18 @@ public sealed class City
         _transformerRanges = transformerRanges;
         Devices = devices;
         SubstationCount = substationCount;
+
+        // Defaulting to archetype 0 rather than requiring the array keeps every existing caller
+        // working and makes the common test case - "I only care about topology" - free. A home
+        // always HAS an archetype; the question is only whether the caller chose it.
+        _homeArchetypeIndex = homeArchetypeIndex ?? new int[homeIds.Length];
+
+        if (_homeArchetypeIndex.Length != homeIds.Length)
+        {
+            throw new ArgumentException(
+                $"There are {homeIds.Length} homes but {_homeArchetypeIndex.Length} archetype " +
+                "indices.", nameof(homeArchetypeIndex));
+        }
     }
 
     // Private arrays exposed as ReadOnlySpan below. A loaded city is INPUT: the engine's mutable
@@ -75,6 +93,7 @@ public sealed class City
     private readonly int[] _circuitSubstationIndex;
     private readonly RegionRange[] _circuitRanges;
     private readonly RegionRange[] _transformerRanges;
+    private readonly int[] _homeArchetypeIndex;
 
     /// <summary>Per-home external id. Decision 0005: ids on the wire are <c>uint32</c>.</summary>
     public ReadOnlySpan<uint> HomeIds => _homeIds;
@@ -103,6 +122,18 @@ public sealed class City
 
     /// <summary>Home range per transformer, for aggregation.</summary>
     public ReadOnlySpan<RegionRange> TransformerRanges => _transformerRanges;
+
+    /// <summary>
+    /// Per-home index into <c>HomeArchetype.All</c>. The archetype carries the home's envelope,
+    /// HVAC equipment and thermostat schedule, so this is what connects a generated city to 1.3's
+    /// thermal model.
+    /// <para>
+    /// An index rather than the parameters themselves: a handful of archetypes are shared across a
+    /// million homes, so per-home storage is 4 bytes instead of a record's worth, and a
+    /// recalibration in 1.13 edits one table rather than every city file.
+    /// </para>
+    /// </summary>
+    public ReadOnlySpan<int> HomeArchetypeIndex => _homeArchetypeIndex;
 
     /// <summary>Device tables, one per kind that has at least one device.</summary>
     public IReadOnlyList<DeviceTable> Devices { get; }

@@ -246,7 +246,7 @@ Workstreams are listed in rough dependency order.
 ### 1.2 Reference engine skeleton (brute force, 1 s steps)
 
 - [x] Struct-of-arrays state: home arrays plus one table per device type, each with `homeIdx[]`.
-- [x] Fixed step order, documented in code and in a decision record ([0039](docs/decisions/0039-step-order-and-determinism.md)). Steps 1-5 and 8-9 are deliberate stubs owned by 1.3, 1.4, 1.6, 1.8, 1.9, 1.11 and Phase 3; 1.2 implements 6 and 7:
+- [x] Fixed step order, documented in code and in a decision record ([0039](docs/decisions/0039-step-order-and-determinism.md)). 1.2 implemented steps 6 and 7; **steps 3 and 5 are now live too** ([0043](docs/decisions/0043-engine-wiring.md)). Steps 1, 2, 4, 8 and 9 remain deliberate stubs owned by 1.8, 1.6, Phase 3, 1.9 and 1.11:
   1. Sample weather
   2. Occupant events
   3. Local controllers choose device power
@@ -274,7 +274,7 @@ Workstreams are listed in rough dependency order.
 - [x] Heat pump: efficiency (COP) falls and capacity shrinks with outdoor temperature; backup resistance heat below a cutoff and during setback recovery. (Backup engages on **droop** rather than on a schedule transition; the first version defined required heat as holding heat and a 3 °C setback took **16 hours** to recover - see [0040](docs/decisions/0040-thermal-model-and-hvac.md).)
 - [x] Gas furnace / electric resistance / AC variants, driven by the home's archetype. (Four archetypes; equipment is on/off unless it genuinely modulates, which matters because modulating-to-load would have made the deadband test vacuous.)
 
-**Not wired into the engine yet.** The models are complete and tested, but `City` carries no per-home archetype - 1.1 never asked for thermal parameters - so the reference engine's steps 3 and 5 remain the stubs [0039](docs/decisions/0039-step-order-and-determinism.md) describes. Wiring needs a per-home archetype index in the city model and file, and 1.4 needs the same per-home device state for batteries, EVs and PV, so the state layout is done once for all device kinds rather than for HVAC alone.
+~~**Not wired into the engine yet.**~~ **WIRED** — the engine now drives this model every step. `City` carries a per-home archetype index (city file format **version 2**), `SimState` carries per-home indoor temperature and thermostat mode, and the reference engine's steps 3 and 5 call `HomeThermalStep`. See [0043](docs/decisions/0043-engine-wiring.md).
 
 **Tests:**
 - [x] Analytical: with constant inputs, temperature converges to T_out + Q·R. (The one analytical test an Euler implementation also passes, because Euler converges to the same limit - noted in the test so its passing is not read as evidence the update is exact.)
@@ -292,7 +292,7 @@ Workstreams are listed in rough dependency order.
 
 Every device model takes its driving input rather than modelling it, the same split 1.3 used for outdoor temperature: irradiance from **1.8**, arrival/departure and hot-water draws from **1.6**, randomness from **1.5**. See [0041](docs/decisions/0041-device-models.md).
 
-**Not wired into the engine yet**, carried over from 1.3: `City` has no per-home archetype or device state, so the reference engine's steps 3 and 5 remain the stubs [0039](docs/decisions/0039-step-order-and-determinism.md) describes. This is now the largest open item in Phase 1.
+~~**Not wired into the engine yet**, carried over from 1.3.~~ **WIRED** — base load, solar PV, the battery and the water heater are all driven by the engine every step, with state of charge and tank temperature integrated in step 5. **The EV charger is the one exception**: it needs an arrival/departure session and 1.6 owns occupant behaviour, so its power stays at zero. See [0043](docs/decisions/0043-engine-wiring.md).
 
 #### Battery
 - [x] State of charge, charge/discharge power limits, round-trip efficiency, reserve floor. (Losses are charged on the way in **and** out, which is what PLAN's own conservation test specifies; the intermediate state of charge differs from applying a single round-trip figure, and that state is what a dispatch reads.)

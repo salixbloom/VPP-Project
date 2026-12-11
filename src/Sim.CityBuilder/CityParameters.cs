@@ -31,6 +31,15 @@ namespace Sim.CityBuilder;
 /// <param name="TransformersPerCircuit">Transformers in each circuit.</param>
 /// <param name="HomesPerTransformer">Maximum homes on one transformer.</param>
 /// <param name="Adoption">Device adoption rates.</param>
+/// <param name="ArchetypeMix">
+/// Relative weights over <c>HomeArchetype.All</c>, deciding the housing mix. Null means an even
+/// split. The weights are relative, not percentages, so they need not sum to anything.
+/// <para>
+/// This is what connects a generated city to 1.3's thermal model: without it every home would share
+/// one envelope and one kind of HVAC, and the single most important driver of the winter peak - the
+/// share of homes on resistance heat versus heat pumps versus gas - would not be a parameter at all.
+/// </para>
+/// </param>
 /// <param name="Seed">
 /// The city seed. The same parameters and seed must produce a byte-identical file; see
 /// <see cref="SplitMix64"/> for why that guarantee is not delegated to <see cref="Random"/>.
@@ -42,7 +51,8 @@ internal sealed record CityParameters(
     int TransformersPerCircuit,
     int HomesPerTransformer,
     AdoptionRates Adoption,
-    ulong Seed)
+    ulong Seed,
+    double[]? ArchetypeMix = null)
 {
     /// <summary>
     /// A small city for tests and examples. Not a claim about Spokane - <c>PLAN.md</c> 1.7 owns
