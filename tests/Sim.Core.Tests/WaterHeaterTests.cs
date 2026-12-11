@@ -17,10 +17,16 @@ public sealed class WaterHeaterConservationTests
     /// energy."
     /// <para>
     /// Tagged <c>Conservation</c> rather than <c>Property</c> because that is the word
-    /// <c>PLAN.md</c> uses for this one, unlike the battery's which it labels "(property)". The
-    /// category table does not list Conservation, which is a gap worth noting rather than papering
-    /// over by retagging: CI's push tier excludes only Integration, EndToEnd, Validation and
-    /// Performance, so this still runs, but the table should gain the row.
+    /// <c>PLAN.md</c> uses for this one, unlike the battery's which it labels "(property)".
+    /// <c>PLAN.md</c>'s category table gained the row in 1.4; CI's push tier excludes only
+    /// Integration, EndToEnd, Validation and Performance, so these tests were running either way.
+    /// </para>
+    /// <para>
+    /// <b>Measured, because a skipped sample returns true:</b> with the current generators the
+    /// safety clamp fires on <b>0 of 100</b> samples, so all 100 genuinely assert the identity. The
+    /// counters below keep it that way rather than trusting it to stay true - the generators only
+    /// reach 58 °C against a 60 °C cut-out today, and widening them would silently turn assertions
+    /// into skips.
     /// </para>
     /// </summary>
     [Fact]
@@ -32,6 +38,13 @@ public sealed class WaterHeaterConservationTests
         Gen<double> stepSeconds = Gen.Double[1.0, 600.0];
         Gen<bool> heating = Gen.Bool;
         Gen<bool> allow = Gen.Bool;
+
+        // A skipped sample returns true, so an over-broad skip would make this test pass without
+        // checking anything. Counted and asserted below rather than assumed - the same vacuity
+        // that has now shown up three times in this project, found here by auditing my own test
+        // instead of by a probe.
+        int checkedSamples = 0;
+        int skippedSamples = 0;
 
         Gen.Select(tankC, ambientC, drawKwh, stepSeconds, heating, allow)
             .Sample((start, ambient, draw, step, wasHeating, allowHeating) =>
@@ -51,11 +64,24 @@ public sealed class WaterHeaterConservationTests
                 // than widening the tolerance keeps the test exact where it applies.
                 if (result.TankC >= spec.MaxSafeC - 1e-6f && expectedNet > 0.0)
                 {
+                    Interlocked.Increment(ref skippedSamples);
                     return true;
                 }
 
+                Interlocked.Increment(ref checkedSamples);
                 return Math.Abs(expectedNet - actualNet) <= 1e-6;
             });
+
+        checkedSamples.ShouldBeGreaterThan(
+            0, "every sample hit the safety clamp, so conservation was never actually checked");
+
+        // The clamp should be a rare corner, not the common case. If it ever becomes the majority,
+        // the generators have drifted towards the cut-out and this test has quietly stopped being
+        // about conservation.
+        skippedSamples.ShouldBeLessThan(
+            checkedSamples,
+            $"the safety clamp fired on {skippedSamples} samples against {checkedSamples} " +
+            "checked, so most of this test is skipping rather than asserting");
     }
 }
 

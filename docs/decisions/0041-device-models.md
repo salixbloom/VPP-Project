@@ -6,7 +6,7 @@
 ## Context
 
 `PLAN.md` 1.4 asks for five behind-the-meter devices - battery, EV charger, solar PV, water heater,
-base load - with sixteen named tests. Most of each model is arithmetic with one right answer. This
+base load - with seventeen named tests. Most of each model is arithmetic with one right answer. This
 record covers the places where it was not, and the four defects the tests found, two of them in the
 models and two in the tests themselves.
 
@@ -165,6 +165,21 @@ A new `Conservation` row was added to `PLAN.md`'s category table: PLAN uses the 
 for the water-heater test but the table never listed it. CI's push tier excludes only Integration,
 EndToEnd, Validation and Performance, so these tests were running either way - the table was simply
 incomplete.
+
+### Nothing in 1.3 or 1.4 is covered by a benchmark
+
+Worth stating plainly, because CI's green "Benchmark smoke" job invites the opposite conclusion. No
+benchmark source references `Sim.Core.Thermal` or `Sim.Core.Devices` at all - the only benchmark is
+`StepKernelBenchmarks`, which exercises the aggregation kernel, and that kernel does not touch a
+thermal or device model because nothing is wired into the engine yet. So the allocation gate passing
+says nothing whatever about this code.
+
+That matters for two claims made earlier and not measured: that the exact exponential update's one
+`Math.Exp` per home per step is affordable (record [0040](0040-thermal-model-and-hvac.md)), and that
+these models are allocation-free in the step loop. Both are plausible and neither is verified.
+1.15 owns performance, but the honest position today is that the per-device cost is **unknown**
+rather than known-and-acceptable, and it will stay unknown until the engine wiring gives a kernel
+that actually calls them.
 
 ## Enforcement
 
