@@ -224,12 +224,41 @@ public sealed class HvacUnitTests
         float compressorAt = equipment.CompressorCapacityKw(mildButCold);
         compressorAt.ShouldBeGreaterThan(0.0f, "the compressor should still run at -5 C");
 
-        double recoveryDemand = compressorAt + 2.0f;
-        equipment.NeedsBackup(mildButCold, recoveryDemand).ShouldBeTrue(
-            "a demand above derated capacity is what a setback recovery looks like");
+        double deficitDemand = compressorAt + 2.0f;
+        equipment.NeedsBackup(mildButCold, deficitDemand).ShouldBeTrue(
+            "a demand above derated capacity cannot be met by the compressor alone");
 
-        HvacOutput recovering = equipment.Run(HvacMode.Heating, mildButCold, recoveryDemand);
+        HvacOutput overCapacity = equipment.Run(HvacMode.Heating, mildButCold, deficitDemand);
+        overCapacity.BackupActive.ShouldBeTrue();
+
+        // --- 2b. Setback recovery PROPER: droop, with a demand the compressor could meet. ---
+        //
+        // This case was missing, and a probe found it: disabling the droop condition entirely left
+        // this test passing, because 2a above exercises the CAPACITY path and I had labelled it
+        // "recovery". Only the golden test noticed. Recovery is a home sitting below setpoint, not
+        // a home whose steady-state load is too high, and they are different conditions reached by
+        // different code - so the one PLAN.md actually names needs its own assertion.
+        double easilyMet = compressorAt - 2.0f;
+        easilyMet.ShouldBeGreaterThan(0.0, "the test needs a demand the compressor can meet");
+
+        float bigDroop = equipment.SecondStageDroopC + 1.0f;
+        equipment.NeedsBackup(mildButCold, easilyMet, bigDroop).ShouldBeTrue(
+            "a home drooping below setpoint must bring in the second stage even when the " +
+            "compressor could hold the load in steady state");
+
+        HvacOutput recovering = equipment.Run(
+            HvacMode.Heating, mildButCold, easilyMet, bigDroop);
         recovering.BackupActive.ShouldBeTrue();
+
+        // On droop the element energises fully, which is what makes a city's backup heat one
+        // synchronised step in load rather than a gentle ramp.
+        recovering.ThermalKw.ShouldBeGreaterThan(
+            equipment.BackupCapacityKw, "full element plus whatever the compressor contributes");
+
+        // And just below the droop threshold it must NOT engage, or the threshold is decoration.
+        float smallDroop = equipment.SecondStageDroopC - 0.1f;
+        equipment.NeedsBackup(mildButCold, easilyMet, smallDroop).ShouldBeFalse(
+            "droop below the threshold must not bring in resistance heat");
 
         // --- 3. Not otherwise: a demand the compressor can meet, in weather above the cutoff. ---
         double easyDemand = compressorAt - 2.0f;
@@ -397,6 +426,66 @@ public sealed class HvacMetamorphicTests
         }
 
         previous.ShouldBeGreaterThan(0.0, "the best-insulated case should still use some energy");
+    }
+
+    /// <summary>
+    /// Heating must get <b>less efficient</b> as it gets colder, measured through the integrated
+    /// model as delivered heat per unit of electricity.
+    /// <para>
+    /// This exists because probing found the two energy tests above are <b>blind to efficiency</b>.
+    /// Inverting the COP derate - making a heat pump more efficient the colder it gets - left all
+    /// nine of them passing. With on/off equipment, total energy is dominated by <i>runtime</i>,
+    /// and runtime saturates near 100% in cold weather, so "colder never reduces heating energy"
+    /// really asserts "colder means more runtime" and never looks at COP at all.
+    /// </para>
+    /// <para>
+    /// Delivered-heat-per-kWh is the quantity the derate actually moves, so this is the assertion
+    /// that bites. Heat pumps only: a gas furnace's ratio is heat over blower draw, which carries
+    /// no efficiency information.
+    /// </para>
+    /// <para>
+    /// <b>On/off equipment only, and the exclusion is physics rather than convenience.</b> The
+    /// modulating archetype fails this on the <i>correct</i> model, and investigating why is worth
+    /// recording: it tracks a light load, so its fixed 0.3 kW blower is amortised over a larger
+    /// delivery as the weather cools, and measured system efficiency therefore <i>rises</i> from
+    /// 2.23 to 2.34 between 7 °C and 3 °C even though COP falls from 3.89 to 3.55. That is real -
+    /// a constant parasitic load genuinely dominates at light load - so the right response is to
+    /// scope this test to the case where delivered output is capacity rather than demand, and to
+    /// leave the COP derate itself to
+    /// <c>ThermalEdgeCaseTests.Cop_falls_and_capacity_shrinks_monotonically_as_it_gets_colder</c>,
+    /// which tests it directly and with no blower in the way.
+    /// </para>
+    /// </summary>
+    [Theory]
+    [InlineData("standard-heat-pump")]
+    public void Heating_gets_less_efficient_as_it_gets_colder(string archetypeName)
+    {
+        HomeArchetype archetype = Flat(archetypeName, heatingC: 20.0f, coolingC: 26.0f);
+
+        double previousEfficiency = double.MaxValue;
+
+        // All above the backup cutoff, so this measures the compressor's COP rather than the
+        // step change when resistance backup takes over.
+        foreach (float outdoorC in new[] { 7.0f, 3.0f, -1.0f, -5.0f, -9.0f })
+        {
+            HomeRun.Result run = HomeRun.Run(
+                archetype, outdoorC, startIndoorC: 20.0f, hours: 8.0, settleHours: 1.0);
+
+            run.ElectricalKwh.ShouldBeGreaterThan(0.0, "the home must have run");
+            run.ThermalKwhMagnitude.ShouldBeGreaterThan(0.0);
+
+            double efficiency = run.ThermalKwhMagnitude / run.ElectricalKwh;
+
+            efficiency.ShouldBeLessThan(
+                previousEfficiency,
+                $"{archetypeName} delivered MORE heat per kWh at {outdoorC} C than when warmer");
+
+            previousEfficiency = efficiency;
+        }
+
+        // A heat pump above its cutoff should still beat resistance heat, or the figures are wrong
+        // in a way the monotonicity check alone would not reveal.
+        previousEfficiency.ShouldBeGreaterThan(1.0);
     }
 
     /// <summary>
