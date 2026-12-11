@@ -941,7 +941,7 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
 ## [OUTCOMES]
 
 - `2026-12-11T02:10Z` [CODE] **`PLAN.md` 1.4 COMPLETE except base-load data.** All five device
-  models - battery, EV charger, solar PV, water heater, base load - and all sixteen tests. Record
+  models - battery, EV charger, solar PV, water heater, base load - and all seventeen tests. Record
   [0041](../docs/decisions/0041-device-models.md). Every model takes its driving input rather than
   modelling it: irradiance from 1.8, arrival/departure and hot-water draws from 1.6, randomness
   from 1.5 (decision 0008 reserves the RNG choice). `Sim.Core` now **94.74 line / 91.81 branch**
