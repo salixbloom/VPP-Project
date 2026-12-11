@@ -1,6 +1,22 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="..\..\src\Sim.Core\Sim.Core.csproj" />
     <ProjectReference Include="..\Tests.Shared\Tests.Shared.csproj" />
+  </ItemGroup>
+
+  <!--
+    Golden files are committed in source but GoldenFile.PathFor resolves against
+    AppContext.BaseDirectory, so they have to be copied next to the test assembly. Without this the
+    comparison throws GoldenFileMissingException on a clean checkout - which is the helper behaving
+    correctly, and is why the copy is declared rather than discovered.
+
+    PreserveNewest rather than Always: these are inputs, so rebuilding should not rewrite them, and
+    a stale copy is caught by content comparison anyway.
+  -->
+  <ItemGroup>
+    <None Include="GoldenFiles\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <TargetPath>GoldenFiles\%(RecursiveDir)%(Filename)%(Extension)</TargetPath>
+    </None>
   </ItemGroup>
 </Project>

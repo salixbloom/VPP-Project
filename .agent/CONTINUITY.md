@@ -4,9 +4,11 @@ Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for t
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
 **Current state:** **`PLAN.md` Phase 0 is COMPLETE** - all four "Phase 0 done when" criteria
-verified 2026-12-10 after the owner trusted the dev certificate. **1.1 and 1.2 complete and
-merged** to `develop`. 214 push-tier tests green, plus 8 Integration/EndToEnd. 24 projects. Next
-unstarted item is **1.3** (thermal model and HVAC).
+verified 2026-12-10 after the owner trusted the dev certificate. **1.1 and 1.2 merged**; **1.3
+(thermal model and HVAC) on `feature/thermal-model`**. 272 push-tier tests green (1 skipped: the
+golden regenerator), plus 8 Integration/EndToEnd. 24 projects. Next unstarted item is **1.4**
+(devices) - and 1.4 also owns wiring 1.3's models into the engine, since both need the same
+per-home state layout.
 **No REQUIRED USER ACTION is open.** The dev-certificate item is closed: the owner ran
 `dotnet dev-certs https --trust`, and `dotnet run --project src/AppHost` no longer hangs at
 "Trusting certificates...".
@@ -371,6 +373,44 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   worked. Use it for multi-line prose files.
 
 ## [DISCOVERIES]
+
+- `2026-12-10T22:00Z` [CODE] **A 3 °C setback would have taken 16 HOURS to recover, and only
+  reading the golden trace found it.** The morning comfort window asked for 20 °C and the home
+  reached 17.96 °C. Cause: "required heat" was defined as the heat to *hold* the target, which
+  assumes the home is already there - at -10 °C the compressor delivers 6.11 kW against a 6.0 kW
+  holding load, leaving 0.14 °C/h of surplus against a 15-hour time constant, and backup never
+  engaged because holding demand never exceeded capacity. Fixed with a **droop**-triggered second
+  stage, which is how real two-stage thermostats work; recovery is now 17.5 -> 19.1 °C in two
+  hours. **The thing that caught it was a physical sanity assertion placed BEFORE the golden
+  comparison** - a golden alone would have frozen the broken trajectory and passed forever.
+- `2026-12-10T22:00Z` [CODE] **Matching HVAC output to the load would have made 1.3's own deadband
+  test vacuous.** Equipment supplying exactly the holding heat drives the home to steady state AT
+  the setpoint and it sits there, so the band never engages and "holds within its deadband" passes
+  because nothing moves. Real furnaces, baseboards and single-speed heat pumps are **on/off**;
+  only inverter units modulate. Same vacuity class as 1.2's two headline tests - the third time
+  this pattern has appeared, so it is worth treating as the default risk in any new test rather
+  than as a surprise.
+- `2026-12-10T22:00Z` [TOOL] **The golden test was SELF-FULFILLING until `bin` was wiped.**
+  `GoldenFile.PathFor` resolves against `AppContext.BaseDirectory`, so a stored golden must be
+  copied next to the test assembly - and no project had ever done that, because 1.3 committed the
+  first real golden in the repo. The regenerator wrote the file into the output directory and the
+  comparison read it back **in the same run**. Now committed under
+  `tests/Sim.Core.Tests/GoldenFiles/` with a `CopyToOutputDirectory` rule, regenerator re-skipped,
+  verified from a wiped `bin`, and probed (a 0.01 kW change in internal gains fails it). Anything
+  adding a golden to another project needs the same csproj rule.
+- `2026-12-10T22:00Z` [TOOL] **The Euler probe corrected one of my own tests.** Replacing the exact
+  update with forward Euler fails 6 of 7 analytical tests and all three 1R1C property tests - but
+  the composition theory originally had two rows with `steps: 1`, and the probe **passed both**,
+  because with one step the two sides of the comparison are the same call. Every row now has
+  `steps >= 2`, asserted in the test body. The one legitimate survivor is the steady-state
+  convergence test: Euler converges to the *same* limit, so a test of the limit cannot distinguish
+  integrators, and that is noted in the test so its passing is never read as proof the update is
+  exact.
+- `2026-12-10T22:00Z` [TOOL] `Sim.Core` branch coverage first came in at **84.45%**, below the 85
+  gate, because the new validation and clamp paths were untested - the same gap 1.2 found in
+  `RegionPartition.Validate`. A schedule validator whose rejections are untested is not known to
+  reject anything, and this one is what stops a heating and cooling band overlapping, which would
+  surface as a home heating and cooling alternately forever rather than as an error.
 
 - `2026-12-10T20:50Z` [CODE] **"Brings everything up healthy" was UNENFORCED, not false.** Aspire
   does not health-check a project resource unless told to: the AppHost log said "has no health
@@ -871,6 +911,17 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   machine. With the daemon down, no image pull, DinD or socket-mount run has been validated here.
 
 ## [OUTCOMES]
+
+- `2026-12-10T22:00Z` [CODE] **`PLAN.md` 1.3 COMPLETE** - all four model items and all ten tests.
+  Record [0040](../docs/decisions/0040-thermal-model-and-hvac.md). 1R1C with the exact exponential
+  update (exact rather than Euler so step size is a performance choice, not a correctness one -
+  1.12 and 1.14 may take much longer steps), a deadband thermostat with schedules, heat-pump COP
+  and capacity derates with droop-triggered resistance backup, and four archetypes driving
+  furnace/resistance/AC variants. `Sim.Core` now **93.39 line / 90.45 branch** and mutates at
+  **81.15%** (break 75) - all three better than before 1.3.
+  **NOT wired into the engine:** `City` carries no per-home archetype, so the engine's steps 3 and
+  5 are still stubs. Deferred to 1.4 deliberately, because 1.4 needs the same per-home device
+  state for batteries, EVs and PV and the layout should be done once for all device kinds.
 
 - `2026-12-10T20:50Z` [USER] **`PLAN.md` Phase 0 COMPLETE - all four exit criteria closed.** The
   owner ran `dotnet dev-certs https --trust`, which unblocked the two that needed a running
