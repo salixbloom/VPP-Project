@@ -3,12 +3,14 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** **`PLAN.md` Phase 0 is COMPLETE** - all four "Phase 0 done when" criteria
-verified 2026-12-10 after the owner trusted the dev certificate. **1.1 and 1.2 merged**; **1.3
-(thermal model and HVAC) on `feature/thermal-model`**. 272 push-tier tests green (1 skipped: the
-golden regenerator), plus 8 Integration/EndToEnd. 24 projects. Next unstarted item is **1.4**
-(devices) - and 1.4 also owns wiring 1.3's models into the engine, since both need the same
-per-home state layout.
+**Current state:** **`PLAN.md` Phase 0 is COMPLETE** (all four exit criteria verified
+2026-12-10 after the owner trusted the dev certificate). **1.1, 1.2 and 1.3 merged**; **1.4
+(devices) on `feature/devices`** with one item honestly partial. 325 push-tier tests green (1
+skipped: the golden regenerator), plus 8 Integration/EndToEnd. 24 projects.
+**The largest open item in Phase 1 is now ENGINE WIRING**, deferred from 1.3 to 1.4 and still not
+done: `City` carries no per-home archetype or device state, so the reference engine's steps 3 and 5
+are the stubs 0039 describes. All five device kinds now exist, so the state layout can finally be
+designed against the full set rather than guessed - which was the argument for deferring it.
 **No REQUIRED USER ACTION is open.** The dev-certificate item is closed: the owner ran
 `dotnet dev-certs https --trust`, and `dotnet run --project src/AppHost` no longer hangs at
 "Trusting certificates...".
@@ -373,6 +375,32 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   worked. Use it for multi-line prose files.
 
 ## [DISCOVERIES]
+
+- `2026-12-11T02:10Z` [CODE] **The battery conservation test found REAL ENERGY CREATION on its
+  first run.** The reserve floor was clamped as `Math.Max(stored - drawn, ReserveFloorKwh)`, which
+  RAISES the state of charge of a battery sitting below its own floor - legal, since the floor is a
+  discharge limit not a physical bound. CsCheck found it at 0.698 kWh stored against a 2.037 kWh
+  floor: zero metered power out, **1.34 kWh invented from nothing**. The uncomfortable part is that
+  the bounds test in the same file already handled this case correctly; I anticipated the state in
+  the test and not in the code.
+- `2026-12-11T02:10Z` [CODE] **A wrong constant factor in base load, and the test PLAN names would
+  NOT have caught it.** The power formula was `mean * weight * N / N`, understating every home by
+  the interval count (24x hourly). A mean over many noisy homes converges neatly on the wrong
+  number, so "daily energy over many homes matches the profile mean" passes against a uniformly
+  wrong scale. What caught it was a single **noiseless** home integrated over a day against the
+  requested energy - an exact identity with no statistics in it. Lesson: when a statistical test is
+  specified, add the deterministic identity underneath it.
+- `2026-12-11T02:10Z` [TOOL] **A monotonicity test satisfied by a constant, for the SECOND time.**
+  Making `DeliverableEnergyKwh` ignore capacity entirely left all 15 metamorphic tests passing -
+  "never reduces" is a `>=` assertion and a constant satisfies it. Identical to 1.3's COP derate
+  weakness one item earlier. Both battery metamorphic tests and the PV one now carry a strictness
+  guard. **Standing rule: a "never decreases" assertion needs a companion that something actually
+  moves.**
+- `2026-12-11T02:10Z` [CODE] Two test-arithmetic errors of mine, both a plausible round number
+  instead of a derived one: an EV "just enough time" dwell of 4.5 h when the need is 4.505 h
+  (marginally INFEASIBLE, not feasible), and a water-heater draw of 3 kWh/h continuous, about ten
+  times a household average, which legitimately drained the tank to 21 C. Both now derived from the
+  arithmetic with the figures stated.
 
 - `2026-12-10T22:00Z` [CODE] **A 3 °C setback would have taken 16 HOURS to recover, and only
   reading the golden trace found it.** The morning comfort window asked for 20 °C and the home
@@ -911,6 +939,15 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   machine. With the daemon down, no image pull, DinD or socket-mount run has been validated here.
 
 ## [OUTCOMES]
+
+- `2026-12-11T02:10Z` [CODE] **`PLAN.md` 1.4 COMPLETE except base-load data.** All five device
+  models - battery, EV charger, solar PV, water heater, base load - and all sixteen tests. Record
+  [0041](../docs/decisions/0041-device-models.md). Every model takes its driving input rather than
+  modelling it: irradiance from 1.8, arrival/departure and hot-water draws from 1.6, randomness
+  from 1.5 (decision 0008 reserves the RNG choice). `Sim.Core` now **94.74 line / 91.81 branch**
+  and mutates at **82.12%** (break 75) - all three better than after 1.3.
+  **Base load is ticked `[~]`:** the model is complete but ResStock is NREL data this repo does not
+  download, so the shipped profile is a documented synthetic stand-in. 1.13 owns replacing it.
 
 - `2026-12-10T22:00Z` [CODE] **`PLAN.md` 1.3 COMPLETE** - all four model items and all ten tests.
   Record [0040](../docs/decisions/0040-thermal-model-and-hvac.md). 1R1C with the exact exponential

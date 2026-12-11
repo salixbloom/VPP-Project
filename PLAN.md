@@ -51,6 +51,7 @@ Every test is tagged with `[Trait("Category", "...")]` so CI can run the categor
 |---|---|---|
 | `Unit` | A single function or model behaves correctly | Every push |
 | `Property` | Invariants hold for thousands of generated inputs | Every push |
+| `Conservation` | Energy and mass balances close exactly | Every push |
 | `Analytical` | Models match known closed-form answers | Every push |
 | `Golden` | Fixed-seed scenarios still produce the recorded outputs | Every push |
 | `Determinism` | Same seed → identical bytes, across runs and thread counts | Every push |
@@ -289,48 +290,52 @@ Workstreams are listed in rough dependency order.
 
 ### 1.4 Devices
 
+Every device model takes its driving input rather than modelling it, the same split 1.3 used for outdoor temperature: irradiance from **1.8**, arrival/departure and hot-water draws from **1.6**, randomness from **1.5**. See [0041](docs/decisions/0041-device-models.md).
+
+**Not wired into the engine yet**, carried over from 1.3: `City` has no per-home archetype or device state, so the reference engine's steps 3 and 5 remain the stubs [0039](docs/decisions/0039-step-order-and-determinism.md) describes. This is now the largest open item in Phase 1.
+
 #### Battery
-- [ ] State of charge, charge/discharge power limits, round-trip efficiency, reserve floor.
-- [ ] Modes: self-consumption, backup, VPP dispatch.
+- [x] State of charge, charge/discharge power limits, round-trip efficiency, reserve floor. (Losses are charged on the way in **and** out, which is what PLAN's own conservation test specifies; the intermediate state of charge differs from applying a single round-trip figure, and that state is what a dispatch reads.)
+- [x] Modes: self-consumption, backup, VPP dispatch. (Dispatch is clamped by the same limits as any other request rather than being a privileged path - what [0039](docs/decisions/0039-step-order-and-determinism.md)'s step 4 relies on - and curtailment is reported, not discarded.)
 
 **Tests:**
-- [ ] Conservation (property): energy in × charge efficiency − energy out ÷ discharge efficiency = change in stored energy.
-- [ ] Property: state of charge always stays within [reserve floor, capacity].
-- [ ] Property: power never exceeds rated limits.
-- [ ] Unit: a discharge command at a full battery delivers exactly the rated power until the reserve floor, then stops.
-- [ ] Metamorphic: doubling capacity never reduces the energy deliverable in a dispatch window.
+- [x] Conservation (property): energy in × charge efficiency − energy out ÷ discharge efficiency = change in stored energy. (**Found a real energy-creation bug:** the reserve-floor clamp raised the state of charge of a battery sitting below its floor, inventing 1.34 kWh at zero metered power.)
+- [x] Property: state of charge always stays within [reserve floor, capacity].
+- [x] Property: power never exceeds rated limits.
+- [x] Unit: a discharge command at a full battery delivers exactly the rated power until the reserve floor, then stops.
+- [x] Metamorphic: doubling capacity never reduces the energy deliverable in a dispatch window. (Carries a **strictness guard**: monotonicity alone is satisfied by a constant, and a capacity-blind implementation passed the first version - see [0041](docs/decisions/0041-device-models.md).)
 
 #### EV charger
-- [ ] Arrival/departure times, energy needed, charger level, plugged-in state, departure deadline.
+- [x] Arrival/departure times, energy needed, charger level, plugged-in state, departure deadline. (Arrival and departure are inputs from 1.6; the model owns charging and the slack a dispatch can spend.)
 
 **Tests:**
-- [ ] Property: energy delivered never exceeds what the vehicle needs.
-- [ ] Property: charging only happens while plugged in.
-- [ ] Unit: with no interference, the vehicle meets its departure target.
-- [ ] Unit: pausing charging during a dispatch still meets the departure target when enough time is left.
+- [x] Property: energy delivered never exceeds what the vehicle needs.
+- [x] Property: charging only happens while plugged in.
+- [x] Unit: with no interference, the vehicle meets its departure target.
+- [x] Unit: pausing charging during a dispatch still meets the departure target when enough time is left. (Asserted both ways: a four-hour pause on a 13-hour dwell still leaves the driver full, and with almost no slack the pause is **refused**.)
 
 #### Solar (PV)
-- [ ] Irradiance × capacity × derate, inverter clipping, smoke and snow-cover factors.
+- [x] Irradiance × capacity × derate, inverter clipping, smoke and snow-cover factors. (Smoke and snow stay **separate** factors: one is a correlated city-wide loss, the other a per-roof cutoff, and that distinction is the whole question when sizing reserve.)
 
 **Tests:**
-- [ ] Property: output is never negative and never exceeds inverter rating.
-- [ ] Unit: zero output at night.
-- [ ] Metamorphic: smoke or snow factors never increase output.
+- [x] Property: output is never negative and never exceeds inverter rating. (PV power is signed negative because it exports, so the property is that it never *imports*.)
+- [x] Unit: zero output at night.
+- [x] Metamorphic: smoke or snow factors never increase output. (Same strictness guard as the battery's.)
 
 #### Water heater
-- [ ] Tank temperature, draw schedule, resistance or heat-pump water heater.
+- [x] Tank temperature, draw schedule, resistance or heat-pump water heater. (**One well-mixed node**, not a stratified tank: it answers energy over minutes and hours, which is what a VPP dispatches on, and will understate the moment a shower runs cold. Stated in [0041](docs/decisions/0041-device-models.md) rather than hidden.)
 
 **Tests:**
-- [ ] Conservation: heat added − heat drawn − standby loss = change in tank energy.
-- [ ] Property: tank temperature stays within safe limits.
-- [ ] Unit: tank recovers to setpoint after a draw within the expected time for its element size.
+- [x] Conservation: heat added − heat drawn − standby loss = change in tank energy.
+- [x] Property: tank temperature stays within safe limits.
+- [x] Unit: tank recovers to setpoint after a draw within the expected time for its element size. (Expected time is derived from element and tank size, and bounded from **both** sides - heat cannot arrive faster than the element delivers it.)
 
 #### Base load
-- [ ] Non-flexible appliance load from ResStock profiles plus noise.
+- [~] Non-flexible appliance load from ResStock profiles plus noise. **Partial: the model is complete, the ResStock data is not.** ResStock is NREL's published dataset and nothing in this repository downloads it (`AGENTS.md` forbids fetching external data as a build step), so `BaseLoadProfile.TypicalResidential` is a documented **synthetic stand-in** shaped like a published residential curve, not a ResStock extract. Supplying real profiles is a data change, not a code change. **1.13** owns validating load shapes against actual Spokane data and is entitled to replace these numbers.
 
 **Tests:**
-- [ ] Statistical: daily energy over many homes matches the profile mean within tolerance.
-- [ ] Property: base load is never negative.
+- [x] Statistical: daily energy over many homes matches the profile mean within tolerance. (Plus a noiseless single-home integration check, which is the one with teeth - a mean over many homes converges neatly on the wrong number if the shape is scaled by a wrong constant, and that is exactly the bug it caught.)
+- [x] Property: base load is never negative. (A consequence of the design - noise is a fraction strictly below 1 of the instantaneous value - not a clamp applied afterwards.)
 
 ### 1.5 Randomness
 
