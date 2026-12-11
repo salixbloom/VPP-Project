@@ -4,13 +4,15 @@ Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for t
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
 **Current state:** **`PLAN.md` Phase 0 is COMPLETE** (all four exit criteria verified
-2026-12-10 after the owner trusted the dev certificate). **1.1, 1.2 and 1.3 merged**; **1.4
-(devices) on `feature/devices`** with one item honestly partial. 325 push-tier tests green (1
+2026-12-10 after the owner trusted the dev certificate). **1.1-1.4 merged** (1.4's base-load data
+item partial); **1.5 (randomness) on `feature/counter-based-rng`**. 358 push-tier tests green (1
 skipped: the golden regenerator), plus 8 Integration/EndToEnd. 24 projects.
-**The largest open item in Phase 1 is now ENGINE WIRING**, deferred from 1.3 to 1.4 and still not
-done: `City` carries no per-home archetype or device state, so the reference engine's steps 3 and 5
-are the stubs 0039 describes. All five device kinds now exist, so the state layout can finally be
-designed against the full set rather than guessed - which was the argument for deferring it.
+**The largest open item in Phase 1 is ENGINE WIRING**, deferred from 1.3 to 1.4 and still not done:
+`City` carries no per-home archetype or device state, so the reference engine's steps 3 and 5 are
+the stubs 0039 describes. **1.5 was done first on purpose** - its RNG is what lets the engine draw
+randomness inside `Parallel.For` without risking decision 0008's thread-count independence, so
+wiring first would have meant either stubbing base-load noise or inventing a generator 1.5 then
+replaced. Every prerequisite now exists.
 **No REQUIRED USER ACTION is open.** The dev-certificate item is closed: the owner ran
 `dotnet dev-certs https --trust`, and `dotnet run --project src/AppHost` no longer hangs at
 "Trusting certificates...".
@@ -375,6 +377,30 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   worked. Use it for multi-line prose files.
 
 ## [DISCOVERIES]
+
+- `2026-12-11T03:20Z` [TOOL] **EIGHTEEN PASSING TESTS SAY NOTHING ABOUT WHETHER A GENERATOR IS
+  PHILOX.** Demonstrated, not assumed: moving the key bump so it also happens before the FIRST
+  round - a one-line error and the most natural way to get the key schedule wrong - fails all 3
+  known-answer vectors while **all 4 determinism and all 13 statistical tests still pass**. The
+  broken generator is perfectly deterministic, order-independent and statistically
+  indistinguishable; it just agrees with no other implementation on earth. This is the entire
+  justification for 0008 insisting on published reference vectors, and the reason the vectors must
+  never be "corrected" to match the implementation.
+- `2026-12-11T03:20Z` [TOOL] The Philox vectors were written from knowledge of Random123's
+  published `kat_vectors` set, with **no network access** this session, while the implementation
+  was written independently from the paper's algorithm definition. Agreement is therefore genuine
+  cross-validation rather than circular - three remembered 128-bit vectors reproduced exactly is
+  not an accident - but it is still worth one human check against upstream, and the test file says
+  so.
+- `2026-12-11T03:20Z` [CODE] **A ziggurat normal would have broken the whole design.** It is faster
+  than Box-Muller but REJECTION-based, so the number of uniforms consumed depends on the values
+  drawn - which would make "draw index" depend on the data and destroy the pure-function property
+  decision 0008 rests on. Box-Muller consumes exactly two uniforms every time. A performance
+  argument that would have quietly cost correctness.
+- `2026-12-11T03:20Z` [TOOL] `Sim.Core` branch coverage dropped to 89.77% when 1.5 landed, before
+  edge-case tests brought it to 90.62%. Third consecutive item to give the same signal: new
+  rejection paths that nothing exercises. Worth treating as expected rather than as a surprise -
+  budget a rejection-path test file with every new module.
 
 - `2026-12-11T02:10Z` [CODE] **The battery conservation test found REAL ENERGY CREATION on its
   first run.** The reserve floor was clamped as `Math.Max(stored - drawn, ReserveFloorKwh)`, which
@@ -939,6 +965,15 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   machine. With the daemon down, no image pull, DinD or socket-mount run has been validated here.
 
 ## [OUTCOMES]
+
+- `2026-12-11T03:20Z` [CODE] **`PLAN.md` 1.5 COMPLETE: Philox-4x32-10**, settling the algorithm
+  choice decision 0008 deliberately left open. Record
+  [0042](../docs/decisions/0042-philox-counter-based-rng.md); 0008 updated to point at it. Uniform,
+  normal, exponential and categorical helpers, with the coordinate tuple 0008 specified. 358
+  push-tier tests green. `Sim.Core` 94.6 line / 90.62 branch, mutation **80.14%** (break 75) -
+  coverage down ~0.1 and **mutation down 2 points** from 1.4, reported rather than buried; the
+  generator adds a lot of arithmetic whose helper plumbing is less densely asserted than its core.
+  1.4's base-load test now draws from `SimRandom` instead of its local `SplitMix64` placeholder.
 
 - `2026-12-11T02:10Z` [CODE] **`PLAN.md` 1.4 COMPLETE except base-load data.** All five device
   models - battery, EV charger, solar PV, water heater, base load - and all seventeen tests. Record

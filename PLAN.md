@@ -339,14 +339,14 @@ Every device model takes its driving input rather than modelling it, the same sp
 
 ### 1.5 Randomness
 
-- [ ] Counter-based RNG (Philox-style): each value is a pure function of (global seed, home ID, stream/event type, sim time, draw index).
-- [ ] Helpers for uniform, normal, exponential and categorical draws.
+- [x] Counter-based RNG (Philox-style): each value is a pure function of (global seed, home ID, stream/event type, sim time, draw index). **Philox-4×32-10**, settling the algorithm choice [0008](docs/decisions/0008-randomness.md) left open — see [0042](docs/decisions/0042-philox-counter-based-rng.md). The "stream/event type" coordinate is the `DrawPurpose` enum (CA1711 reserves the `Stream` suffix); its numeric values are a contract, so append but never reorder.
+- [x] Helpers for uniform, normal, exponential and categorical draws. (Normal uses **Box-Muller, not a ziggurat**: a ziggurat is rejection-based, so the number of uniforms consumed would depend on the values drawn, which destroys the fixed-coordinate property the whole design rests on.)
 
 **Tests:**
-- [ ] Determinism: same inputs always give the same value, in any call order.
-- [ ] Independence: changing one home's ID or one stream doesn't change any other home's values.
-- [ ] Statistical: uniform output passes chi-square and Kolmogorov–Smirnov tests over large samples; derived distributions match their parameters.
-- [ ] Known-answer tests against published reference vectors for the chosen algorithm.
+- [x] Determinism: same inputs always give the same value, in any call order. (Forwards, backwards, shuffled, and concurrent against serial. Exact, not probabilistic — unlike 1.2's thread-count test.)
+- [x] Independence: changing one home's ID or one stream doesn't change any other home's values. (Plus: every coordinate must actually change the value, since a generator ignoring the draw index would pass everything else.)
+- [x] Statistical: uniform output passes chi-square and Kolmogorov–Smirnov tests over large samples; derived distributions match their parameters. (100,000 draws, three coordinate regions each; critical values stated with their confidence level rather than tuned. Deterministic, so they cannot be flaky.)
+- [x] Known-answer tests against published reference vectors for the chosen algorithm. **The only test that can tell Philox from not-Philox:** with the key schedule wrong, all 3 vectors fail while all 18 determinism and statistical tests still pass. See [0042](docs/decisions/0042-philox-counter-based-rng.md).
 
 ### 1.6 Occupants
 

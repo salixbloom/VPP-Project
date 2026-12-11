@@ -1,6 +1,7 @@
 using CsCheck;
 using Shouldly;
 using Sim.Core.Devices;
+using Sim.Core.Random;
 using Tests.Shared;
 using Xunit;
 
@@ -83,22 +84,13 @@ public sealed class BaseLoadPropertyTests
 public sealed class BaseLoadStatisticalTests
 {
     /// <summary>
-    /// Deterministic noise source for the statistical tests. A local SplitMix64, because decision
-    /// 0008 reserves the engine's generator for 1.5 and a test must not pre-empt that choice - but
-    /// a statistical test still needs reproducible draws, and <c>Random</c>'s sequence is not
-    /// guaranteed across .NET versions (decision 0038).
+    /// The scenario seed for these samples. Noise now comes from <see cref="SimRandom"/>, the real
+    /// generator 1.5 pins, rather than from the local SplitMix placeholder this file used while
+    /// decision 0008's RNG choice was still open. Using the real one here is the point: it exercises
+    /// the generator in the exact shape the engine will - one draw per home per instant on the
+    /// <see cref="DrawPurpose.BaseLoadNoise"/> purpose - rather than only in its own unit tests.
     /// </summary>
-    private static float NoiseUnit(ulong index, ulong seed)
-    {
-        ulong z = index + seed + 0x9E3779B97F4A7C15UL;
-        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
-        z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
-        z ^= z >> 31;
-
-        // Map to [-1, 1). 53 bits of mantissa is ample for a noise term.
-        double unit = (z >> 11) * (1.0 / 9007199254740992.0);
-        return (float)((unit * 2.0) - 1.0);
-    }
+    private const ulong Seed = 0xBA5E_10AD_0000_0001UL;
 
     /// <summary>
     /// <c>PLAN.md</c> 1.4 statistical: "daily energy over many homes matches the profile mean within
@@ -145,7 +137,8 @@ public sealed class BaseLoadStatisticalTests
             double homeKwh = 0.0;
             for (int step = 0; step < StepsPerDay; step++)
             {
-                float noise = NoiseUnit((ulong)step, (ulong)home * 7919UL);
+                float noise = SimRandom.UnitNoise(
+                    Seed, (uint)home, DrawPurpose.BaseLoadNoise, step * StepSeconds, drawIndex: 0);
                 float power = BaseLoad.PowerKw(
                     profile, DailyEnergyKwh, step * StepSeconds, noise);
                 homeKwh += power * StepSeconds / 3600.0;
