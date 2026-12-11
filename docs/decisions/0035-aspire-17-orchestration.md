@@ -73,6 +73,53 @@ the broker runs with `persistence false`. Phase 2 can add one alongside an expli
   `PLAN.md`'s criterion is that the AppHost brings *everything* up healthy. A deliberately bogus
   resource name was used to confirm the wait actually fails rather than passing vacuously.
 
+## What verifying the exit criterion changed
+
+`PLAN.md`'s Phase 0 criterion is that `dotnet run --project src/AppHost` "brings everything up
+healthy". Running it on 2026-12-10, once the dev certificate was trusted, it does - but reading the
+AppHost's own log showed the criterion was **unenforced rather than satisfied**:
+
+```
+Resource 'sim-host'    has no health checks to monitor
+Resource 'vpp-ingest'  has no health checks to monitor
+Resource 'market-sim'  has no health checks to monitor
+Resource 'dashboard'   has no health checks to monitor
+Resource 'mosquitto'   has no health checks to monitor
+```
+
+Only `timescale` and `telemetry` were monitored, because Aspire's PostgreSQL integration registers
+their checks for you. **Aspire does not health-check a project resource unless told to**: every
+service went straight `Running -> Ready`, so a service that came up broken would still have
+reached Ready and the AppHost would still have looked fine.
+
+The services were genuinely healthy - polled by hand, all four answered `200 Healthy` on both
+`/health` and `/alive` - so the criterion held on the day. It just was not being checked.
+`WithHttpHealthCheck("/health")` now gates all four.
+
+**Probed, because a health check nobody has seen fail is not known to fail.** Pointing the path at
+`/probe-does-not-exist`, the four services never reach Ready at all, while `mosquitto`,
+`timescale`, `telemetry` and Aspire's own dashboard still do - exactly the set with no HTTP check
+of its own. With `/health`, all eight reach Ready and nothing reports unhealthy.
+
+`mosquitto` is left unchecked on purpose: it is a raw container with a TCP endpoint and no HTTP
+surface, so an HTTP check cannot speak to it. Its liveness is covered instead by `WaitFor` on the
+services plus the broker log, which shows both MQTT clients connecting.
+
+### The dashboard half of the criterion is verified to delivery, not to eyeballs
+
+The second criterion asks for the batch to be "visible as a trace in the Aspire dashboard". What
+was confirmed: `sim-host` publishes 40-byte batches on `sim/1/telemetry`; the broker log shows both
+`sim-host` and `vpp-ingest` connected as protocol-**5** clients; the live message carries a W3C
+`traceparent` user property, read straight off the wire, which is decision
+[0034](0034-mqtt-trace-propagation.md) working in the running system rather than only in a test;
+and all four services hold open OTLP connections to the dashboard's ingest port.
+
+What was **not** confirmed is the dashboard UI itself - no browser automation was available in the
+session that verified this. So the trace is known to be produced, propagated across the MQTT hop
+and exported to the dashboard; that it renders there is inferred from those facts plus the
+`EndToEnd` test. Stated rather than glossed, because "visible in the dashboard" literally means a
+human looked.
+
 ## Enforcement
 
 - `tests/EndToEnd.Tests/` - the AppHost fixture starts the real orchestration and waits for every
@@ -81,3 +128,5 @@ the broker runs with `persistence false`. Phase 2 can add one alongside an expli
 - `tests/Architecture.Tests/AppHostWiringTests.cs` - the path and naming guards above.
 - CI's `docker-tests` job no longer passes `--ignore-exit-code 8`. These categories now contain
   real tests, so "zero tests ran" means a broken filter and must fail.
+- `src/AppHost/Program.cs` - `WithHttpHealthCheck(HealthPath)` on all four services, with the
+  probe result recorded beside it.

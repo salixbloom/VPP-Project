@@ -3,12 +3,13 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** `PLAN.md` Phase 0 complete except its two exit criteria (blocked on the
-certificate below); **1.1 and 1.2 complete and merged** to `develop`. 214 push-tier tests green,
-plus 8 Integration/EndToEnd verified both locally and in CI. 24 projects. Next unstarted item is
-**1.3** (thermal model and HVAC).
-**One REQUIRED USER ACTION is open:** the ASP.NET dev certificate is valid but NOT trusted, which
-makes `dotnet run --project src/AppHost` hang at "Trusting certificates..." - see [USER] below.
+**Current state:** **`PLAN.md` Phase 0 is COMPLETE** - all four "Phase 0 done when" criteria
+verified 2026-12-10 after the owner trusted the dev certificate. **1.1 and 1.2 complete and
+merged** to `develop`. 214 push-tier tests green, plus 8 Integration/EndToEnd. 24 projects. Next
+unstarted item is **1.3** (thermal model and HVAC).
+**No REQUIRED USER ACTION is open.** The dev-certificate item is closed: the owner ran
+`dotnet dev-certs https --trust`, and `dotnet run --project src/AppHost` no longer hangs at
+"Trusting certificates...".
 `develop` is the GitHub **default branch** and **squash merge is the only
 enabled merge method**, so the branching policy is repo-enforced. Branching policy is
 `feature/** -> develop (squash) -> main`; see
@@ -370,6 +371,31 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   worked. Use it for multi-line prose files.
 
 ## [DISCOVERIES]
+
+- `2026-12-10T20:50Z` [CODE] **"Brings everything up healthy" was UNENFORCED, not false.** Aspire
+  does not health-check a project resource unless told to: the AppHost log said "has no health
+  checks to monitor" for all four services and mosquitto, so each went straight `Running -> Ready`
+  and a service that came up broken would still have looked fine. Only `timescale` and `telemetry`
+  were monitored, because Aspire's PostgreSQL integration registers those for you. The services
+  WERE healthy - polled by hand, all four answered `200 Healthy` on `/health` and `/alive` - so
+  the criterion held on the day while nothing asserted it. `WithHttpHealthCheck` now gates all
+  four, **probed** by pointing it at a nonexistent path: the four services then never reach Ready,
+  while mosquitto/timescale/telemetry/aspire-dashboard still do, which is exactly the set with no
+  HTTP check. Found by reading the orchestrator's own log, not by a test - and no test would have
+  found it, because the EndToEnd fixture polls the services directly. See
+  [0035](../docs/decisions/0035-aspire-17-orchestration.md).
+- `2026-12-10T20:50Z` [TOOL] **xUnit UNIONS class- and method-level traits rather than
+  overriding** - measured, not assumed: 51 Unit + 8 Property + 1 Determinism + 1 Metamorphic = 61
+  against a total of 57, the four double counts being exactly the four tests given a method-level
+  category. So a method trait makes a test selectable by its real category but does NOT remove it
+  from the class's. Relevant because 1.2's determinism and metamorphic tests were filed only under
+  `Unit` while `PLAN.md`'s category table - which CI's filters and the push/nightly split are
+  built on - names them separately. Tagged now; one class per category is the end state and 1.3
+  establishes it, since 1.3 adds Analytical, Property, Metamorphic and Golden tests anyway.
+- `2026-12-10T20:50Z` [TOOL] The `Contract` category **is** in `PLAN.md`'s category table (it was
+  carried as a gap for several days and simply was not one). `PLAN.md`'s Stryker line still said
+  "73.01% measured, break 70" from before the one-test-project fix; corrected to 79.85% / break 75.
+  Both are the same failure mode: a note about the plan outliving the plan.
 
 - `2026-12-10T11:50Z` [CODE] **"Zero allocations inside the step loop" holds for the kernel and
   NOT the parallel path.** Measured: `SerialStep` 0 B, `ParallelStep` **2,483 B per call** -
@@ -846,6 +872,15 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
 
 ## [OUTCOMES]
 
+- `2026-12-10T20:50Z` [USER] **`PLAN.md` Phase 0 COMPLETE - all four exit criteria closed.** The
+  owner ran `dotnet dev-certs https --trust`, which unblocked the two that needed a running
+  AppHost. Verified: both containers and all four services start and all eight resources reach
+  Ready with nothing unhealthy; `sim-host` publishes 40-byte batches on `sim/1/telemetry` with a
+  W3C `traceparent` user property read off the wire, both it and `vpp-ingest` connected as MQTT
+  **5** clients, and all four services holding OTLP connections to the dashboard. Six test
+  categories exist and CI runs all six. All nine 0.3 conventions map one-to-one onto records
+  0001-0009.
+
 - `2026-12-10T11:50Z` [CODE] **`PLAN.md` 1.2 COMPLETE**, with one item honestly partial (see
   [DISCOVERIES] on allocations). Record
   [0039](../docs/decisions/0039-step-order-and-determinism.md) carries the nine-step order and the
@@ -1147,7 +1182,11 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   `PipelineTests.cs` for CA1812 only. Proved live elsewhere rather than assumed - a public type in
   another test file fails CA1515, an internal unused type fails CA1812. The first attempt disabled
   all three across `tests/**`, which contradicted the `AnalysisLevel=latest-all` policy.
-- `2026-12-09T18:40Z` [USER] **REQUIRED USER ACTION - AppHost CLI blocked on certificate trust.**
+- ~~`2026-12-09T18:40Z` [USER] **REQUIRED USER ACTION - AppHost CLI blocked on certificate
+  trust.**~~ **RESOLVED** `2026-12-10T20:50Z` [USER]: the owner ran
+  `dotnet dev-certs https --trust` ("Successfully trusted the existing HTTPS certificate"), the
+  AppHost no longer hangs, and both Phase 0 criteria are now ticked. The diagnosis below is kept
+  rather than deleted because it was measured and is the reference for this failure mode.
   `dotnet run --project src/AppHost` reaches *"Created settings file"* then *"Trusting
   certificates..."* and goes no further; it started no containers in 150 s. Cause measured, not
   guessed: `dotnet dev-certs https --check --trust` reports *"The following certificates were found,

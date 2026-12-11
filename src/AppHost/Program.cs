@@ -13,6 +13,25 @@ IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder(ar
 // Named once so the container declaration and its consumers cannot disagree about it.
 const string MqttEndpointName = "mqtt";
 
+// The readiness endpoint ServiceDefaults maps on every service (decision 0033). Aspire does NOT
+// health-check a project resource unless it is told how to: without WithHttpHealthCheck every
+// service went straight Running -> Ready and the AppHost log said "Resource 'sim-host' has no
+// health checks to monitor" for all four, plus mosquitto. Only timescale and telemetry were
+// actually monitored, because Aspire's PostgreSQL integration registers their checks for you.
+//
+// That made PLAN.md's exit criterion - "brings everything up healthy" - unenforced rather than
+// false: the services genuinely do answer Healthy on /health and /alive when polled by hand, so
+// the criterion held, but nothing in the orchestration asserted it and a service that came up
+// broken would still have reached Ready. Found by reading the AppHost's own log while verifying
+// the criterion, not by any test.
+//
+// PROBED, because a health check nobody has seen fail is not known to fail: pointing this
+// constant at a path that does not exist, the four services never reach Ready at all, while
+// mosquitto, timescale, telemetry and Aspire's own dashboard still do - which is exactly the set
+// that has no HTTP check of its own. With "/health" all eight reach Ready and nothing reports
+// unhealthy. So this gate bites, and it did not before.
+const string HealthPath = "/health";
+
 // Each service declares an HTTP endpoint with no fixed port, so Aspire assigns a free one and
 // injects ASPNETCORE_URLS. Without a declared endpoint Aspire injects nothing, every service
 // falls back to Kestrel's default port, and all four fight over it - which is how this first
@@ -68,6 +87,7 @@ IResourceBuilder<PostgresDatabaseResource> telemetryDb = builder
 // Publishes the stub TelemetryBatch each interval.
 builder.AddDotnetProject("sim-host", SimHostProject)
     .WithHttpEndpoint()
+    .WithHttpHealthCheck(HealthPath)
     .WithEnvironment("MQTT_BROKER_HOST", mqtt.Property(EndpointProperty.Host))
     .WithEnvironment("MQTT_BROKER_PORT", mqtt.Property(EndpointProperty.Port))
     .WaitFor(mosquitto);
@@ -75,6 +95,7 @@ builder.AddDotnetProject("sim-host", SimHostProject)
 // Receives it. The VPP side: messages only, no simulation types (PLAN.md 0.1, decision 0033).
 builder.AddDotnetProject("vpp-ingest", VppIngestProject)
     .WithHttpEndpoint()
+    .WithHttpHealthCheck(HealthPath)
     .WithEnvironment("MQTT_BROKER_HOST", mqtt.Property(EndpointProperty.Host))
     .WithEnvironment("MQTT_BROKER_PORT", mqtt.Property(EndpointProperty.Port))
     .WithReference(telemetryDb)
@@ -85,12 +106,14 @@ builder.AddDotnetProject("vpp-ingest", VppIngestProject)
 // that is absent from the AppHost is a service nobody notices is missing.
 builder.AddDotnetProject("market-sim", MarketSimProject)
     .WithHttpEndpoint()
+    .WithHttpHealthCheck(HealthPath)
     .WithEnvironment("MQTT_BROKER_HOST", mqtt.Property(EndpointProperty.Host))
     .WithEnvironment("MQTT_BROKER_PORT", mqtt.Property(EndpointProperty.Port))
     .WaitFor(mosquitto);
 
 builder.AddDotnetProject("dashboard", DashboardProject)
     .WithHttpEndpoint()
+    .WithHttpHealthCheck(HealthPath)
     .WithExternalHttpEndpoints();
 
 await builder.Build().RunAsync().ConfigureAwait(false);
