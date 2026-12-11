@@ -17,6 +17,24 @@ namespace Sim.Core.Tests;
 /// conservation property would hold trivially over an all-zero state and prove nothing.
 /// </para>
 /// </summary>
+// Class-level default, with method-level traits where PLAN.md's category table names a more
+// specific kind. PLAN 1.2 calls its tests out by category - "Conservation (property)",
+// "Determinism", "Metamorphic" - and that table is what CI's filters and the push/nightly split
+// are built on, so a determinism test reachable only as Unit cannot be selected as what it is.
+//
+// MEASURED, because the semantics decide whether this is enough: xUnit UNIONS class- and
+// method-level traits rather than overriding. In this project, 51 Unit + 8 Property + 1
+// Determinism + 1 Metamorphic = 61 against a total of 57, and the four double counts are exactly
+// the four tests tagged below. So each is now selectable by its real category while remaining
+// under Unit as well. Harmless for CI's current filters, which only exclude Integration,
+// EndToEnd, Validation and Performance - but it does mean "Category=Unit" is not a clean
+// selection of unit tests, which is why one class per category is the end state.
+//
+// The end state is one class per category, which is already the convention elsewhere in this
+// project (SimTimeProviderTests and UnitsTests each split a Property class out). 1.3 adds
+// Analytical, Property, Metamorphic and Golden tests for the thermal model and is where that
+// layout gets established for engine tests; splitting this file first would be churn for no
+// behaviour change.
 [Trait("Category", "Unit")]
 public sealed class ReferenceEngineTests
 {
@@ -103,6 +121,7 @@ public sealed class ReferenceEngineTests
     /// (with signs)."
     /// </summary>
     [Fact]
+    [Trait("Category", "Property")]
     public void Each_home_net_load_is_the_sum_of_its_devices()
     {
         CityGenerators.CityWithDevices.Sample(city =>
@@ -144,6 +163,7 @@ public sealed class ReferenceEngineTests
     /// sum of transformers; substation = sum of circuits."
     /// </summary>
     [Fact]
+    [Trait("Category", "Property")]
     public void Aggregates_reconcile_at_every_level()
     {
         CityGenerators.CityWithDevices.Sample(city =>
@@ -227,6 +247,7 @@ public sealed class ReferenceEngineTests
     /// </para>
     /// </summary>
     [Fact]
+    [Trait("Category", "Determinism")]
     public void Results_are_identical_at_one_two_four_and_many_threads()
     {
         City city = CityForParallelism();
@@ -262,6 +283,7 @@ public sealed class ReferenceEngineTests
     /// home's trajectory or the combined totals."
     /// </summary>
     [Fact]
+    [Trait("Category", "Metamorphic")]
     public void Splitting_circuits_into_more_regions_changes_nothing()
     {
         City city = CityForParallelism();
