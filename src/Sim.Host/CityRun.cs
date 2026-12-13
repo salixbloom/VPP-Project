@@ -75,7 +75,7 @@ internal sealed partial class CityRun
         DeviceCommunications link = new(state, scenario.File.Seed);
         GridMonitor? grid = scenario.Ratings is { } ratings ? new GridMonitor(ratings) : null;
         ReferenceEngine engine = new(state, seed: scenario.File.Seed, utcOffsetSeconds: scenario.ScheduleOffsetSeconds,
-            communications: link, gridObserver: grid, weather: scenario.BuildWeather());
+            communications: link, gridObserver: grid, weather: scenario.BuildWeather(), epochDayUtc: scenario.Epoch.DayOfWeek);
         CityRun run = new(engine, link, lag, grid, scenario);
         if (scenario.RestorePath is { } restore)
         {

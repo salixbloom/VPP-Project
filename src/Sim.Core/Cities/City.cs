@@ -1,3 +1,5 @@
+using Sim.Core.Thermal;
+
 namespace Sim.Core.Cities;
 
 /// <summary>
@@ -43,6 +45,8 @@ public sealed class City
     /// and thermostat schedule. Optional: pass <c>null</c> and every home gets archetype 0, which
     /// keeps the constructor usable from benchmarks and from tests that care only about topology.
     /// </param>
+    /// <param name="thermostats">Optional hourly thermostat profiles shared by households.</param>
+    /// <param name="homeThermostatIndex">One profile index per home when profiles are provided.</param>
     public City(
         uint[] homeIds,
         int[] homeTransformerIndex,
@@ -54,7 +58,9 @@ public sealed class City
         IReadOnlyList<DeviceTable> devices,
         int substationCount,
         int[]? homeArchetypeIndex = null,
-        int[]? homeScheduleIndex = null)
+        int[]? homeScheduleIndex = null,
+        HourlyThermostat[]? thermostats = null,
+        int[]? homeThermostatIndex = null)
     {
         ArgumentNullException.ThrowIfNull(homeIds);
         ArgumentNullException.ThrowIfNull(homeTransformerIndex);
@@ -87,6 +93,17 @@ public sealed class City
                 "indices.", nameof(homeArchetypeIndex));
         }
 
+        _thermostats = thermostats is null ? [] : [.. thermostats];
+        _homeThermostatIndex = homeThermostatIndex is null ? [] : [.. homeThermostatIndex];
+        if ((_thermostats.Length == 0 && _homeThermostatIndex.Length != 0)
+            || (_thermostats.Length != 0 && _homeThermostatIndex.Length != homeIds.Length)
+            || _thermostats.Length > homeIds.Length
+            || _thermostats.Any(profile => profile is null)
+            || _homeThermostatIndex.Any(index => (uint)index >= (uint)_thermostats.Length))
+        {
+            throw new ArgumentException("Thermostat profiles and home indices must agree with the city.", nameof(homeThermostatIndex));
+        }
+
         _homeScheduleIndex = homeScheduleIndex ?? new int[homeIds.Length];
 
         if (_homeScheduleIndex.Length != homeIds.Length)
@@ -111,6 +128,8 @@ public sealed class City
     private readonly RegionRange[] _transformerRanges;
     private readonly int[] _homeArchetypeIndex;
     private readonly int[] _homeScheduleIndex;
+    private readonly HourlyThermostat[] _thermostats;
+    private readonly int[] _homeThermostatIndex;
 
     /// <summary>Per-home external id. Decision 0005: ids on the wire are <c>uint32</c>.</summary>
     public ReadOnlySpan<uint> HomeIds => _homeIds;
@@ -157,6 +176,12 @@ public sealed class City
     /// when it is home and therefore when it is flexible.
     /// </summary>
     public ReadOnlySpan<int> HomeScheduleIndex => _homeScheduleIndex;
+
+    /// <summary>Shared hourly thermostat profiles. An empty table uses the archetype schedules.</summary>
+    public ReadOnlySpan<HourlyThermostat> Thermostats => _thermostats;
+
+    /// <summary>Per-home index into <see cref="Thermostats"/>, or empty when profiles are absent.</summary>
+    public ReadOnlySpan<int> HomeThermostatIndex => _homeThermostatIndex;
 
     /// <summary>Device tables, one per kind that has at least one device.</summary>
     public IReadOnlyList<DeviceTable> Devices { get; }

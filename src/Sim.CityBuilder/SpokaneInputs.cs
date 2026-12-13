@@ -1,9 +1,10 @@
 using System.Globalization;
+using Sim.Core.Thermal;
 
 namespace Sim.CityBuilder;
 
 internal sealed record SpokaneStock(
-    uint BuildingId, uint Puma, double Weight, HousingProfile Bands, bool HeatPump, double PeakKw);
+    uint BuildingId, uint Puma, double Weight, HousingProfile Bands, bool HeatPump, double PeakKw, HourlyThermostat Thermostat);
 
 internal readonly record struct HousingProfile(int Structure, int Vintage, int Fuel, int Tenure);
 
@@ -19,7 +20,7 @@ internal sealed record SpokaneInputs(SpokaneTract[] Tracts, SpokaneStock[] Stock
 
     internal const string HousingHeader = "tract_geoid,dimension,category,tract_estimate,city_estimate";
     internal const string PumaHeader = "tract_geoid,puma_geoid_2010,overlap_land,tract_land";
-    internal const string StockHeader = "building_id,puma_geoid_2010,weight,structure,vintage,heating_fuel,tenure,hvac,peak_kw";
+    internal const string StockHeader = "building_id,puma_geoid_2010,weight,structure,vintage,heating_fuel,tenure,hvac,peak_kw,weekday_thermostat_c,weekend_thermostat_c";
 
     internal static SpokaneInputs Load(string directory)
     {
@@ -126,8 +127,11 @@ internal sealed record SpokaneInputs(SpokaneTract[] Tracts, SpokaneStock[] Stock
                 "heat-pump" => true,
                 "other" => false,
                 _ => throw new FormatException($"Invalid HVAC classification for ResStock building {row[0]}."),
-            }, peak);
+            }, peak, new HourlyThermostat(ParseSetpoints(row[9]), ParseSetpoints(row[10])));
     }
+
+    private static float[] ParseSetpoints(string cell) =>
+        cell.Split('|').Select(value => (float)ParseNumber(value)).ToArray();
 
     private static SpokanePuma ParsePuma(string[] row)
     {

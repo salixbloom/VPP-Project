@@ -64,6 +64,7 @@ contributor would otherwise have to reverse-engineer from config files.
 | [0047](0047-device-communications.md) | Device link faults, dispatch admission, ramp and acknowledgement timing |
 | [0048](0048-telemetry-publisher.md) | Device reports, settlement intervals and broker backpressure |
 | [0049](0049-scenarios-and-checkpoints.md) | Scenario pacing, event branching and completed-step checkpoints |
+| [0050](0050-spokane-thermostat-profiles.md) | Households use ResStock thermostat profiles in Spokane |
 
 ## Adding a record
 

@@ -51,10 +51,11 @@ dotnet run --project src/Sim.CityBuilder -c Release -- --spokane data/cache/spok
 dotnet run --project src/Sim.CityBuilder -c Release -- --verify-spokane data/cache/spokane --out data/cache/spokane-city --seed 1
 ```
 
-The package contains `spokane.city`, `homes.csv`, and `grid.csv`. `spokane.city` uses the
-version 3 city format and includes deterministic household schedules with equal default weights
-for the four synthetic profiles. The ACS and ResStock calibration supplies the housing stock.
-Generate into a fresh directory when upgrading a version 2 package.
+The package contains `spokane.city`, `homes.csv`, and `grid.csv`. `spokane.city` now uses
+version 4 with hourly thermostat profiles from the assigned ResStock donors. Occupancy
+schedules retain their four deterministic profiles. The ACS and ResStock calibration
+supplies the housing stock. Generate into a fresh directory when upgrading an older package.
+Version 3 cities still load with their built-in archetype thermostat schedules.
 `homes.csv` joins its home IDs to the ACS tract, ResStock building
 and 2010 PUMA. It also records the detailed calibrated categories, donor proxy flags,
 simulation archetype index and design demand. `grid.csv` records one-based IDs, child ranges,
@@ -100,6 +101,100 @@ loading and constraints.
 The [nightly workflow](../.github/workflows/nightly.yml) caches the pinned inputs, rebuilds
 two identical packages, and audits the exported household and grid records against the source
 data with `scripts/validate-spokane.sh`.
+
+## EIA-930 demand for model validation
+
+Phase 1.13 starts with the Avista balancing authority (AVA) series for June 2021 and
+January 2024. The first command downloads the two checksum-pinned EIA balance files.
+The offline build writes 720 and 744 hourly records under the ignored data cache.
+
+~~~powershell
+$data = (Resolve-Path -LiteralPath data).Path
+$image = 'python@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f'
+$mount = "type=bind,source=$data,target=/data"
+docker run --rm --mount $mount --workdir /data $image python -B eia930.py download
+docker run --rm --network none --mount $mount --workdir /data $image python -B eia930.py build
+docker run --rm --network none --mount "$mount,readonly" --workdir /data $image python -B -m unittest -v check_eia930
+~~~
+
+The output files are data/cache/validation/ava-2021-06.csv and
+data/cache/validation/ava-2024-01.csv. Each row represents an hourly average, in
+kW, starting at utc_start. The source uses hour-ending labels. The builder
+subtracts one hour to align each value with the simulator's interval start,
+checks EIA's Pacific time labels, and rejects missing or duplicate hours.
+
+The load-shape comparison uses `demand_kw`, EIA's adjusted demand series.
+The builder also preserves reported_demand_kw and imputed_demand_kw. June required
+zero imputations. January had seven EIA-imputed hours on January 5, including a
+reported reading of −58,286,000 kW. The builder applies EIA's supplied values without
+additional substitutions. The [EIA-930 methodology and data-quality notes](https://www.eia.gov/electricity/930-content/about.html)
+and the published [2021 balance CSV](https://www.eia.gov/electricity/gridmonitor/sixMonthFiles/EIA930_BALANCE_2021_Jan_Jun.csv)
+and [2024 balance CSV](https://www.eia.gov/electricity/gridmonitor/sixMonthFiles/EIA930_BALANCE_2024_Jan_Jun.csv)
+document and supply the source data.
+
+## Spokane demand validation
+
+After a Release build of the solution, run these commands from the repository root in Bash.
+Both use Docker for the pinned source data and host .NET for the simulator.
+
+~~~bash
+bash scripts/validate-spokane.sh
+bash scripts/validate-demand.sh
+~~~
+
+The second command verifies the Avista and weather inputs, runs the dedicated
+`Sim.Validation.Tests` project, and writes the plotted report to
+`artifacts/validation/report/index.html`. The report includes machine-readable metrics,
+the complete matched hourly CSVs, and each day's local peak hours. The nightly workflow
+uploads the report on either outcome. The acceptance tests exit nonzero when a threshold
+fails. The validation project runs explicitly after source preparation and sits outside
+the regular solution build, coverage and mutation suites.
+
+The simulator runs the reference engine at one-second resolution with a 72-hour weather
+warm-up and no dispatch. It uses a seeded sample of the seed-1 Spokane city, with 384
+homes for each month and 192 for the annual run. Each of 71 tracts contributes at least
+one household and receives its full city population weight. Homes keep their city IDs,
+equipment, thermal archetypes and occupancy schedules. Each home uses its assigned ResStock
+donor thermostat profile. The report compares weighted residential net draw with the wider
+mixed-sector Avista balancing area. Each monthly
+series is divided by its own mean. Per-home annual electricity is the integral of
+positive net import at each meter, using all 8,760 UTC hours in 2021 and a fixed Spokane
+standard-time schedule. The monthly runs use the Spokane offset in effect in each month.
+
+The weather inputs use observed KGEG temperatures and actual NSRDB hourly mean irradiance,
+including the warm-up and interpolation edges. January 2024 uses 2024 weather.
+June 2021 and the annual run use 2021 weather. The additional NOAA files and NSRDB
+hourly slices have verified digests in `validation_weather.py`.
+
+| Check | Nightly criterion | Shared thermostat baseline | ResStock donor thermostats |
+| --- | --- | --- | --- |
+| June 2021 hourly shape | Pearson r ≥ 0.50 across 720 matched hours | 0.313, fail | 0.516, pass |
+| January 2024 hourly shape | Pearson r ≥ 0.50 across 744 matched hours | 0.640, pass | 0.906, pass |
+| Daily peak time | Median circular local-hour error ≤ 4 h in each month | June 2 h (22/30 days within 4 h), January 0 h (21/31), pass | June 2 h (24/30), January 1 h (26/31), pass |
+| Peak demand ratio | January ÷ June simulated monthly maximum in [0.75, 3.00] | 1.162, pass | 1.719, pass. Avista measured 1.058. |
+| Annual household import | 5,623–16,869 kWh/home | 15,247 kWh/home, pass | 16,768 kWh/home, pass. The result is 101 kWh below the upper limit. |
+
+Daily peak comparisons use the local start of an hourly interval. Exact ties select
+the earliest hour. The screens were fixed before scoring. A 0.50 correlation requires
+a positive hourly association while accounting for the difference in customer mix.
+The four-hour window checks the time of day. The broad seasonal range screens for
+implausible winter/summer contrasts. The annual range is 50%–150% of the approximately
+11,246 kWh/customer reported by the utility for Washington in 2021. It uses 2,647,569 MWh
+of residential sales divided by 235,424 average monthly residential customers.
+[Avista's Washington State Electric Annual Report](https://www.utc.wa.gov/sites/default/files/2022-05/NEW-AVA-2021-WA-Electric-Annual-Rpt-4-29-2022.pdf#page=19)
+
+The simulated June peak was June 6 at 17:00 PDT. KGEG reached just 12.8 °C that day.
+Avista peaked during the heat dome on June 29 at 16:00 PDT, when KGEG reached 42.2 °C.
+A separate one-second replay attributed 443,076 kW of June 6's 554,128 kW
+simulated peak to space heating. The peak begins when all archetypes switch
+to their shared 17:00 comfort setpoint. Space heating contributed zero at Avista's
+June 29 peak hour. These observations identify synchronized heating recovery
+as the reason to replace the shared schedule. The pinned ResStock baseline contains 379
+of 856 unweighted Spokane County donor records with no heating setpoint offset. Only 22
+donors specify an offset during any daytime period. After applying donor schedules,
+space heating in the original peak hour fell to 72,593 kW. The revised June peak
+occurred on June 29 at 18:00 PDT, two hours after Avista's heat-dome peak.
+See [0050](../docs/decisions/0050-spokane-thermostat-profiles.md) for schedule and clock details.
 
 ## Sources
 

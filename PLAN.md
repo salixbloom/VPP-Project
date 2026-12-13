@@ -370,7 +370,7 @@ Phase 3. See [0044](docs/decisions/0044-household-occupancy.md) for model limits
 - [x] Sample NREL ResStock archetypes for Spokane's PUMAs, weighted to match ACS tract totals. The four assigned household margins match in each tract. The audit recomputes proxy flags and reports the donor distributions at comparable source detail.
 - [x] Ingest NOAA Global Hourly weather for Spokane International (KGEG) and NREL NSRDB solar irradiance. The 2021 outputs contain UTC temperature observations and hourly mean GHI.
 - [ ] Optional: OpenStreetMap building footprints for home locations.
-- [x] Size synthetic substations, circuits and transformers to the assigned design peaks. The Spokane package contains the version 3 binary city with synthetic occupancy schedules, household data, and ratings.
+- [x] Size synthetic substations, circuits and transformers to the assigned design peaks. The Spokane package contains the version 4 binary city with synthetic occupancy schedules, donor thermostat profiles, household data, and ratings.
 - [x] Source download and normalization scripts in `data/`. Inputs are cached and git-ignored, and normalized outputs rebuild offline.
 
 **Tests:**
@@ -453,14 +453,19 @@ See [0045](docs/decisions/0045-weather-sampling.md) for source interpretation, t
 
 ### 1.13 Validation against reality
 
-- [ ] Compare the normalized load shape of the simulated city with EIA-930 hourly demand for Avista's balancing area, especially for June 2021 and January 2024.
-- [ ] Sanity ranges: annual kWh per home, daily peak timing, winter vs summer peak ratio.
+The [historical demand report](data/README.md#spokane-demand-validation) compares the seed-1
+Spokane city with Avista's hourly EIA-930 demand. ResStock donor thermostat profiles eliminated
+the shared recovery setting responsible for the cool-day June spike. The historical comparison
+passes all six checks with the original thresholds. See [0050](docs/decisions/0050-spokane-thermostat-profiles.md).
+
+- [x] Compare the normalized load shape of the simulated city with EIA-930 hourly demand for Avista's balancing area for June 2021 and January 2024.
+- [x] Check annual kWh per home, daily peak timing, and the winter-to-summer peak ratio.
 
 **Tests (`Validation` category, nightly):**
-- [ ] Correlation between simulated and real normalized hourly shapes above a set threshold for each validation period.
-- [ ] Simulated daily peak hour within a set window of the real one.
-- [ ] Annual energy per home within the expected range.
-- [ ] Results written to a report artifact with plots, so drift over time is visible.
+- [x] Correlation at least 0.50 in both periods. June 2021 measured 0.516 and January 2024 measured 0.906.
+- [x] Median daily peak error at most four hours in each period. Measured two hours in June and one hour in January.
+- [x] Annual household import within 50%–150% of the 2021 Washington Avista residential benchmark. Measured 16,768 kWh per home against 11,246 kWh per customer.
+- [x] Write the results, figures and matched data to the nightly report artifact, including on a failed acceptance check.
 
 ### 1.14 Event-driven engine
 

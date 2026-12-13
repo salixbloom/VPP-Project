@@ -41,6 +41,8 @@ public sealed class ReferenceEngine
     private readonly Action<int> _stepRegion;
     private readonly ulong _seed;
     private readonly int _utcOffsetSeconds;
+    private readonly int _thermostatWeekOffsetSeconds;
+    private int _thermostatHourOfWeek;
 
     /// <summary>
     /// Per-device model parameters, built once at construction and indexed
@@ -120,6 +122,7 @@ public sealed class ReferenceEngine
     /// <param name="communications">An optional device link attached to this run.</param>
     /// <param name="gridObserver">An optional receiver for completed grid roll-ups.</param>
     /// <param name="weather">Optional weather sampled once before any regions start.</param>
+    /// <param name="epochDayUtc">Weekday of the UTC date used with the schedule offset. Defaults to Monday for undated runs.</param>
     public ReferenceEngine(
         SimState state,
         RegionPartition? partition = null,
@@ -128,7 +131,8 @@ public sealed class ReferenceEngine
         int utcOffsetSeconds = -8 * 3600,
         DeviceCommunications? communications = null,
         IGridObserver? gridObserver = null,
-        IWeatherSource? weather = null)
+        IWeatherSource? weather = null,
+        DayOfWeek epochDayUtc = DayOfWeek.Monday)
     {
         ArgumentNullException.ThrowIfNull(state);
 
@@ -142,6 +146,12 @@ public sealed class ReferenceEngine
         _weather = weather;
         _seed = seed;
         _utcOffsetSeconds = utcOffsetSeconds;
+        if ((uint)epochDayUtc > (uint)DayOfWeek.Saturday)
+        {
+            throw new ArgumentOutOfRangeException(nameof(epochDayUtc));
+        }
+
+        _thermostatWeekOffsetSeconds = (((int)epochDayUtc + 6) % 7) * ThermostatSchedule.SecondsPerDay;
         _state = state;
         _partition = partition ?? RegionPartition.PerCircuit(state.City);
         _partition.Validate(state.City);
@@ -226,6 +236,12 @@ public sealed class ReferenceEngine
         _stepSeconds = stepSeconds;
         long endSeconds = checked(_state.SimTimeSeconds + stepSeconds);
         SampleWeather();
+        if (!_state.City.Thermostats.IsEmpty)
+        {
+            const int WeekSeconds = 7 * ThermostatSchedule.SecondsPerDay;
+            long secondOfWeek = (_state.SimTimeSeconds % WeekSeconds + _utcOffsetSeconds + _thermostatWeekOffsetSeconds) % WeekSeconds;
+            _thermostatHourOfWeek = (int)((secondOfWeek + WeekSeconds) % WeekSeconds) / 3600;
+        }
         _communications?.BeforeStep(_state.SimTimeSeconds, _deviceSpecs);
 
         // Steps 2-6 per region, in parallel. Each region writes only its own home range and its own
@@ -401,6 +417,7 @@ public sealed class ReferenceEngine
                 {
                     DeviceKind.BaseLoad => BaseLoadPowerKw(archetype, homeIds[home], simTime),
                     DeviceKind.HeatPump => HvacPowerKw(
+                        home,
                         archetype,
                         indoorC[home],
                         modes[home],
@@ -462,6 +479,7 @@ public sealed class ReferenceEngine
     /// </para>
     /// </summary>
     /// <param name="archetype">The home's archetype.</param>
+    /// <param name="home">Home ordinal used to select its thermostat.</param>
     /// <param name="indoorC">Indoor temperature at the start of the step.</param>
     /// <param name="mode">Thermostat mode carried from the previous step.</param>
     /// <param name="outdoorC">Outdoor temperature.</param>
@@ -469,6 +487,7 @@ public sealed class ReferenceEngine
     /// <param name="internalGainKw">Heat added by occupants.</param>
     /// <returns>Electrical draw, kW.</returns>
     private float HvacPowerKw(
+        int home,
         HomeArchetype archetype,
         float indoorC,
         HvacMode mode,
@@ -482,11 +501,18 @@ public sealed class ReferenceEngine
             mode,
             outdoorC,
             internalGainKw,
-            simTime,
-            _utcOffsetSeconds,
+            ThermostatAt(home, archetype, simTime),
             _stepSeconds);
 
         return result.Hvac.ElectricalKw;
+    }
+
+    private SetpointWindow ThermostatAt(int home, HomeArchetype archetype, long simTime)
+    {
+        City city = _state.City;
+        return city.Thermostats.IsEmpty
+            ? archetype.Schedule.At(simTime, _utcOffsetSeconds)
+            : city.Thermostats[city.HomeThermostatIndex[home]].At(_thermostatHourOfWeek);
     }
 
     /// <summary>
@@ -771,8 +797,7 @@ public sealed class ReferenceEngine
                 modes[home],
                 outdoorC,
                 _internalGainKw[home],
-                simTime,
-                _utcOffsetSeconds,
+                ThermostatAt(home, archetype, simTime),
                 _stepSeconds);
 
             indoorC[home] = result.IndoorC;
