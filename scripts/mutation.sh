@@ -36,17 +36,10 @@ fi
 # (203 killed / 43 survived) with all three. scripts/coverage.sh had the same flaw and was fixed
 # first; this one was missed.
 #
-# PLAN.md 0.7 names Sim.Core AND Sim.Grid. Only Sim.Core can run today: Sim.Grid contains nothing
-# but AssemblyMarker and Sim.Grid.Tests contains no tests, so Stryker exits 1 with "No test
-# detected" - which would fail nightly every night for a reason unrelated to the code. Sim.Grid is
-# therefore configured but skipped until PLAN.md 1.x gives it logic and tests, and the skip is
-# LOUD: see the check below, which fails if a skipped project has quietly gained tests.
+# PLAN.md 0.7 gates both model assemblies. Sim.Grid gained its test suite in Phase 1.9.
 TARGETS=(
   "src/Sim.Core:../../tests/Sim.Core.Tests/Sim.Core.Tests.csproj,../../tests/Sim.CityBuilder.Tests/Sim.CityBuilder.Tests.csproj,../../tests/Tests.Shared.Tests/Tests.Shared.Tests.csproj"
-)
-
-PENDING=(
-  "src/Sim.Grid:tests/Sim.Grid.Tests"
+  "src/Sim.Grid:../../tests/Sim.Grid.Tests/Sim.Grid.Tests.csproj"
 )
 
 failed=0
@@ -81,19 +74,6 @@ for entry in "${TARGETS[@]}"; do
     failed=1
   fi
   echo "::endgroup::"
-done
-
-# A pending project that has gained tests should be promoted, not left silently unmutated.
-for entry in "${PENDING[@]}"; do
-  IFS=':' read -r project_dir test_dir <<< "$entry"
-
-  if grep -rqE "\[Fact\]|\[Theory\]" "$root/$test_dir" --include="*.cs" 2>/dev/null; then
-    echo "FAIL $test_dir now contains tests, so $project_dir is no longer legitimately skipped." >&2
-    echo "     Move it from PENDING to TARGETS in this script." >&2
-    failed=1
-  else
-    echo "skip $project_dir: $test_dir has no tests yet (PLAN.md 1.x)"
-  fi
 done
 
 if [ "$attempted" -eq 0 ]; then

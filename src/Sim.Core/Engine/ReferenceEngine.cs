@@ -1,4 +1,5 @@
 using Sim.Core.Cities;
+using Sim.Core.Communications;
 using Sim.Core.Devices;
 using Sim.Core.Random;
 using Sim.Core.Thermal;
@@ -21,10 +22,8 @@ namespace Sim.Core.Engine;
 /// </para>
 /// <para>
 /// <b>Most steps are stubs at 1.2, and deliberately so.</b> Weather is 1.8, occupants 1.6, device
-/// physics and local control 1.3-1.4, dispatch 3.x, grid checks 1.9, publishing 1.11. Writing
-/// placeholder physics here would invent behaviour those sections are supposed to derive, and it
-/// would be indistinguishable from the real thing once written. What 1.2 does implement in full is
-/// the part it owns: the frame, the parallel decomposition, and aggregation.
+/// physics and local control 1.3-1.4, command execution 1.10, grid checks 1.9, and publishing 1.11.
+/// The reference engine owns the frame, the parallel decomposition and aggregation.
 /// </para>
 /// </summary>
 public sealed class ReferenceEngine
@@ -38,6 +37,8 @@ public sealed class ReferenceEngine
     private const float AmbientIndoorC = 15.0f;
 
     private readonly SimState _state;
+    private readonly DeviceCommunications? _communications;
+    private readonly IGridObserver? _gridObserver;
     private readonly RegionPartition _partition;
     private readonly ParallelOptions _parallelOptions;
     private readonly Action<int> _stepRegion;
@@ -87,15 +88,26 @@ public sealed class ReferenceEngine
     /// Local offset from UTC, for thermostat schedules and load profiles. Spokane standard time is
     /// -28800. Explicit because decision 0003 makes sim time UTC while people live by a wall clock.
     /// </param>
+    /// <param name="communications">An optional device link attached to this run.</param>
+    /// <param name="gridObserver">An optional receiver for completed grid roll-ups.</param>
     public ReferenceEngine(
         SimState state,
         RegionPartition? partition = null,
         int maxDegreeOfParallelism = -1,
         ulong seed = 1,
-        int utcOffsetSeconds = -8 * 3600)
+        int utcOffsetSeconds = -8 * 3600,
+        DeviceCommunications? communications = null,
+        IGridObserver? gridObserver = null)
     {
         ArgumentNullException.ThrowIfNull(state);
 
+        if (communications is not null && !ReferenceEquals(communications.State, state))
+        {
+            throw new ArgumentException("Communications must belong to this simulation state.", nameof(communications));
+        }
+
+        _communications = communications;
+        _gridObserver = gridObserver;
         _seed = seed;
         _utcOffsetSeconds = utcOffsetSeconds;
         _state = state;
@@ -154,9 +166,16 @@ public sealed class ReferenceEngine
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(stepSeconds);
 
+        if (_communications is not null && stepSeconds != 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(stepSeconds), "Device communications use the one-second reference step.");
+        }
+
         // Published to the region kernel before any worker starts, so the parallel phase has a
         // happens-before edge on this write and every region integrates over the same duration.
         _stepSeconds = stepSeconds;
+        long endSeconds = checked(_state.SimTimeSeconds + stepSeconds);
+        _communications?.BeforeStep(_state.SimTimeSeconds, _deviceSpecs);
 
         // Steps 1-6 per region, in parallel. Each region writes only its own home range and its own
         // transformer slots, so there are no locks and no false sharing (decision 0006).
@@ -186,12 +205,12 @@ public sealed class ReferenceEngine
         RollUpCircuitsAndSubstations();
 
         // Step 8.
-        RunGridChecks();
+        _gridObserver?.Observe(endSeconds, stepSeconds, _state.TransformerNetKw,
+            _state.CircuitNetKw, _state.SubstationNetKw);
 
-        // Step 9.
-        DecideWhatToReport();
-
-        _state.SimTimeSeconds += stepSeconds;
+        _state.SimTimeSeconds = endSeconds;
+        _communications?.AfterStep(endSeconds);
+        // The host observes this completed boundary and selects reports for step 9.
     }
 
     /// <summary>Advances several steps.</summary>
@@ -498,12 +517,41 @@ public sealed class ReferenceEngine
         }
     }
 
-    /// <summary>
-    /// Step 4. <b>Stub:</b> VPP dispatch arrives in Phase 3. Its position matters even while empty:
-    /// it comes after local control so an override wins, and before physics so the override is what
-    /// gets integrated.
-    /// </summary>
-    private static void ApplyDispatchOverrides(RegionRange homes) => _ = homes;
+    /// <summary>Applies admitted battery requests and ramps before physics integrates their power.</summary>
+    private void ApplyDispatchOverrides(RegionRange homes)
+    {
+        if (_communications is not { HasDispatch: true } communications)
+        {
+            return;
+        }
+
+        long now = _state.SimTimeSeconds;
+        IReadOnlyList<DeviceTable> tables = _state.City.Devices;
+        for (int tableIndex = 0; tableIndex < tables.Count; tableIndex++)
+        {
+            DeviceTable table = tables[tableIndex];
+            if (table.Kind != DeviceKind.Battery)
+            {
+                continue;
+            }
+
+            ReadOnlySpan<int> batteryHomes = table.HomeIndices;
+            float[] power = _state.DevicesWritable[tableIndex].PowerKwWritable;
+            for (int row = 0; row < batteryHomes.Length; row++)
+            {
+                int home = batteryHomes[row];
+                if (home >= homes.End)
+                {
+                    break;
+                }
+
+                if (home >= homes.Start)
+                {
+                    power[row] = communications.OverridePower(tableIndex, row, now, power[row]);
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// Step 5. <b>Implemented</b> for indoor temperature, battery state of charge and tank
@@ -588,7 +636,7 @@ public sealed class ReferenceEngine
 
                 if (table.Kind == DeviceKind.Battery)
                 {
-                    IntegrateBattery((BatterySpec)_deviceSpecs[t][i]!, state, i);
+                    IntegrateBattery((BatterySpec)_deviceSpecs[t][i]!, state, t, i);
                 }
                 else
                 {
@@ -601,8 +649,9 @@ public sealed class ReferenceEngine
     /// <summary>Applies one step of charge or discharge to a battery's state of charge.</summary>
     /// <param name="spec">The battery's precomputed parameters.</param>
     /// <param name="state">That table's per-tick state.</param>
+    /// <param name="tableIndex">The battery table within the city.</param>
     /// <param name="index">Row within the table.</param>
-    private void IntegrateBattery(BatterySpec spec, DeviceState state, int index)
+    private void IntegrateBattery(BatterySpec spec, DeviceState state, int tableIndex, int index)
     {
         if (spec.CapacityKwh <= 0.0)
         {
@@ -622,6 +671,7 @@ public sealed class ReferenceEngine
         // the energy actually moved - a conservation break that step 6 would then propagate all
         // the way to the substation.
         state.PowerKwWritable[index] = result.PowerKw;
+        _communications?.RecordBatteryPower(tableIndex, index, result.PowerKw);
     }
 
     /// <summary>Applies one step of heating or standing loss to a tank.</summary>
@@ -762,21 +812,6 @@ public sealed class ReferenceEngine
         }
     }
 
-    /// <summary>
-    /// Step 8. <b>Stub:</b> <c>PLAN.md</c> 1.9 owns the grid layer and its limits, and
-    /// <c>Sim.Grid</c> is empty.
-    /// </summary>
-    private static void RunGridChecks()
-    {
-    }
-
-    /// <summary>
-    /// Step 9. <b>Stub:</b> <c>PLAN.md</c> 1.11 owns the publisher and decision 0009 its
-    /// report-by-exception rule.
-    /// </summary>
-    private static void DecideWhatToReport()
-    {
-    }
 }
 
 /// <summary>

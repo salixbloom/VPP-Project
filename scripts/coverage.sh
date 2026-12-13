@@ -55,7 +55,10 @@ mkdir -p "$out"
 #   Contracts        97.67 line / 100   branch  -> gate 88
 #   Tests.Shared     86.19 line / 87.69 branch  -> gate 80  (was 72 before TestCityBuilder)
 #   Sim.CityBuilder  82.43 line / 87.09 branch  -> gate 75  (newly gated)
+# Measured 2026-12-12 in Phase 1.9:
+#   Sim.Grid         98.07 line / 90.62 branch  -> gate 85
 THRESHOLDS=(
+  "Sim.Grid:85:Sim.Grid.Tests"
   "Sim.Core:85:Sim.Core.Tests Sim.CityBuilder.Tests Tests.Shared.Tests"
   "Contracts:88:Contracts.Tests Tests.Shared.Tests"
   "Tests.Shared:80:Tests.Shared.Tests"
@@ -66,7 +69,6 @@ THRESHOLDS=(
 MEASURE_ONLY=(
   "Sim.Host:Sim.Host.Tests"
   "Vpp.Ingest:Vpp.Ingest.Tests"
-  "Sim.Grid:Sim.Grid.Tests"
   "Sim.Weather:Sim.Weather.Tests"
 )
 
