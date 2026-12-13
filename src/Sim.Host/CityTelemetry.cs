@@ -101,6 +101,28 @@ internal sealed class CityTelemetry(SimState state, DeviceCommunications communi
         }
     }
 
+    internal void WriteCheckpoint(BinaryWriter writer)
+    {
+        CheckpointColumns.Write<double>(writer, _importKwh);
+        CheckpointColumns.Write<double>(writer, _exportKwh);
+        foreach (DeviceReport report in _devices)
+        {
+            DeviceCheckpoint.Write(writer, report.LastSent);
+            writer.Write(report.LastPublished);
+        }
+    }
+
+    internal void ReadCheckpoint(BinaryReader reader)
+    {
+        CheckpointColumns.Read(reader, _importKwh.AsSpan());
+        CheckpointColumns.Read(reader, _exportKwh.AsSpan());
+        foreach (ref DeviceReport report in _devices.AsSpan())
+        {
+            report.LastSent = DeviceCheckpoint.ReadObservation(reader);
+            report.LastPublished = reader.ReadInt64();
+        }
+    }
+
     private void AccumulateMeters(ReadOnlySpan<float> load)
     {
         for (int home = 0; home < load.Length; home++)

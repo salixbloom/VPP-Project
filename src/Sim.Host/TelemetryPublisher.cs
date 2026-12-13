@@ -40,23 +40,28 @@ internal sealed partial class TelemetryPublisher : BackgroundService
     private readonly IConfiguration _config;
     private readonly PublishLog _log;
     private readonly PublishLag _lag;
+    private readonly IHostApplicationLifetime _lifetime;
 
     private ulong _sequence;
     private long _simTimeSeconds;
 
     public TelemetryPublisher(
-        ILogger<TelemetryPublisher> logger, IConfiguration config, PublishLog log, PublishLag lag)
+        ILogger<TelemetryPublisher> logger, IConfiguration config, PublishLog log, PublishLag lag,
+        IHostApplicationLifetime lifetime)
     {
         _logger = logger;
         _config = config;
         _log = log;
         _lag = lag;
+        _lifetime = lifetime;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        string? scenarioPath = _config["SIM_SCENARIO_PATH"];
         string? cityPath = _config["SIM_CITY_PATH"];
-        CityRun? city = string.IsNullOrWhiteSpace(cityPath) ? null : CityRun.Load(cityPath, _config["SIM_GRID_PATH"], _lag);
+        CityRun? city = !string.IsNullOrWhiteSpace(scenarioPath) ? CityRun.LoadScenario(scenarioPath, _lag)
+            : string.IsNullOrWhiteSpace(cityPath) ? null : CityRun.Load(cityPath, _config["SIM_GRID_PATH"], _lag);
         string host = _config["MQTT_BROKER_HOST"] ?? "localhost";
         int port = int.TryParse(_config["MQTT_BROKER_PORT"], out int p) ? p : 1883;
 
@@ -97,13 +102,18 @@ internal sealed partial class TelemetryPublisher : BackgroundService
             await client.DisconnectAsync(cancellationToken: CancellationToken.None)
                 .ConfigureAwait(false);
         }
+
+        if (city?.Finished == true)
+        {
+            _lifetime.StopApplication();
+        }
     }
 
     private async Task PublishCityAsync(CityRun city, IMqttClient client, MqttClientOptions options,
         string host, int port, CancellationToken stoppingToken)
     {
         client.ApplicationMessageReceivedAsync += args => HandleDispatchAsync(city, args.ApplicationMessage);
-        using PeriodicTimer timer = new(TimeSpan.FromSeconds(1));
+        using PeriodicTimer? timer = city.CreateTimer(TimeProvider.System);
         bool subscribed = false;
 
         async Task Send(MqttApplicationMessage message, CancellationToken token) =>
@@ -138,9 +148,15 @@ internal sealed partial class TelemetryPublisher : BackgroundService
                 catch (Exception exception) when (exception is IOException or MqttCommunicationException)
                 {
                     LogRetryPending(_lag.Snapshot().PendingMessages, exception);
+                    if (timer is null)
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken).ConfigureAwait(false);
+                    }
                 }
             }
-            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
+            while (!city.Finished && (timer is null
+                ? !stoppingToken.IsCancellationRequested
+                : await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false)));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {

@@ -375,6 +375,12 @@
           "OpenTelemetry.Instrumentation.Runtime": "[1.21.0, )"
         }
       },
+      "sim.citybuilder": {
+        "type": "Project",
+        "dependencies": {
+          "Sim.Core": "[1.0.0, )"
+        }
+      },
       "sim.core": {
         "type": "Project"
       },
@@ -390,6 +396,7 @@
           "Contracts": "[1.0.0, )",
           "MQTTnet": "[5.2.0.1603, )",
           "ServiceDefaults": "[1.0.0, )",
+          "Sim.CityBuilder": "[1.0.0, )",
           "Sim.Core": "[1.0.0, )",
           "Sim.Grid": "[1.0.0, )",
           "Sim.Weather": "[1.0.0, )"

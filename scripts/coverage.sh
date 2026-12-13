@@ -58,8 +58,8 @@ mkdir -p "$out"
 # Measured 2026-12-12 in Phase 1.9:
 #   Sim.Grid         98.07 line / 90.62 branch  -> gate 85
 THRESHOLDS=(
-  "Sim.Grid:85:Sim.Grid.Tests"
-  "Sim.Core:85:Sim.Core.Tests Sim.CityBuilder.Tests Tests.Shared.Tests"
+  "Sim.Grid:85:Sim.Grid.Tests Sim.Host.Tests"
+  "Sim.Core:85:Sim.Core.Tests Sim.CityBuilder.Tests Tests.Shared.Tests Sim.Host.Tests"
   "Contracts:88:Contracts.Tests Tests.Shared.Tests"
   "Tests.Shared:80:Tests.Shared.Tests"
   "Sim.CityBuilder:75:Sim.CityBuilder.Tests"

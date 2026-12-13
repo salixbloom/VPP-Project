@@ -51,9 +51,11 @@ public sealed class WeatherExtreme : IWeatherSource
     public long EndSeconds { get; }
 
     /// <inheritdoc />
-    public WeatherSample Sample(long simTimeSeconds)
+    public WeatherSample Sample(long simTimeSeconds) => Apply(_baseline.Sample(simTimeSeconds), simTimeSeconds);
+
+    /// <summary>Applies the event to a sample already taken at this simulation second.</summary>
+    public WeatherSample Apply(WeatherSample baseline, long simTimeSeconds)
     {
-        WeatherSample baseline = _baseline.Sample(simTimeSeconds);
         if (simTimeSeconds < StartSeconds || simTimeSeconds >= EndSeconds)
         {
             return baseline;
