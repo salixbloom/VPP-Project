@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
+using Sim.Core.Thermal;
 
 namespace Sim.Core.Cities;
 
@@ -46,27 +47,9 @@ public static class CityFile
     /// </summary>
     private static ReadOnlySpan<byte> Magic => "SPOKVPPC"u8;
 
-    /// <summary>
-    /// The format version. <b>Increment on any layout change</b>, and expect stored cities and
-    /// golden files to need regenerating when you do.
-    /// <para>
-    /// There is deliberately no backward-compatible reader: <c>PLAN.md</c> 1.1 asks that "loading a
-    /// file with the wrong version fails with a clear error", not that old files keep working. A
-    /// city is cheap to regenerate from its parameters and seed, so silently reading a stale layout
-    /// would trade a loud failure for a quiet wrong answer.
-    /// </para>
-    /// </summary>
-    /// <summary>
-    /// Format version.
-    /// <list type="bullet">
-    /// <item><b>2</b> added the per-home archetype column, for 1.3's thermal model.</item>
-    /// <item><b>3</b> adds the per-home household schedule column, for 1.6's occupants.</item>
-    /// </list>
-    /// There is deliberately no upgrade path between versions: a city is a pure function of its
-    /// parameters and seed (decision 0038), so regenerating is cheaper and safer than migrating,
-    /// and the version check says so.
-    /// </summary>
-    public const int CurrentVersion = 3;
+    /// <summary>Format version for cities with hourly household thermostat profiles.</summary>
+    public const int CurrentVersion = 4;
+    private const int OccupancyVersion = 3;
 
     /// <summary>Writes a city. The bytes are fully determined by the city's contents.</summary>
     /// <param name="stream">Destination, written from the current position.</param>
@@ -78,7 +61,7 @@ public static class CityFile
         ThrowIfBigEndian();
 
         stream.Write(Magic);
-        WriteInt32(stream, CurrentVersion);
+        WriteInt32(stream, city.Thermostats.IsEmpty ? OccupancyVersion : CurrentVersion);
 
         // Counts first, so the reader can allocate each column exactly once at its final size
         // rather than growing buffers.
@@ -111,6 +94,18 @@ public static class CityFile
             WriteDoubleArray(stream, table.CapacityKwh);
             WriteBoolArray(stream, table.Enrolled);
         }
+
+        if (!city.Thermostats.IsEmpty)
+        {
+            WriteInt32(stream, city.Thermostats.Length);
+            foreach (HourlyThermostat profile in city.Thermostats)
+            {
+                WriteSingleArray(stream, profile.Weekday);
+                WriteSingleArray(stream, profile.Weekend);
+            }
+
+            WriteInt32Array(stream, city.HomeThermostatIndex);
+        }
     }
 
     /// <summary>Reads a city written by <see cref="Write"/>.</summary>
@@ -134,13 +129,11 @@ public static class CityFile
         }
 
         int version = ReadInt32(stream, "version");
-        if (version != CurrentVersion)
+        if (version is not (OccupancyVersion or CurrentVersion))
         {
             throw new CityFileFormatException(
-                $"City file version {version} cannot be read; this build writes and reads version " +
-                $"{CurrentVersion}. Regenerate the city from its parameters and seed - there is no " +
-                "backward-compatible reader by design, because loading a stale layout would be a " +
-                "quiet wrong answer rather than a loud failure.");
+                $"City file version {version} cannot be read. This build supports versions {OccupancyVersion} and " +
+                $"{CurrentVersion}. Regenerate the city from its parameters and seed.");
         }
 
         int homeCount = ReadCount(stream, "home count");
@@ -189,6 +182,38 @@ public static class CityFile
                 ReadBoolArray(stream, count, $"device table {i} enrolled"));
         }
 
+        HourlyThermostat[]? profiles = null;
+        int[]? homeThermostatIndex = null;
+        if (version == CurrentVersion)
+        {
+            int count = ReadCount(stream, "thermostat profile count");
+            if (count == 0 || count > homeCount)
+            {
+                throw new CityFileFormatException("The thermostat profile count must be between one and the home count.");
+            }
+
+            profiles = new HourlyThermostat[count];
+            for (int profile = 0; profile < count; profile++)
+            {
+                float[] weekday = ReadSingleArray(stream, HourlyThermostat.ValuesPerDay, "weekday thermostat");
+                float[] weekend = ReadSingleArray(stream, HourlyThermostat.ValuesPerDay, "weekend thermostat");
+                try
+                {
+                    profiles[profile] = new HourlyThermostat(weekday, weekend);
+                }
+                catch (ArgumentException error)
+                {
+                    throw new CityFileFormatException($"Invalid thermostat profile {profile}.", error);
+                }
+            }
+
+            homeThermostatIndex = ReadInt32Array(stream, homeCount, "home thermostat index");
+            if (homeThermostatIndex.Any(index => (uint)index >= (uint)count))
+            {
+                throw new CityFileFormatException("A home thermostat index is outside the profile table.");
+            }
+        }
+
         return new City(
             homeIds,
             homeTransformerIndex,
@@ -200,7 +225,9 @@ public static class CityFile
             devices,
             substationCount,
             homeArchetypeIndex,
-            homeScheduleIndex);
+            homeScheduleIndex,
+            profiles,
+            homeThermostatIndex);
     }
 
     /// <summary>Writes a city to a file, replacing any existing one.</summary>

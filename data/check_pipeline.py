@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from puma import puma_shares
-from resstock import build_candidates
+from resstock import THERMOSTAT_FIELDS, build_candidates, thermostat_hours
 from solar import HOURS, START_UTC, hourly_ghi
 from spokane import verify
 from tract_housing import city_household_counts, city_housing_shares, read_acs, round_counts, tract_rows
@@ -80,16 +80,34 @@ class SpokaneInputs(unittest.TestCase):
             file.write_text(
                 "bldg_id,in.county,in.puma,weight,in.geometry_building_type_recs,"
                 "in.vintage_acs,in.heating_fuel,in.tenure,in.hvac_heating_type,"
-                "out.electricity.summer.peak.kw,out.electricity.winter.peak.kw\n"
+                "out.electricity.summer.peak.kw,out.electricity.winter.peak.kw,"
+                + ",".join(THERMOSTAT_FIELDS) + "\n"
                 "2,G5300630,G53010502,252.3,Single-Family Detached,<1940,Electricity,Not Available,"
-                "Ducted Heat Pump,3.2,7.5\n"
+                "Ducted Heat Pump,3.2,7.5,68F,No,0F,None,77F,No,0F,None\n"
                 "3,G5300610,G53011703,252.3,Single-Family Detached,<1940,Electricity,Owner,"
-                "Ducted Heating,2.3,9.4\n",
+                "Ducted Heating,2.3,9.4,68F,No,0F,None,77F,No,0F,None\n",
                 encoding="utf-8",
             )
+            constant = "|".join(("20.000", "25.000") * 24)
             self.assertEqual(build_candidates(file),
                              [(2, "5310502", Decimal("252.3"), "Single-Family Detached", "<1940",
-                               "Electricity", "", "heat-pump", Decimal("7.5"))])
+                               "Electricity", "", "heat-pump", Decimal("7.5"), constant, constant)])
+
+    def test_resstock_thermostats_follow_donor_shift_and_weekend(self):
+        row = {
+            "in.heating_setpoint": "68F", "in.heating_setpoint_has_offset": "Yes",
+            "in.heating_setpoint_offset_magnitude": "6F", "in.heating_setpoint_offset_period": "Day and Night -2h",
+            "in.cooling_setpoint": "77F", "in.cooling_setpoint_has_offset": "Yes",
+            "in.cooling_setpoint_offset_magnitude": "2F", "in.cooling_setpoint_offset_period": "Night Setback",
+        }
+        weekday, weekend = (tuple(map(Decimal, profile.split("|"))) for profile in thermostat_hours(row))
+        self.assertEqual((weekday[6 * 2], weekday[7 * 2], weekday[14 * 2], weekday[15 * 2]),
+                         (20, Decimal("16.667"), Decimal("16.667"), 20))
+        self.assertEqual(weekend[8 * 2], 20)
+        self.assertEqual((weekday[6 * 2 + 1], weekday[7 * 2 + 1]), (Decimal("23.889"), 25))
+        row["in.cooling_setpoint_offset_period"] = "Unrecognized"
+        with self.assertRaisesRegex(ValueError, "offset period"):
+            thermostat_hours(row)
 
     def test_noaa_prefers_metar_and_drops_missing_or_suspect_temperatures(self):
         with TemporaryDirectory() as directory:

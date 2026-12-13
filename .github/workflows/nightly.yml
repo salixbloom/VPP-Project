@@ -3,12 +3,7 @@ name: Nightly
 # PLAN.md 0.2, nightly tier: full benchmarks with regression comparison, Stryker
 # mutation testing, and the large Equivalence / Statistical / Validation suites.
 #
-# HONEST STATUS: this workflow is a SKELETON. Every category it targets is
-# currently empty, and two of the three jobs PLAN.md asks for cannot exist yet:
-#   - Stryker needs the config from PLAN.md 0.7.
-#   - Benchmark regression needs benchmarks and a stored baseline (PLAN.md 1.15).
-# It is committed now so the schedule, permissions and wiring are settled, and so
-# the TODOs live next to the thing they block rather than in a tracker.
+# Spokane validation runs after the pinned inputs and city have been verified.
 
 on:
   schedule:
@@ -53,23 +48,28 @@ jobs:
       - name: Build
         run: dotnet build SpokaneVpp.sln --no-restore --configuration Release
 
-      # Everything, including the Docker-dependent categories. No filter at all,
-      # so nothing is silently skipped. No --ignore-exit-code: the repo has real
-      # tests, so "zero tests ran" here would be a genuine regression.
-      - name: Test (everything)
+      - name: Test (solution categories)
         run: dotnet test SpokaneVpp.sln --no-build --configuration Release
 
       - name: Cache pinned Spokane source inputs
         uses: actions/cache@v6
         with:
           path: data/raw
-          key: spokane-1.7-${{ hashFiles('data/spokane.py', 'data/solar.py') }}
+          key: spokane-data-${{ hashFiles('data/spokane.py', 'data/solar.py', 'data/eia930.py', 'data/validation_weather.py') }}
 
       - name: Validate the Spokane city against the source data
         run: bash scripts/validate-spokane.sh
 
-      # TODO(PLAN.md 1.13): the Validation suite writes a report artifact with
-      # plots so drift over time is visible. Upload it here once it exists.
+      - name: Compare historical Spokane demand with Avista
+        run: bash scripts/validate-demand.sh
+
+      - name: Upload plotted demand validation report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: spokane-demand-validation
+          path: artifacts/validation/report/
+          if-no-files-found: warn
 
   mutation:
     name: Mutation testing (Stryker)

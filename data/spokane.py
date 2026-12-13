@@ -50,9 +50,9 @@ def verify(path, digest, name):
             raise ValueError(f"{name}: input differs from the pinned source (SHA-256 mismatch)")
 
 
-def download(raw):
+def download(raw, sources=SOURCES):
     raw.mkdir(parents=True, exist_ok=True)
-    for name, url, digest in SOURCES:
+    for name, url, digest in sources:
         destination = raw / name
         if destination.exists():
             verify(destination, digest, name)
@@ -101,7 +101,7 @@ def build(raw, output):
               ["tract_geoid", "dimension", "category", "tract_estimate", "city_estimate"], housing)
     write_csv(output / "resstock-candidates.csv",
               ["building_id", "puma_geoid_2010", "weight", "structure", "vintage",
-               "heating_fuel", "tenure", "hvac", "peak_kw"], candidates)
+               "heating_fuel", "tenure", "hvac", "peak_kw", "weekday_thermostat_c", "weekend_thermostat_c"], candidates)
     write_csv(output / "tract-pumas.csv",
               ["tract_geoid", "puma_geoid_2010", "overlap_land", "tract_land"], pumas)
     write_csv(output / "kgeg-temperature.csv", ["utc", "outdoor_c"], temperature)

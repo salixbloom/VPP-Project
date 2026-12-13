@@ -1,7 +1,73 @@
 """Read Spokane County's Washington ResStock baseline candidates."""
 
 import csv
+import re
 from decimal import Decimal, InvalidOperation
+
+
+THERMOSTAT_FIELDS = tuple(
+    f"in.{mode}_setpoint{suffix}"
+    for mode in ("heating", "cooling")
+    for suffix in ("", "_has_offset", "_offset_magnitude", "_offset_period")
+)
+HOURS_PER_DAY = 24
+
+
+def setpoint_f(label, minimum, maximum):
+    if not label.endswith("F") or not label[:-1].isdigit() or not minimum <= int(label[:-1]) <= maximum:
+        raise ValueError(f"ResStock: invalid setpoint or offset magnitude {label!r}")
+    return int(label[:-1])
+
+
+def offset(row, mode):
+    prefix = f"in.{mode}_setpoint"
+    flag, label, period = (row[prefix + suffix] for suffix in
+                           ("_has_offset", "_offset_magnitude", "_offset_period"))
+    magnitude = setpoint_f(label, 0, 12)
+    patterns = {"None": (0, 0)}
+    if mode == "heating":
+        patterns.update({"Day": (-1, 0), "Night": (0, -1), "Day and Night": (-1, -1)})
+    else:
+        patterns.update({"Day Setup": (1, 0), "Night Setup": (0, 1), "Night Setback": (0, -1),
+                         "Day and Night Setup": (1, 1), "Day Setup and Night Setback": (1, -1)})
+    match = re.fullmatch(r"(.+?)(?: ([+-][1-5])h)?", period)
+    if not match or match[1] not in patterns:
+        raise ValueError(f"ResStock: invalid {mode} offset period {period!r}")
+    name, shift = match.groups()
+    if ((flag, name == "None", magnitude == 0) not in
+            (("No", True, True), ("Yes", False, False))):
+        raise ValueError(f"ResStock: inconsistent {mode} offset {flag!r}, {label!r}, {period!r}")
+    daytime, nighttime = patterns[name]
+    return magnitude * daytime, magnitude * nighttime, int(shift or 0)
+
+
+def thermostat_hours(row):
+    """Return weekday and weekend setpoint pairs, in Celsius at each local hour."""
+    bases = (setpoint_f(row["in.heating_setpoint"], 55, 80),
+             setpoint_f(row["in.cooling_setpoint"], 60, 95))
+    offsets = (offset(row, "heating"), offset(row, "cooling"))
+    profiles = []
+    for weekend in (False, True):
+        values = []
+        for hour in range(HOURS_PER_DAY):
+            temperatures = []
+            for base, (day, night, shift) in zip(bases, offsets, strict=True):
+                shifted_hour = (hour - shift) % HOURS_PER_DAY
+                # ResStock technical reference, tables 103 and 109. Daytime offsets
+                # are weekdays only. Night offsets continue through local midnight.
+                delta = night if shifted_hour >= 22 or shifted_hour < 7 else 0
+                if not weekend and 9 <= shifted_hour < 17:
+                    delta = day
+                temperatures.append(Decimal(base + delta - 32) * 5 / 9)
+            heat, cool = temperatures
+            # Preserve the midpoint of crossed/close setpoints while leaving room for
+            # the engine's 1 °C hysteresis band.
+            if cool - heat < Decimal("1.1"):
+                midpoint = (heat + cool) / 2
+                heat, cool = midpoint - Decimal("0.55"), midpoint + Decimal("0.55")
+            values.extend((f"{heat:.3f}", f"{cool:.3f}"))
+        profiles.append("|".join(values))
+    return tuple(profiles)
 
 
 def build_candidates(path):
@@ -13,7 +79,7 @@ def build_candidates(path):
     )
     with path.open(encoding="utf-8", newline="") as source:
         rows = csv.DictReader(source)
-        if not set(fields).issubset(rows.fieldnames or ()):
+        if not set(fields + THERMOSTAT_FIELDS).issubset(rows.fieldnames or ()):
             raise ValueError("ResStock: missing baseline metadata columns")
         for row in rows:
             if row["in.county"] != "G5300630":
@@ -39,7 +105,7 @@ def build_candidates(path):
                 number, "53" + puma[4:], units, structure, vintage, fuel,
                 "" if tenure == "Not Available" else tenure,
                 "heat-pump" if hvac in ("Ducted Heat Pump", "Non-Ducted Heat Pump") else "other",
-                max(seasonal_peaks),
+                max(seasonal_peaks), *thermostat_hours(row),
             )
     if not candidates:
         raise ValueError("ResStock: no Spokane County baseline candidates")

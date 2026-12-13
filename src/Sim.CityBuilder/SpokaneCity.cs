@@ -13,6 +13,9 @@ internal sealed record SpokaneCity(City City, SpokaneHome[] Homes, double[] Home
         parameters.Adoption.Validate();
         SpokaneHome[] homes = SpokaneSampler.Sample(inputs, parameters.Seed);
         int[] archetypes = new int[homes.Length];
+        int[] homeThermostat = new int[homes.Length];
+        List<HourlyThermostat> thermostats = [];
+        Dictionary<uint, int> thermostatByDonor = [];
         SpokaneHvac[] hvac = new SpokaneHvac[homes.Length];
         double[] homePeaks = new double[homes.Length];
         for (int home = 0; home < homes.Length; home++)
@@ -20,6 +23,14 @@ internal sealed record SpokaneCity(City City, SpokaneHome[] Homes, double[] Home
             SpokaneHome sample = homes[home];
             int archetype = PickArchetype(sample);
             archetypes[home] = archetype;
+            if (!thermostatByDonor.TryGetValue(sample.Donor.BuildingId, out int thermostat))
+            {
+                thermostat = thermostats.Count;
+                thermostatByDonor.Add(sample.Donor.BuildingId, thermostat);
+                thermostats.Add(sample.Donor.Thermostat);
+            }
+
+            homeThermostat[home] = thermostat;
             HomeArchetype template = HomeArchetype.All[archetype];
             HvacEquipment equipment = template.Equipment;
             if (sample.Categories.Fuel != SpokaneHousing.NoHeat)
@@ -70,7 +81,7 @@ internal sealed record SpokaneCity(City City, SpokaneHome[] Homes, double[] Home
         uint[] ids = Enumerable.Range(1, homes.Length).Select(index => (uint)index).ToArray();
         int[] schedules = CityGenerator.AssignSchedules(parameters, ids);
         City city = new(ids, homeTransformer, homeCircuit, transformerCircuit, circuitSubstation,
-            circuitRanges, transformerRanges, devices, grid.Substations.Length, archetypes, schedules);
+            circuitRanges, transformerRanges, devices, grid.Substations.Length, archetypes, schedules, [.. thermostats], homeThermostat);
         return new SpokaneCity(city, homes, homePeaks, grid);
     }
 

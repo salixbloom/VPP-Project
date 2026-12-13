@@ -56,7 +56,19 @@ public static class HomeThermalStep
     {
         ArgumentNullException.ThrowIfNull(archetype);
 
-        SetpointWindow setpoints = archetype.Schedule.At(simTimeSeconds, utcOffsetSeconds);
+        return Step(archetype, indoorC, mode, outdoorC, internalGainKw,
+            archetype.Schedule.At(simTimeSeconds, utcOffsetSeconds), stepSeconds);
+    }
+
+    internal static HomeThermalResult Step(
+        HomeArchetype archetype,
+        float indoorC,
+        HvacMode mode,
+        float outdoorC,
+        float internalGainKw,
+        SetpointWindow setpoints,
+        double stepSeconds)
+    {
         HvacMode nextMode = Thermostat.Next(mode, indoorC, setpoints, archetype.DeadbandC);
 
         // What the HVAC would have to supply, on top of internal gains, to hold the setpoint it is

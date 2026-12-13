@@ -2,6 +2,7 @@ using System.Globalization;
 using Shouldly;
 using Sim.CityBuilder;
 using Sim.Core.Cities;
+using Sim.Core.Thermal;
 using Xunit;
 
 namespace Sim.CityBuilder.Tests;
@@ -71,7 +72,7 @@ public sealed class SpokaneTests
             [new(Puma, 1, 4), new(Puma + 1, 3, 4)]);
         SpokaneStock[] donors = Enumerable.Range(0, 8).Select(index =>
             new SpokaneStock((uint)(index + 1), index < 4 ? Puma : Puma + 1,
-                1, new HousingProfile(index % 2, 1, 2, (index / 2) % 2), true, 6)).ToArray();
+                1, new HousingProfile(index % 2, 1, 2, (index / 2) % 2), true, 6, new HourlyThermostat(ThermostatValues(), ThermostatValues()))).ToArray();
         SpokaneInputs inputs = new([tract], donors);
 
         SpokaneCity result = SpokaneCity.Build(inputs, CityParameters.Small with { Seed = 1905 });
@@ -217,7 +218,7 @@ public sealed class SpokaneTests
         margins[3][0] = 3;
         SpokaneInputs inputs = new(
             [new(Tract, 3, margins, [new(Puma, 1, 1)])],
-            [new(1, Puma, 1.0, new HousingProfile(0, 9, 0, 0), HeatPump: false, PeakKw: 8.0)]);
+            [new(1, Puma, 1.0, new HousingProfile(0, 9, 0, 0), HeatPump: false, PeakKw: 8.0, new HourlyThermostat(ThermostatValues(), ThermostatValues()))]);
         SpokaneCity spokane = SpokaneCity.Build(inputs, CityParameters.Small);
         SpokanePackage.Validate(inputs, spokane, spokane.City);
 
@@ -252,6 +253,9 @@ public sealed class SpokaneTests
         start.ShouldBe(peaks.Length, $"seed {seed}");
     }
 
+    private static float[] ThermostatValues() =>
+        Enumerable.Range(0, HourlyThermostat.ValuesPerDay).Select(i => i % 2 == 0 ? 20f : 24f).ToArray();
+
     private static int[][] EmptyMargins() => SpokaneHousing.Categories.Select(labels => new int[labels.Length]).ToArray();
 
     private static void WriteFixture(string path)
@@ -278,8 +282,9 @@ public sealed class SpokaneTests
 
         File.WriteAllText(Path.Combine(path, SpokaneInputs.PumaFile),
             FormattableString.Invariant($"{SpokaneInputs.PumaHeader}\n{Tract},{Puma},101,101\n"));
+        string thermostat = string.Join('|', ThermostatValues().Select(value => value.ToString(CultureInfo.InvariantCulture)));
         File.WriteAllText(Path.Combine(path, SpokaneInputs.StockFile),
-            FormattableString.Invariant($"{SpokaneInputs.StockHeader}\n123,{Puma},252.3,Single-Family Detached,2010s,Electricity,Owner,heat-pump,7.5\n"));
+            FormattableString.Invariant($"{SpokaneInputs.StockHeader}\n123,{Puma},252.3,Single-Family Detached,2010s,Electricity,Owner,heat-pump,7.5,{thermostat},{thermostat}\n"));
     }
 
     private static void DeleteFixture(DirectoryInfo directory)

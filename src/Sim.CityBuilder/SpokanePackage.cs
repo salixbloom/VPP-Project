@@ -96,9 +96,20 @@ internal static class SpokanePackage
             || loaded.CircuitCount != spokane.Grid.Circuits.Length
             || loaded.SubstationCount != spokane.Grid.Substations.Length
             || !loaded.HomeArchetypeIndex.SequenceEqual(spokane.City.HomeArchetypeIndex)
-            || !loaded.HomeScheduleIndex.SequenceEqual(spokane.City.HomeScheduleIndex))
+            || !loaded.HomeScheduleIndex.SequenceEqual(spokane.City.HomeScheduleIndex)
+            || !loaded.HomeThermostatIndex.SequenceEqual(spokane.City.HomeThermostatIndex)
+            || loaded.Thermostats.Length != spokane.City.Thermostats.Length)
         {
             throw new InvalidDataException("The binary city does not match its Spokane household and topology records.");
+        }
+
+        for (int index = 0; index < loaded.Thermostats.Length; index++)
+        {
+            if (!loaded.Thermostats[index].Weekday.SequenceEqual(spokane.City.Thermostats[index].Weekday)
+                || !loaded.Thermostats[index].Weekend.SequenceEqual(spokane.City.Thermostats[index].Weekend))
+            {
+                throw new InvalidDataException($"The binary thermostat profile {index} differs from the assigned donor.");
+            }
         }
 
         int ordinal = 0;
