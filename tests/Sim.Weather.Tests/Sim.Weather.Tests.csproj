@@ -3,4 +3,7 @@
     <ProjectReference Include="..\..\src\Sim.Weather\Sim.Weather.csproj" />
     <ProjectReference Include="..\Tests.Shared\Tests.Shared.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Update="GoldenFiles\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

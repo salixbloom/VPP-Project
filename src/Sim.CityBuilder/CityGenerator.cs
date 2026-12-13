@@ -1,4 +1,5 @@
 using Sim.Core.Cities;
+using Sim.Core.Occupants;
 using Sim.Core.Thermal;
 
 namespace Sim.CityBuilder;
@@ -140,6 +141,7 @@ internal static class CityGenerator
 
         List<DeviceTable> devices = BuildDeviceTables(parameters, homeCount);
         int[] homeArchetypeIndex = AssignArchetypes(parameters, homeIds);
+        int[] homeScheduleIndex = AssignSchedules(parameters, homeIds);
 
         return new City(
             homeIds,
@@ -151,7 +153,107 @@ internal static class CityGenerator
             transformerRanges,
             devices,
             parameters.SubstationCount,
-            homeArchetypeIndex);
+            homeArchetypeIndex,
+            homeScheduleIndex);
+    }
+
+    /// <summary>
+    /// Gives every home a household schedule, drawn from the requested mix.
+    /// </summary>
+    /// <param name="parameters">Generation parameters.</param>
+    /// <param name="homeIds">Home ids.</param>
+    /// <returns>Per-home index into <c>OccupancyProfile.All</c>.</returns>
+    internal static int[] AssignSchedules(CityParameters parameters, uint[] homeIds)
+    {
+        double[]? mix = parameters.ScheduleMix;
+
+        return AssignFromMix(
+            parameters.Seed,
+            CityStream.HouseholdSchedule,
+            homeIds,
+            OccupancyProfile.All.Length,
+            mix,
+            nameof(parameters));
+    }
+
+    /// <summary>
+    /// Draws a per-home categorical index from a relative-weight mix.
+    /// <para>
+    /// Shared by the archetype and schedule assignments, which were the same twenty lines twice.
+    /// Factored out rather than duplicated because the zero-weight guarantee is easy to get right
+    /// once and easy to forget the second time.
+    /// </para>
+    /// </summary>
+    /// <param name="seed">The city seed.</param>
+    /// <param name="stream">Which generation stream to draw on.</param>
+    /// <param name="homeIds">Home ids - the per-home coordinate.</param>
+    /// <param name="categoryCount">How many categories there are.</param>
+    /// <param name="weights">Relative weights, or null for an even split.</param>
+    /// <param name="parameterName">For exception messages.</param>
+    /// <returns>Per-home category index.</returns>
+    private static int[] AssignFromMix(
+        ulong seed,
+        CityStream stream,
+        uint[] homeIds,
+        int categoryCount,
+        double[]? weights,
+        string parameterName)
+    {
+        double[] mix = weights ?? EvenMix(categoryCount);
+
+        if (mix.Length != categoryCount)
+        {
+            throw new ArgumentException(
+                $"The mix has {mix.Length} weights but there are {categoryCount} categories. " +
+                "Weights are positional, so a mismatch would silently shift every home.",
+                parameterName);
+        }
+
+        double total = 0.0;
+        foreach (double weight in mix)
+        {
+            if (!double.IsFinite(weight) || weight < 0.0)
+            {
+                throw new ArgumentException("Mix weights must be finite and non-negative.", parameterName);
+            }
+
+            total += weight;
+        }
+
+        if (!double.IsFinite(total) || total <= 0.0)
+        {
+            throw new ArgumentException("Mix weights must have a finite positive sum.", parameterName);
+        }
+
+        int[] assigned = new int[homeIds.Length];
+
+        for (int home = 0; home < homeIds.Length; home++)
+        {
+            double target = SplitMix64.NextDouble(seed, (ulong)stream, homeIds[home]) * total;
+
+            double cumulative = 0.0;
+            int chosen = categoryCount - 1;
+            for (int i = 0; i < categoryCount; i++)
+            {
+                cumulative += mix[i];
+                if (target < cumulative)
+                {
+                    chosen = i;
+                    break;
+                }
+            }
+
+            // A zero-weight category must never be chosen, which the fallback above could
+            // otherwise violate for a mix ending in zeros.
+            while (chosen > 0 && mix[chosen] <= 0.0)
+            {
+                chosen--;
+            }
+
+            assigned[home] = chosen;
+        }
+
+        return assigned;
     }
 
     /// <summary>
@@ -174,75 +276,16 @@ internal static class CityGenerator
     /// <param name="parameters">Generation parameters, carrying the mix and the seed.</param>
     /// <param name="homeIds">Home ids, one per home.</param>
     /// <returns>Per-home index into <c>HomeArchetype.All</c>.</returns>
-    private static int[] AssignArchetypes(CityParameters parameters, uint[] homeIds)
-    {
-        int archetypeCount = HomeArchetype.All.Length;
+    private static int[] AssignArchetypes(CityParameters parameters, uint[] homeIds) =>
+        AssignFromMix(
+            parameters.Seed,
+            CityStream.Archetype,
+            homeIds,
+            HomeArchetype.All.Length,
+            parameters.ArchetypeMix,
+            nameof(parameters));
 
-        double[] weights = parameters.ArchetypeMix ?? EvenMix(archetypeCount);
-
-        if (weights.Length != archetypeCount)
-        {
-            throw new ArgumentException(
-                $"The archetype mix has {weights.Length} weights but there are {archetypeCount} " +
-                "archetypes. Weights are positional, so a mismatch would silently shift every " +
-                "home's housing type.",
-                nameof(parameters));
-        }
-
-        double total = 0.0;
-        foreach (double weight in weights)
-        {
-            if (weight < 0.0)
-            {
-                throw new ArgumentException(
-                    "Archetype mix weights cannot be negative.", nameof(parameters));
-            }
-
-            total += weight;
-        }
-
-        if (total <= 0.0)
-        {
-            throw new ArgumentException(
-                "Archetype mix weights sum to zero, so no archetype could be chosen.",
-                nameof(parameters));
-        }
-
-        int[] assigned = new int[homeIds.Length];
-
-        for (int home = 0; home < homeIds.Length; home++)
-        {
-            // A distinct stream constant so archetype assignment cannot correlate with device
-            // adoption, which is drawn from the same seed elsewhere in this file.
-            double target = SplitMix64.NextDouble(
-                parameters.Seed, (ulong)CityStream.Archetype, homeIds[home]) * total;
-
-            double cumulative = 0.0;
-            int chosen = archetypeCount - 1;
-            for (int i = 0; i < archetypeCount; i++)
-            {
-                cumulative += weights[i];
-                if (target < cumulative)
-                {
-                    chosen = i;
-                    break;
-                }
-            }
-
-            // A zero-weight archetype must never be chosen, which the fallback above could
-            // otherwise violate for a mix ending in zeros.
-            while (chosen > 0 && weights[chosen] <= 0.0)
-            {
-                chosen--;
-            }
-
-            assigned[home] = chosen;
-        }
-
-        return assigned;
-    }
-
-    /// <summary>An even mix over every archetype.</summary>
+    /// <summary>An even mix over every category.</summary>
     /// <param name="count">Number of archetypes.</param>
     /// <returns>Equal weights.</returns>
     private static double[] EvenMix(int count)
@@ -276,7 +319,8 @@ internal static class CityGenerator
         return (int)((long)child * parents / children);
     }
 
-    private static List<DeviceTable> BuildDeviceTables(CityParameters parameters, int homeCount)
+    internal static List<DeviceTable> BuildDeviceTables(
+        CityParameters parameters, int homeCount, SpokaneHvac[]? spokaneHvac = null)
     {
         List<DeviceTable> tables = new(6);
 
@@ -312,7 +356,10 @@ internal static class CityGenerator
                 // Strictly less than the rate: at rate 0 nothing adopts even if a draw returns
                 // exactly 0.0, and at rate 1 everything does. Using <= would let a zero rate
                 // produce adopters.
-                if (SplitMix64.NextDouble(parameters.Seed, (ulong)stream, (ulong)home) < rate)
+                bool installed = kind == DeviceKind.HeatPump && spokaneHvac is not null
+                    ? spokaneHvac[home].PeakKw > 0
+                    : SplitMix64.NextDouble(parameters.Seed, (ulong)stream, (ulong)home) < rate;
+                if (installed)
                 {
                     adopters.Add(home);
                 }
@@ -320,7 +367,8 @@ internal static class CityGenerator
 
             if (adopters.Count > 0)
             {
-                tables.Add(BuildTable(kind, adopters, parameters, ref nextDeviceId));
+                tables.Add(BuildTable(kind, adopters, parameters, ref nextDeviceId,
+                    kind == DeviceKind.HeatPump ? spokaneHvac : null));
             }
         }
 
@@ -342,7 +390,8 @@ internal static class CityGenerator
         DeviceKind kind,
         List<int> homeIndices,
         CityParameters parameters,
-        ref uint nextDeviceId)
+        ref uint nextDeviceId,
+        SpokaneHvac[]? spokaneHvac = null)
     {
         int count = homeIndices.Count;
 
@@ -361,7 +410,7 @@ internal static class CityGenerator
 
             deviceIds[i] = nextDeviceId++;
             homes[i] = home;
-            maxCharge[i] = charge;
+            maxCharge[i] = spokaneHvac?[home].PeakKw ?? charge;
             maxDischarge[i] = discharge;
             capacity[i] = kwh;
 
@@ -372,6 +421,7 @@ internal static class CityGenerator
             ulong enrollmentStream = (ulong)CityStream.Enrollment + ((ulong)kind * 1000UL);
 
             enrolled[i] = kind != DeviceKind.BaseLoad
+                && (spokaneHvac is null || spokaneHvac[home].Enrollable)
                 && SplitMix64.NextDouble(parameters.Seed, enrollmentStream, (ulong)home)
                     < parameters.Adoption.Enrollment;
         }

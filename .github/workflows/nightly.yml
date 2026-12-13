@@ -59,6 +59,15 @@ jobs:
       - name: Test (everything)
         run: dotnet test SpokaneVpp.sln --no-build --configuration Release
 
+      - name: Cache pinned Spokane source inputs
+        uses: actions/cache@v6
+        with:
+          path: data/raw
+          key: spokane-1.7-${{ hashFiles('data/spokane.py', 'data/solar.py') }}
+
+      - name: Validate the Spokane city against the source data
+        run: bash scripts/validate-spokane.sh
+
       # TODO(PLAN.md 1.13): the Validation suite writes a report artifact with
       # plots so drift over time is visible. Upload it here once it exists.
 

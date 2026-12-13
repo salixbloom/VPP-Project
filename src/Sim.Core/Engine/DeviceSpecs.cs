@@ -36,6 +36,19 @@ internal static class DeviceSpecs
             MaxDischargeKw = table.MaxDischargeKw[index],
         };
 
+    /// <summary>Maps the charger rating and selects the efficiency for its charging level.</summary>
+    /// <param name="table">The device table.</param>
+    /// <param name="index">Row within the table.</param>
+    /// <returns>A spec for the EV charger.</returns>
+    internal static EvChargerSpec EvCharger(DeviceTable table, int index)
+    {
+        float rating = table.MaxChargeKw[index];
+        EvChargerSpec level = rating <= EvChargerSpec.Level1.MaxPowerKw
+            ? EvChargerSpec.Level1
+            : EvChargerSpec.Level2;
+        return level with { MaxPowerKw = rating };
+    }
+
     /// <summary>
     /// A PV array's parameters from its nameplate row.
     /// <para>

@@ -118,16 +118,14 @@ public sealed class SimState
     /// <summary>
     /// Outdoor air temperature, °C, for the current step.
     /// <para>
-    /// <b>Set from outside, not modelled.</b> <c>PLAN.md</c> 1.8 owns weather and
-    /// <c>Sim.Weather</c> is still empty, so the engine's step 1 leaves this alone and a scenario
-    /// or test supplies it. That is the same split 1.3 and 1.4 use for every driving input, and it
-    /// keeps the engine honest: nothing here invents weather.
+    /// An engine with a weather source updates this at the start of the step. Scenarios and tests
+    /// can supply it directly when constructing an engine without a source.
     /// </para>
     /// </summary>
     public float OutdoorC { get; set; }
 
     /// <summary>
-    /// Plane-of-array irradiance, W/m², for the current step. Set from outside for the same reason
+    /// Irradiance input to the solar model, W/m², for the current step. Supplied the same way
     /// as <see cref="OutdoorC"/>.
     /// </summary>
     public float IrradianceWPerM2 { get; set; }
@@ -168,6 +166,7 @@ public sealed class DeviceState
     private readonly float[] _stateOfChargeFraction;
     private readonly float[] _temperatureC;
     private readonly bool[] _heating;
+    private readonly double[] _remainingNeedKwh;
 
     /// <summary>Allocates state for one device table.</summary>
     /// <param name="table">The table this state shadows.</param>
@@ -180,6 +179,7 @@ public sealed class DeviceState
         _stateOfChargeFraction = new float[table.Count];
         _temperatureC = new float[table.Count];
         _heating = new bool[table.Count];
+        _remainingNeedKwh = table.Kind == DeviceKind.EvCharger ? new double[table.Count] : [];
     }
 
     /// <summary>The device kind, matching the table.</summary>
@@ -200,6 +200,18 @@ public sealed class DeviceState
     /// </summary>
     public ReadOnlySpan<bool> Heating => _heating;
 
+    /// <summary>
+    /// Energy a device still owes, kWh. Used by the EV charger: the vehicle arrives needing a day's
+    /// driving replaced and this counts down as it charges.
+    /// <para>
+    /// A column of its own rather than borrowing <see cref="StateOfChargeFraction"/>, which means
+    /// something different - a battery's state of charge is a level, an EV's remaining need is a
+    /// deficit against a deadline. Overloading one for the other is the kind of saving that reads
+    /// fine until someone reports the wrong number.
+    /// </para>
+    /// </summary>
+    public ReadOnlySpan<double> RemainingNeedKwh => _remainingNeedKwh;
+
     /// <summary>Number of devices.</summary>
     public int Count => _powerKw.Length;
 
@@ -214,4 +226,7 @@ public sealed class DeviceState
 
     /// <summary>Writable view of the heating flag.</summary>
     internal bool[] HeatingWritable => _heating;
+
+    /// <summary>Writable view of the remaining energy need.</summary>
+    internal double[] RemainingNeedKwhWritable => _remainingNeedKwh;
 }

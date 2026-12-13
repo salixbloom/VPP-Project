@@ -1,0 +1,5 @@
+﻿Stock 123, peak 7.5 kW, heat pump True
+53063000100, 123, 5310501, 2010-2019, vintage proxy=False
+53063000100, 123, 5310501, 2010-2019, vintage proxy=False
+53063000100, 123, 5310501, 2010-2019, vintage proxy=False
+53063000100, 123, 5310501, 2020+, vintage proxy=True

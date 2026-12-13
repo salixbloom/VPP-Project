@@ -57,12 +57,16 @@ public static class CityFile
     /// </para>
     /// </summary>
     /// <summary>
-    /// Format version. <b>2</b> adds the per-home archetype column, which 1.3's thermal model needs
-    /// and version 1 had no place for. There is deliberately no upgrade path from version 1: a city
-    /// is a pure function of its parameters and seed (decision 0038), so regenerating is cheaper and
-    /// safer than migrating, and the version check says so.
+    /// Format version.
+    /// <list type="bullet">
+    /// <item><b>2</b> added the per-home archetype column, for 1.3's thermal model.</item>
+    /// <item><b>3</b> adds the per-home household schedule column, for 1.6's occupants.</item>
+    /// </list>
+    /// There is deliberately no upgrade path between versions: a city is a pure function of its
+    /// parameters and seed (decision 0038), so regenerating is cheaper and safer than migrating,
+    /// and the version check says so.
     /// </summary>
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     /// <summary>Writes a city. The bytes are fully determined by the city's contents.</summary>
     /// <param name="stream">Destination, written from the current position.</param>
@@ -92,6 +96,7 @@ public static class CityFile
         WriteRangeArray(stream, city.CircuitRanges);
         WriteRangeArray(stream, city.TransformerRanges);
         WriteInt32Array(stream, city.HomeArchetypeIndex);
+        WriteInt32Array(stream, city.HomeScheduleIndex);
 
         for (int i = 0; i < city.Devices.Count; i++)
         {
@@ -156,6 +161,8 @@ public static class CityFile
             ReadRangeArray(stream, transformerCount, "transformer ranges");
         int[] homeArchetypeIndex =
             ReadInt32Array(stream, homeCount, "home archetype index");
+        int[] homeScheduleIndex =
+            ReadInt32Array(stream, homeCount, "home schedule index");
 
         DeviceTable[] devices = new DeviceTable[tableCount];
         for (int i = 0; i < tableCount; i++)
@@ -192,7 +199,8 @@ public static class CityFile
             transformerRanges,
             devices,
             substationCount,
-            homeArchetypeIndex);
+            homeArchetypeIndex,
+            homeScheduleIndex);
     }
 
     /// <summary>Writes a city to a file, replacing any existing one.</summary>

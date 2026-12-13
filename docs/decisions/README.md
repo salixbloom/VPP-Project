@@ -58,6 +58,8 @@ contributor would otherwise have to reverse-engineer from config files.
 | [0037](0037-mutation-and-coverage-gates.md) | Mutation and coverage gates: measured thresholds, MTP runner |
 | [0038](0038-city-generation.md) | City generation: pinned hash, authoritative home count, model in `Sim.Core` |
 | [0039](0039-step-order-and-determinism.md) | The step order, and how determinism survives parallelism |
+| [0044](0044-household-occupancy.md) | Household occupancy and sessions |
+| [0045](0045-weather-sampling.md) | Sampling Spokane weather |
 | [0046](0046-rated-grid-loading.md) | Rated grid loading and constraint transitions |
 | [0047](0047-device-communications.md) | Device link faults, dispatch admission, ramp and acknowledgement timing |
 | [0048](0048-telemetry-publisher.md) | Device reports, settlement intervals and broker backpressure |

@@ -142,4 +142,11 @@ internal enum CityStream : ulong
     /// A stream of its own so the housing mix cannot correlate with device adoption.
     /// </summary>
     Archetype = 7,
+
+    /// <summary>
+    /// Which household schedule a home has. Separate from <see cref="Archetype"/> because the two
+    /// are independent in reality - a retired household can live in any kind of house - and
+    /// sharing a stream would correlate them.
+    /// </summary>
+    HouseholdSchedule = 8,
 }

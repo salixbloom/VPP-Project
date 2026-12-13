@@ -32,6 +32,12 @@ public sealed class City
     /// <param name="transformerRanges">Home range per transformer.</param>
     /// <param name="devices">Device tables, one per kind present.</param>
     /// <param name="substationCount">Number of substations.</param>
+    /// <param name="homeScheduleIndex">
+    /// Per-home index into <c>OccupancyProfile.All</c>, giving each home its household schedule.
+    /// Optional: <c>null</c> gives every home schedule 0. Independent of the archetype on purpose -
+    /// a retired household can live in any kind of house, and tying the two would make the housing
+    /// mix and the behavioural mix the same parameter.
+    /// </param>
     /// <param name="homeArchetypeIndex">
     /// Per-home index into <c>HomeArchetype.All</c>, giving each home its envelope, HVAC equipment
     /// and thermostat schedule. Optional: pass <c>null</c> and every home gets archetype 0, which
@@ -47,7 +53,8 @@ public sealed class City
         RegionRange[] transformerRanges,
         IReadOnlyList<DeviceTable> devices,
         int substationCount,
-        int[]? homeArchetypeIndex = null)
+        int[]? homeArchetypeIndex = null,
+        int[]? homeScheduleIndex = null)
     {
         ArgumentNullException.ThrowIfNull(homeIds);
         ArgumentNullException.ThrowIfNull(homeTransformerIndex);
@@ -79,6 +86,15 @@ public sealed class City
                 $"There are {homeIds.Length} homes but {_homeArchetypeIndex.Length} archetype " +
                 "indices.", nameof(homeArchetypeIndex));
         }
+
+        _homeScheduleIndex = homeScheduleIndex ?? new int[homeIds.Length];
+
+        if (_homeScheduleIndex.Length != homeIds.Length)
+        {
+            throw new ArgumentException(
+                $"There are {homeIds.Length} homes but {_homeScheduleIndex.Length} schedule " +
+                "indices.", nameof(homeScheduleIndex));
+        }
     }
 
     // Private arrays exposed as ReadOnlySpan below. A loaded city is INPUT: the engine's mutable
@@ -94,6 +110,7 @@ public sealed class City
     private readonly RegionRange[] _circuitRanges;
     private readonly RegionRange[] _transformerRanges;
     private readonly int[] _homeArchetypeIndex;
+    private readonly int[] _homeScheduleIndex;
 
     /// <summary>Per-home external id. Decision 0005: ids on the wire are <c>uint32</c>.</summary>
     public ReadOnlySpan<uint> HomeIds => _homeIds;
@@ -134,6 +151,12 @@ public sealed class City
     /// </para>
     /// </summary>
     public ReadOnlySpan<int> HomeArchetypeIndex => _homeArchetypeIndex;
+
+    /// <summary>
+    /// Per-home index into <c>OccupancyProfile.All</c> - the household's schedule, which decides
+    /// when it is home and therefore when it is flexible.
+    /// </summary>
+    public ReadOnlySpan<int> HomeScheduleIndex => _homeScheduleIndex;
 
     /// <summary>Device tables, one per kind that has at least one device.</summary>
     public IReadOnlyList<DeviceTable> Devices { get; }

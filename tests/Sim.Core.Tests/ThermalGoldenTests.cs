@@ -9,12 +9,8 @@ namespace Sim.Core.Tests;
 /// <c>PLAN.md</c> 1.3's golden test: "a single home's 48-hour trajectory under a fixed weather trace
 /// matches the stored CSV."
 /// <para>
-/// <b>The weather trace is defined here, not taken from <c>Sim.Weather</c>.</b> That project is
-/// still empty and <c>PLAN.md</c> 1.8 owns the weather model; a golden test needs a <i>fixed</i>
-/// input, not a modelled one, so a closed-form daily sinusoid is both sufficient and more stable
-/// than anything 1.8 will produce. When 1.8 lands it should add its own golden against a real
-/// trace rather than change this one - this file's job is to pin the <i>thermal</i> model, and a
-/// golden whose input moves cannot do that.
+/// The closed-form daily sinusoid fixes the input for this thermal regression test. Phase 1.8
+/// covers weather interpolation and overlays separately in the weather test project.
 /// </para>
 /// <para>
 /// <b>What a golden here actually protects.</b> Not correctness - the analytical, property and

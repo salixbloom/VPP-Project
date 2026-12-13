@@ -1,0 +1,4 @@
+FROM python@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f
+COPY requirements-solar.txt /tmp/requirements-solar.txt
+RUN python -m pip --disable-pip-version-check install --no-cache-dir --root-user-action=ignore \
+    --only-binary=:all: --require-hashes -r /tmp/requirements-solar.txt
