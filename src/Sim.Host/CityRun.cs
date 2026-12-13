@@ -16,17 +16,74 @@ using Sim.Grid;
 namespace Sim.Host;
 
 /// <summary>Steps one city, retaining the complete output until every broker acknowledgement arrives.</summary>
-internal sealed class CityRun(
-    ReferenceEngine engine, DeviceCommunications communications, PublishLag lag, GridMonitor? grid = null)
+internal sealed partial class CityRun
 {
     private const int TelemetryPublishWindow = 16;
 
-    private readonly CityTelemetry _telemetry = new(engine.State, communications);
-    private readonly bool[] _confirmedTelemetry = new bool[engine.State.City.CircuitCount];
+    private readonly ReferenceEngine _engine;
+    private readonly DeviceCommunications _communications;
+    private readonly PublishLag _lag;
+    private readonly GridMonitor? _grid;
+    private readonly ScenarioDefinition? _scenario;
+    private readonly HashSet<ulong> _scriptedCommandIds;
+    private readonly CityTelemetry _telemetry;
+    private readonly bool[] _confirmedTelemetry;
     private readonly List<Task> _telemetryWindow = new(TelemetryPublishWindow);
     private readonly ConcurrentQueue<DeviceCommand> _incoming = new();
     private readonly List<Publication> _outbox = [];
+    private byte[]? _worldIdentity;
     private int _next;
+    private int _nextScriptedCommand;
+
+    internal CityRun(ReferenceEngine engine, DeviceCommunications communications, PublishLag lag,
+        GridMonitor? grid = null, ScenarioDefinition? scenario = null)
+    {
+        _engine = engine;
+        _communications = communications;
+        _lag = lag;
+        _grid = grid;
+        _scenario = scenario;
+        _scriptedCommandIds = scenario?.Dispatch.Select(command => command.CommandId).ToHashSet() ?? [];
+        _telemetry = new CityTelemetry(engine.State, communications);
+        _confirmedTelemetry = new bool[engine.State.City.CircuitCount];
+    }
+
+    internal SimState State => _engine.State;
+
+    internal PeriodicTimer? CreateTimer(TimeProvider wallClock)
+    {
+        TimeSpan interval = _scenario?.TickInterval ?? TimeSpan.FromSeconds(1);
+        return interval == TimeSpan.Zero ? null : new PeriodicTimer(interval, wallClock);
+    }
+
+    internal bool Finished => _scenario is not null
+        && State.SimTimeSeconds >= _scenario.File.DurationSeconds && _next == _outbox.Count;
+
+    internal static CityRun LoadScenario(string path, PublishLag lag)
+    {
+        string fullPath = Path.GetFullPath(path);
+        ScenarioDefinition scenario = ScenarioFile.Read(fullPath).Build(Path.GetDirectoryName(fullPath)!);
+        StringComparison comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        if (string.Equals(scenario.CheckpointPath, fullPath, comparison))
+        {
+            throw new InvalidDataException("The checkpoint output must differ from the scenario file.");
+        }
+
+        SimState state = new(scenario.City);
+        DeviceCommunications link = new(state, scenario.File.Seed);
+        GridMonitor? grid = scenario.Ratings is { } ratings ? new GridMonitor(ratings) : null;
+        ReferenceEngine engine = new(state, seed: scenario.File.Seed, utcOffsetSeconds: scenario.ScheduleOffsetSeconds,
+            communications: link, gridObserver: grid, weather: scenario.BuildWeather());
+        CityRun run = new(engine, link, lag, grid, scenario);
+        if (scenario.RestorePath is { } restore)
+        {
+            run.RestoreCheckpoint(restore);
+        }
+
+        return run;
+    }
 
     internal static CityRun Load(string cityPath, string? gridPath, PublishLag lag)
     {
@@ -40,13 +97,14 @@ internal sealed class CityRun(
         return new CityRun(engine, link, lag, grid);
     }
 
-    internal bool HasGrid => grid is not null;
+    internal bool HasGrid => _grid is not null;
 
     internal bool QueueCommand(string topic, DispatchCommand command)
     {
         if (!Topics.TryParse(topic, out TopicKind kind, out uint circuitId) || kind != TopicKind.Dispatch
             || !_telemetry.IsDeviceOnCircuit(command.DeviceId, circuitId)
             || command.CommandId == 0 || command.DurationSeconds == 0
+            || _scriptedCommandIds.Contains(command.CommandId)
             || command.StartTimeSeconds > long.MaxValue - command.DurationSeconds
             || !float.IsFinite(command.SetpointKw))
         {
@@ -64,6 +122,11 @@ internal sealed class CityRun(
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (Finished)
+        {
+            return;
+        }
+
         if (_outbox.Count == _next)
         {
             _outbox.Clear();
@@ -73,13 +136,20 @@ internal sealed class CityRun(
             int ready = _incoming.Count;
             for (int i = 0; i < ready && _incoming.TryDequeue(out DeviceCommand command); i++)
             {
-                communications.Receive(command);
+                _communications.Receive(command);
             }
 
-            engine.Step();
+            SubmitScriptedCommands();
+            _engine.Step();
             SealGridTransitions();
             _telemetry.Collect(_outbox);
-            lag.Seal(_outbox.Count);
+            if (_scenario is not null)
+            {
+                _outbox.Add(new Publication(Topics.Clock, _scenario.ClockAt(State.SimTimeSeconds)));
+            }
+
+            _lag.Seal(_outbox.Count);
+            SavePeriodicCheckpoint();
         }
 
         while (_next < _outbox.Count)
@@ -115,8 +185,42 @@ internal sealed class CityRun(
             {
                 await SendAsync(publication, send, null, cancellationToken).ConfigureAwait(false);
                 _next++;
-                lag.Acknowledge();
+                _lag.Acknowledge();
             }
+        }
+    }
+
+    private void SubmitScriptedCommands()
+    {
+        if (_scenario is null)
+        {
+            return;
+        }
+
+        DeviceCommand[] commands = _scenario.Dispatch;
+        while (_nextScriptedCommand < commands.Length
+               && commands[_nextScriptedCommand].StartTimeSeconds == State.SimTimeSeconds)
+        {
+            _communications.Receive(commands[_nextScriptedCommand++]);
+        }
+    }
+
+    private void SavePeriodicCheckpoint()
+    {
+        if (_scenario?.CheckpointPath is not { } path
+            || State.SimTimeSeconds % _scenario.File.Snapshots!.EverySeconds!.Value != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            SaveCheckpoint(path);
+        }
+        catch (IOException exception)
+        {
+            // A checkpoint failure is fatal. The MQTT retry loop must not swallow it.
+            throw new InvalidOperationException($"Could not save checkpoint '{path}'.", exception);
         }
     }
 
@@ -130,18 +234,18 @@ internal sealed class CityRun(
         activity?.SetTag("batch.readings", batch.Readings.Count);
         await SendAsync(publication, send, activity, ct).ConfigureAwait(false);
         _confirmedTelemetry[batch.CircuitId - 1] = true;
-        lag.Acknowledge();
+        _lag.Acknowledge();
         reportPublished?.Invoke(batch, activity);
     }
 
     private void SealGridTransitions()
     {
-        if (grid is null)
+        if (_grid is null)
         {
             return;
         }
 
-        foreach (GridTransition change in grid.Transitions)
+        foreach (GridTransition change in _grid.Transitions)
         {
             _outbox.Add(new Publication(Topics.Constraints(change.CircuitId), RatedGridRun.CreateConstraint(change)));
         }

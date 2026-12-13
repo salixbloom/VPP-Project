@@ -9,7 +9,7 @@ namespace Sim.Core.Communications;
 /// A device link for one reference-engine run. Configure links, receive commands, capture
 /// readings and drain acknowledgements between calls to the engine's step method.
 /// </summary>
-public sealed class DeviceCommunications
+public sealed partial class DeviceCommunications
 {
     private readonly ulong _seed;
     private readonly Dictionary<uint, DeviceLink> _links;
@@ -17,7 +17,8 @@ public sealed class DeviceCommunications
     private readonly HashSet<ulong> _pendingOrDeliveredCommands = [];
     private readonly PriorityQueue<CommandFrame, (long Due, ulong Id)> _commands = new();
     private readonly PriorityQueue<AckFrame, (long Due, ulong Id)> _acks = new();
-    private readonly PriorityQueue<ReadingFrame, long> _readings = new();
+    private readonly PriorityQueue<ReadingFrame, (long Due, ulong Sequence)> _readings = new();
+    private ulong _readingSequence;
     private readonly Queue<DeviceAcknowledgement> _deliveredAcks = new();
 
     /// <summary>Creates ideal links for all devices in the state. Configure individual links before running a scenario.</summary>
@@ -96,9 +97,7 @@ public sealed class DeviceCommunications
         long due = Deadline(now, Latency(link, command.DeviceId, salt, now, drawIndex: 1));
         _commands.Enqueue(new CommandFrame(command, link, Arrived: false), (due, command.CommandId));
 
-        // Reserve space for one acknowledgement per outstanding command at submission.
-        _acks.EnsureCapacity(checked(_commands.Count + _acks.Count));
-        _deliveredAcks.EnsureCapacity(checked(_commands.Count + _acks.Count + _deliveredAcks.Count));
+        ReserveAcknowledgements();
         return true;
     }
 
@@ -143,7 +142,7 @@ public sealed class DeviceCommunications
         }
         else
         {
-            _readings.Enqueue(new ReadingFrame(sample, link), due);
+            _readings.Enqueue(new ReadingFrame(sample, link), (due, _readingSequence++));
         }
 
         return true;
@@ -164,6 +163,9 @@ public sealed class DeviceCommunications
         return State.SimTimeSeconds - delivered.SimTimeSeconds > staleAfterSeconds
             ? DeviceReadingStatus.Stale : DeviceReadingStatus.Fresh;
     }
+
+    /// <summary>Whether the ID belongs to a pending transmission or a command received by its device.</summary>
+    public bool TracksCommand(ulong commandId) => _pendingOrDeliveredCommands.Contains(commandId);
 
     /// <summary>Removes the next acknowledgement delivered to the caller, if any.</summary>
     public bool TryReadAcknowledgement(out DeviceAcknowledgement acknowledgement) =>
@@ -198,10 +200,10 @@ public sealed class DeviceCommunications
     internal void AfterStep(long now)
     {
         DeliverAcks(now);
-        while (_readings.TryPeek(out ReadingFrame frame, out long due) && due <= now)
+        while (_readings.TryPeek(out ReadingFrame frame, out (long Due, ulong Sequence) time) && time.Due <= now)
         {
             _readings.Dequeue();
-            if (frame.Link.OnlineAt(due) == due)
+            if (frame.Link.OnlineAt(time.Due) == time.Due)
             {
                 frame.Link.Observe(frame.Sample);
             }
@@ -303,6 +305,15 @@ public sealed class DeviceCommunications
         _batteries[link.Table][link.Row].SetTarget(end, acceptedKw, ramp, actualKw);
         HasDispatch = true;
         return acceptedKw == requestedKw ? DeviceCommandResult.Accepted : DeviceCommandResult.Partial;
+    }
+
+    private void ReserveAcknowledgements()
+    {
+        // Keep command decisions and deliveries allocation-free inside a step, including
+        // the first step after restoring outstanding commands.
+        int outstanding = checked(_commands.Count + _acks.Count);
+        _acks.EnsureCapacity(outstanding);
+        _deliveredAcks.EnsureCapacity(checked(outstanding + _deliveredAcks.Count));
     }
 
     private void DeliverAcks(long now)

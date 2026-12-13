@@ -13,6 +13,42 @@ public sealed class DeviceCommunicationsTests
 {
     [Fact]
     [Trait("Category", "Unit")]
+    public void Restoring_pending_commands_preserves_ack_queue_capacity_for_the_step()
+    {
+        (ReferenceEngine control, DeviceCommunications controlLink, uint id) = BatteryRun();
+        for (ulong command = 1; command <= 12; command++)
+        {
+            controlLink.Receive(new DeviceCommand(command, id, StartTimeSeconds: 1, DurationSeconds: 5, SetpointKw: 1));
+        }
+
+        control.Step();
+        using MemoryStream snapshot = new();
+        using BinaryWriter writer = new(snapshot);
+        control.State.WriteCheckpoint(writer);
+        controlLink.WriteCheckpoint(writer);
+        writer.Flush();
+        snapshot.Position = 0;
+
+        (ReferenceEngine restored, DeviceCommunications restoredLink, _) = BatteryRun();
+        using BinaryReader reader = new(snapshot);
+        restored.State.ReadCheckpoint(reader);
+        restoredLink.ReadCheckpoint(reader);
+
+        // Warm the dispatch path and measure only the restored single-thread kernel.
+        control.Step();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        restored.Step();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        allocated.ShouldBe(0L);
+        for (ulong command = 1; command <= 12; command++)
+        {
+            restoredLink.TryReadAcknowledgement(out DeviceAcknowledgement ack).ShouldBeTrue();
+            ack.CommandId.ShouldBe(command);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public void A_delayed_command_waits_for_its_start_then_ramps_and_acknowledges_the_partial_target()
     {
         (ReferenceEngine engine, DeviceCommunications link, uint id) = BatteryRun();

@@ -1,0 +1,295 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Sim.CityBuilder;
+using Sim.Core.Cities;
+using Sim.Core.Communications;
+using Sim.Core.Engine;
+using Sim.Grid;
+using Sim.Weather;
+
+namespace Sim.Host;
+
+internal sealed record ScenarioFile
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        AllowDuplicateProperties = false,
+        Converters = { new JsonStringEnumConverter<WeatherExtremeKind>(JsonNamingPolicy.CamelCase, allowIntegerValues: false) },
+    };
+
+    public required string StartUtc { get; init; }
+    public required long DurationSeconds { get; init; }
+    public ulong Seed { get; init; } = 1;
+    public uint RunId { get; init; } = 1;
+    public int UtcOffsetSeconds { get; init; } = -8 * 3600;
+    public double Speed { get; init; } = 1;
+    public string? CityPath { get; init; }
+    public string? GridPath { get; init; }
+    public SyntheticCityInput? SyntheticCity { get; init; }
+    public SpokaneCityInput? SpokaneCity { get; init; }
+    public WeatherInput Weather { get; init; } = new();
+    public DispatchInput[] Dispatch { get; init; } = [];
+    public SnapshotInput? Snapshots { get; init; }
+
+    internal static ScenarioFile Read(string path)
+    {
+        try
+        {
+            using FileStream input = File.OpenRead(path);
+            ScenarioFile file = JsonSerializer.Deserialize<ScenarioFile>(input, JsonOptions)
+                ?? throw new InvalidDataException("A scenario must be a JSON object.");
+            file.Validate();
+            return file;
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException($"Invalid scenario '{path}' at {exception.Path}: {exception.Message}", exception);
+        }
+    }
+
+    internal ScenarioDefinition Build(string baseDirectory)
+    {
+        DateTimeOffset epoch = ReadEpoch(StartUtc);
+        string? cityPath = Resolve(CityPath, baseDirectory);
+        string? spokanePath = Resolve(SpokaneCity?.DataDirectory, baseDirectory);
+        SpokaneCity? spokane = spokanePath is null ? null : Sim.CityBuilder.SpokaneCity.Build(
+            SpokaneInputs.Load(spokanePath), CityParameters.Small with
+            {
+                Seed = Seed,
+                Adoption = SpokaneCity!.Adoption?.Rates() ?? AdoptionRates.Default,
+            });
+
+        City city = spokane?.City ?? (cityPath is null
+            ? (SyntheticCity ?? new SyntheticCityInput()).Generate(Seed)
+            : CityFile.ReadFile(cityPath));
+
+        string? gridPath = Resolve(GridPath, baseDirectory);
+        if (gridPath is null && cityPath is not null)
+        {
+            string sidecar = Path.Combine(Path.GetDirectoryName(cityPath)!, "grid.csv");
+            gridPath = File.Exists(sidecar) ? sidecar : null;
+        }
+
+        GridRatings? grid = gridPath is not null ? GridRatings.Load(city, gridPath)
+            : spokane is null ? null : new GridRatings(
+                spokane.Grid.Transformers.Select(item => (float)item.RatingKw).ToArray(),
+                spokane.Grid.Circuits.Select(item => (float)item.RatingKw).ToArray(),
+                spokane.Grid.Substations.Select(item => (float)item.RatingKw).ToArray());
+        string? weatherPath = Resolve(Weather.HistoricalDirectory, baseDirectory);
+        IWeatherSource weather;
+        if (weatherPath is null)
+        {
+            weather = new ConstantWeather(Weather.OutdoorC ?? 10f, Weather.IrradianceWPerM2 ?? 0f);
+        }
+        else
+        {
+            WeatherTrace trace = SpokaneWeather.Load(weatherPath, epoch);
+            if (trace.StartSeconds > 0 || trace.EndSeconds < DurationSeconds - 1)
+            {
+                throw new InvalidDataException("Historical weather must cover each simulated step from zero through durationSeconds - 1.");
+            }
+
+            weather = trace;
+        }
+
+        DeviceCommand[] dispatch = Dispatch.OrderBy(input => input.AtSeconds).ThenBy(input => input.CommandId)
+            .Select(input => new DeviceCommand(input.CommandId, input.DeviceId, input.AtSeconds,
+                input.DurationSeconds, input.SetpointKw)).ToArray();
+        HashSet<uint> knownDevices = new(city.DeviceCount);
+        foreach (DeviceTable table in city.Devices)
+        {
+            foreach (uint id in table.DeviceIds)
+            {
+                knownDevices.Add(id);
+            }
+        }
+
+        foreach (DeviceCommand command in dispatch)
+        {
+            if (!knownDevices.Contains(command.DeviceId))
+            {
+                throw new InvalidDataException($"Scripted command {command.CommandId} refers to unknown device {command.DeviceId}.");
+            }
+        }
+
+        WeatherOverride[] overrides = Weather.Overrides.OrderBy(input => input.AtSeconds).ThenBy(input => input.Kind)
+            .ToArray();
+        string? snapshotPath = Resolve(Snapshots?.Path, baseDirectory);
+        if (snapshotPath is not null && InputPaths(cityPath, gridPath, weatherPath, spokanePath).Contains(snapshotPath, PathComparer))
+        {
+            throw new InvalidDataException("The checkpoint output must differ from the city, grid and weather inputs.");
+        }
+
+        return new(this, city, grid, weather, epoch, dispatch, overrides, snapshotPath,
+            Resolve(Snapshots?.RestorePath, baseDirectory));
+    }
+
+    private void Validate()
+    {
+        DateTimeOffset epoch = ReadEpoch(StartUtc);
+        if (DurationSeconds <= 0 || DurationSeconds > DateTimeOffset.MaxValue.ToUnixTimeSeconds() - epoch.ToUnixTimeSeconds())
+        {
+            throw new InvalidDataException("durationSeconds must be positive and keep the run within the calendar range.");
+        }
+
+        if (!(Speed == 0 || Speed is >= 0.001 and <= 1000))
+        {
+            throw new InvalidDataException("speed must be 0 for unpaced runs or between 0.001 and 1000.");
+        }
+
+        if (RunId == 0 || UtcOffsetSeconds is < -50_400 or > 50_400)
+        {
+            throw new InvalidDataException("runId must be positive and utcOffsetSeconds must be within 14 hours of UTC.");
+        }
+
+        int citySources = (CityPath is null ? 0 : 1) + (SyntheticCity is null ? 0 : 1) + (SpokaneCity is null ? 0 : 1);
+        if (citySources > 1)
+        {
+            throw new InvalidDataException("Choose cityPath, syntheticCity, or spokaneCity. Adoption is assigned when a city is generated.");
+        }
+
+        if (SpokaneCity is { } spokane && (string.IsNullOrWhiteSpace(spokane.DataDirectory) || spokane.Adoption?.HeatPump is not null))
+        {
+            throw new InvalidDataException("spokaneCity requires dataDirectory. Its heat-pump adoption comes from the housing data.");
+        }
+
+        if (Weather is null || Weather.Overrides is null
+            || (Weather.OutdoorC is float temperature && !float.IsFinite(temperature))
+            || (Weather.IrradianceWPerM2 is float irradiance && (!float.IsFinite(irradiance) || irradiance < 0))
+            || (Weather.HistoricalDirectory is not null && (Weather.OutdoorC.HasValue || Weather.IrradianceWPerM2.HasValue)))
+        {
+            throw new InvalidDataException("Weather requires historicalDirectory or finite constant inputs with nonnegative irradiance.");
+        }
+
+        if (Weather.Overrides.Any(input => input is null || input.AtSeconds < 0 || input.AtSeconds >= DurationSeconds)
+            || Weather.Overrides.Distinct().Count() != Weather.Overrides.Length)
+        {
+            throw new InvalidDataException("Weather overrides must have distinct kind and atSeconds pairs inside the run.");
+        }
+
+        if (Dispatch is null || Dispatch.Any(input => input is null || input.CommandId == 0 || input.DeviceId == 0
+                || input.AtSeconds < 0 || input.AtSeconds >= DurationSeconds || input.DurationSeconds == 0
+                || !float.IsFinite(input.SetpointKw))
+            || Dispatch.Select(input => input.CommandId).Distinct().Count() != Dispatch.Length)
+        {
+            throw new InvalidDataException("Scripted dispatch requires unique positive command IDs, valid device IDs and times, and finite power.");
+        }
+
+        if (Snapshots is { } snapshots
+            && (snapshots.EverySeconds <= 0
+                || ((snapshots.Path is null) != (snapshots.EverySeconds is null))
+                || (snapshots.Path is null && snapshots.RestorePath is null)))
+        {
+            throw new InvalidDataException("snapshots requires path with a positive everySeconds, restorePath, or both.");
+        }
+    }
+
+    private static DateTimeOffset ReadEpoch(string value) =>
+        DateTimeOffset.TryParseExact(value, "yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset epoch)
+            ? epoch
+            : throw new InvalidDataException("startUtc must be a UTC timestamp with whole seconds, for example 2021-06-29T00:00:00Z.");
+
+    private static string? Resolve(string? value, string baseDirectory)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new InvalidDataException("Scenario paths cannot be blank.");
+        }
+
+        return Path.GetFullPath(value, baseDirectory);
+    }
+
+    private static StringComparer PathComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    private static IEnumerable<string> InputPaths(string? city, string? grid, string? weather, string? spokane)
+    {
+        if (city is not null)
+        {
+            yield return city;
+        }
+
+        if (grid is not null)
+        {
+            yield return grid;
+        }
+
+        if (weather is not null)
+        {
+            yield return Path.Combine(weather, "kgeg-temperature.csv");
+            yield return Path.Combine(weather, "kgeg-irradiance.csv");
+        }
+
+        if (spokane is not null)
+        {
+            yield return Path.Combine(spokane, SpokaneInputs.HousingFile);
+            yield return Path.Combine(spokane, SpokaneInputs.PumaFile);
+            yield return Path.Combine(spokane, SpokaneInputs.StockFile);
+        }
+    }
+}
+
+internal sealed record SyntheticCityInput
+{
+    public int HomeCount { get; init; } = CityParameters.Small.HomeCount;
+    public int SubstationCount { get; init; } = CityParameters.Small.SubstationCount;
+    public int CircuitCount { get; init; } = CityParameters.Small.CircuitCount;
+    public int TransformersPerCircuit { get; init; } = CityParameters.Small.TransformersPerCircuit;
+    public int HomesPerTransformer { get; init; } = CityParameters.Small.HomesPerTransformer;
+    public AdoptionInput? Adoption { get; init; }
+
+    internal City Generate(ulong seed) => CityGenerator.Generate(new CityParameters(HomeCount, SubstationCount,
+        CircuitCount, TransformersPerCircuit, HomesPerTransformer, Adoption?.Rates() ?? AdoptionRates.Default, seed));
+}
+
+internal sealed record SpokaneCityInput
+{
+    public required string DataDirectory { get; init; }
+    public AdoptionInput? Adoption { get; init; }
+}
+
+internal sealed record AdoptionInput(
+    double? Battery, double? EvCharger, double? SolarPv, double? HeatPump, double? WaterHeater, double? Enrollment)
+{
+    internal AdoptionRates Rates() => new(Battery ?? AdoptionRates.Default.Battery,
+        EvCharger ?? AdoptionRates.Default.EvCharger, SolarPv ?? AdoptionRates.Default.SolarPv,
+        HeatPump ?? AdoptionRates.Default.HeatPump, WaterHeater ?? AdoptionRates.Default.WaterHeater,
+        Enrollment ?? AdoptionRates.Default.Enrollment);
+}
+
+internal sealed record DispatchInput
+{
+    public required ulong CommandId { get; init; }
+    public required uint DeviceId { get; init; }
+    public required long AtSeconds { get; init; }
+    public required uint DurationSeconds { get; init; }
+    public required float SetpointKw { get; init; }
+}
+
+internal sealed record WeatherInput(
+    string? HistoricalDirectory = null, float? OutdoorC = null, float? IrradianceWPerM2 = null)
+{
+    public WeatherOverride[] Overrides { get; init; } = [];
+}
+
+internal sealed record WeatherOverride
+{
+    public required long AtSeconds { get; init; }
+    public required WeatherExtremeKind Kind { get; init; }
+}
+
+internal sealed record SnapshotInput(string? Path, long? EverySeconds, string? RestorePath);
+
+internal sealed class ConstantWeather(float outdoorC, float irradianceWPerM2) : IWeatherSource
+{
+    public WeatherSample Sample(long simTimeSeconds) => new(outdoorC, irradianceWPerM2);
+}

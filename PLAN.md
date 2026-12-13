@@ -439,16 +439,17 @@ See [0045](docs/decisions/0045-weather-sampling.md) for source interpretation, t
 
 ### 1.12 Clock, scenarios and snapshots
 
-- [ ] Scenario files (JSON/YAML): start date, weather source and overrides, adoption levels, scripted events, seed.
-- [ ] Scenario runner applies scripted events at the correct sim time.
-- [ ] Snapshots: dump all state arrays to disk periodically; restore and continue or branch.
+- [x] JSON scenarios specify start time, weather and overrides, adoption, dispatch, and seed.
+- [x] The host applies scripted events at their simulation boundary and publishes completed clock state.
+- [x] Periodic completed-step checkpoints restore the simulation and pending output. A branch may change future events.
+- See the [scenario guide](docs/scenarios.md) and [checkpoint decision](docs/decisions/0049-scenarios-and-checkpoints.md).
 
 **Tests:**
-- [ ] Unit: scenario files parse and validate; invalid files fail with clear errors.
-- [ ] Unit: scripted events fire at exactly their sim time at every clock speed.
-- [ ] Determinism: run to T, snapshot, restore, continue → identical to an uninterrupted run.
-- [ ] Round trip: snapshot → restore → snapshot gives identical bytes.
-- [ ] Unit: branching from a snapshot with a changed event diverges only after that event.
+- [x] Unit: scenario files parse and validate; invalid files name the problem.
+- [x] Unit: scripted dispatch fires at the same simulation second at four clock speeds. Live ID collisions and unsafe branch ID reuse are rejected.
+- [x] Determinism: uninterrupted and restored runs emit identical output and finish with identical snapshot bytes.
+- [x] Round trip: snapshot → restore → snapshot gives identical bytes.
+- [x] Unit: a branch with a changed event diverges after that event takes effect.
 
 ### 1.13 Validation against reality
 

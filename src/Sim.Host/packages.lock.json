@@ -40,6 +40,12 @@
           "OpenTelemetry.Instrumentation.Runtime": "[1.21.0, )"
         }
       },
+      "sim.citybuilder": {
+        "type": "Project",
+        "dependencies": {
+          "Sim.Core": "[1.0.0, )"
+        }
+      },
       "sim.core": {
         "type": "Project"
       },

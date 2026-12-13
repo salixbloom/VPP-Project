@@ -47,6 +47,24 @@ public sealed class WeatherTrace : IWeatherSource
         return new WeatherSample(Interpolate(_temperature, simTimeSeconds), Interpolate(_irradiance, simTimeSeconds));
     }
 
+    /// <summary>Writes the epoch-relative observations used to identify a scenario's weather input.</summary>
+    public void WriteIdentity(BinaryWriter writer)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        WriteChannel(writer, _temperature);
+        WriteChannel(writer, _irradiance);
+    }
+
+    private static void WriteChannel(BinaryWriter writer, ReadOnlySpan<WeatherObservation> observations)
+    {
+        writer.Write(observations.Length);
+        foreach (WeatherObservation observation in observations)
+        {
+            writer.Write(observation.SimTimeSeconds);
+            writer.Write(observation.Value);
+        }
+    }
+
     private static void Validate(WeatherObservation[] observations, string parameter, bool requireNonnegative)
     {
         if (observations.Length == 0)

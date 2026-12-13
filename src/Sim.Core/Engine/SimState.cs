@@ -22,7 +22,7 @@ namespace Sim.Core.Engine;
 /// large.
 /// </para>
 /// </summary>
-public sealed class SimState
+public sealed partial class SimState
 {
     private readonly float[] _homeNetKw;
     private readonly double[] _transformerNetKw;

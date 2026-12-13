@@ -22,7 +22,7 @@ public readonly record struct GridLoading(float LoadingFraction, long OverloadSe
 public readonly record struct GridTransition(uint CircuitId, long SimTimeSeconds, GridLoading Loading);
 
 /// <summary>Tracks loading and transition events for a single simulation run.</summary>
-public sealed class GridMonitor : IGridObserver
+public sealed partial class GridMonitor : IGridObserver
 {
     private readonly GridRatings _ratings;
     private readonly GridLoading[] _transformers;

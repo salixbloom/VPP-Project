@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Sim.Core\Sim.Core.csproj" />
+    <ProjectReference Include="..\Sim.CityBuilder\Sim.CityBuilder.csproj" />
     <ProjectReference Include="..\Sim.Grid\Sim.Grid.csproj" />
     <ProjectReference Include="..\Sim.Weather\Sim.Weather.csproj" />
     <ProjectReference Include="..\Contracts\Contracts.csproj" />

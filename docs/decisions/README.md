@@ -63,6 +63,7 @@ contributor would otherwise have to reverse-engineer from config files.
 | [0046](0046-rated-grid-loading.md) | Rated grid loading and constraint transitions |
 | [0047](0047-device-communications.md) | Device link faults, dispatch admission, ramp and acknowledgement timing |
 | [0048](0048-telemetry-publisher.md) | Device reports, settlement intervals and broker backpressure |
+| [0049](0049-scenarios-and-checkpoints.md) | Scenario pacing, event branching and completed-step checkpoints |
 
 ## Adding a record
 

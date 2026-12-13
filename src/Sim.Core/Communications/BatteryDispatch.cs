@@ -9,6 +9,24 @@ internal struct BatteryDispatch
     private float _lastKw;
     private bool _hasControl;
 
+    internal readonly void WriteCheckpoint(BinaryWriter writer)
+    {
+        writer.Write(_endSeconds);
+        writer.Write(_targetKw);
+        writer.Write(_rampKwPerSecond);
+        writer.Write(_lastKw);
+        writer.Write(_hasControl);
+    }
+
+    internal static BatteryDispatch ReadCheckpoint(BinaryReader reader) => new()
+    {
+        _endSeconds = reader.ReadInt64(),
+        _targetKw = reader.ReadSingle(),
+        _rampKwPerSecond = reader.ReadSingle(),
+        _lastKw = reader.ReadSingle(),
+        _hasControl = reader.ReadBoolean(),
+    };
+
     internal readonly bool IsDispatched(long now) => _hasControl && now < _endSeconds;
 
     internal void SetTarget(long endSeconds, float targetKw, float rampKwPerSecond, float actualKw)

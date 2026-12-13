@@ -38,8 +38,8 @@ fi
 #
 # PLAN.md 0.7 gates both model assemblies. Sim.Grid gained its test suite in Phase 1.9.
 TARGETS=(
-  "src/Sim.Core:../../tests/Sim.Core.Tests/Sim.Core.Tests.csproj,../../tests/Sim.CityBuilder.Tests/Sim.CityBuilder.Tests.csproj,../../tests/Tests.Shared.Tests/Tests.Shared.Tests.csproj"
-  "src/Sim.Grid:../../tests/Sim.Grid.Tests/Sim.Grid.Tests.csproj"
+  "src/Sim.Core:../../tests/Sim.Core.Tests/Sim.Core.Tests.csproj,../../tests/Sim.CityBuilder.Tests/Sim.CityBuilder.Tests.csproj,../../tests/Tests.Shared.Tests/Tests.Shared.Tests.csproj,../../tests/Sim.Host.Tests/Sim.Host.Tests.csproj"
+  "src/Sim.Grid:../../tests/Sim.Grid.Tests/Sim.Grid.Tests.csproj,../../tests/Sim.Host.Tests/Sim.Host.Tests.csproj"
 )
 
 failed=0
