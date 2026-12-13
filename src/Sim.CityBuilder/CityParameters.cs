@@ -31,6 +31,11 @@ namespace Sim.CityBuilder;
 /// <param name="TransformersPerCircuit">Transformers in each circuit.</param>
 /// <param name="HomesPerTransformer">Maximum homes on one transformer.</param>
 /// <param name="Adoption">Device adoption rates.</param>
+/// <param name="ScheduleMix">
+/// Relative weights over <c>OccupancyProfile.All</c>, deciding the household mix. Null means an
+/// even split. Independent of <paramref name="ArchetypeMix"/>: the housing stock and who lives in
+/// it are separate questions, and a VPP's evening flexibility depends far more on the second.
+/// </param>
 /// <param name="ArchetypeMix">
 /// Relative weights over <c>HomeArchetype.All</c>, deciding the housing mix. Null means an even
 /// split. The weights are relative, not percentages, so they need not sum to anything.
@@ -52,7 +57,8 @@ internal sealed record CityParameters(
     int HomesPerTransformer,
     AdoptionRates Adoption,
     ulong Seed,
-    double[]? ArchetypeMix = null)
+    double[]? ArchetypeMix = null,
+    double[]? ScheduleMix = null)
 {
     /// <summary>
     /// A small city for tests and examples. Not a claim about Spokane - <c>PLAN.md</c> 1.7 owns

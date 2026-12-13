@@ -13,12 +13,7 @@ namespace Tests.Shared;
 /// given, and the real invariants - conservation, determinism, region independence - are only
 /// meaningful on a well-formed city.
 /// </para>
-/// <para>
-/// Generators for <b>weather traces</b> are <i>not</i> here: <c>Sim.Weather</c> contains nothing but
-/// its assembly marker, and <c>PLAN.md</c> 1.8 defines the weather model. Adding them now would
-/// repeat the mistake 0036 avoided - inventing a model inside a test helper for a later phase to
-/// contradict.
-/// </para>
+/// <para>See <see cref="WeatherGenerators"/> for simulated weather inputs.</para>
 /// </summary>
 public static class CityGenerators
 {

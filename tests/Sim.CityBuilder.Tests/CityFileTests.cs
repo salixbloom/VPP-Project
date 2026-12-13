@@ -3,6 +3,7 @@ using CsCheck;
 using Shouldly;
 using Sim.CityBuilder;
 using Sim.Core.Cities;
+using Sim.Core.Occupants;
 using Tests.Shared;
 using Xunit;
 
@@ -128,6 +129,8 @@ public sealed class CityFileTests
         reloaded.HomeIds.ToArray().ShouldBe(original.HomeIds.ToArray());
         reloaded.HomeTransformerIndex.ToArray().ShouldBe(original.HomeTransformerIndex.ToArray());
         reloaded.HomeCircuitIndex.ToArray().ShouldBe(original.HomeCircuitIndex.ToArray());
+        reloaded.HomeArchetypeIndex.ToArray().ShouldBe(original.HomeArchetypeIndex.ToArray());
+        reloaded.HomeScheduleIndex.ToArray().ShouldBe(original.HomeScheduleIndex.ToArray());
         reloaded.TransformerCircuitIndex.ToArray()
             .ShouldBe(original.TransformerCircuitIndex.ToArray());
         reloaded.CircuitSubstationIndex.ToArray()
@@ -149,6 +152,16 @@ public sealed class CityFileTests
             actual.CapacityKwh.ToArray().ShouldBe(expected.CapacityKwh.ToArray());
             actual.Enrolled.ToArray().ShouldBe(expected.Enrolled.ToArray());
         }
+    }
+
+    [Fact]
+    public void A_forced_household_schedule_is_assigned_and_survives_round_trip()
+    {
+        City city = CityGenerator.Generate(Parameters() with { ScheduleMix = [0, 0, 0, 1] });
+        using MemoryStream input = new(WriteToBytes(city));
+        City reloaded = CityFile.Read(input);
+
+        reloaded.HomeScheduleIndex.ToArray().ShouldAllBe(index => index == (int)HouseholdSchedule.Retired);
     }
 
     /// <summary>
@@ -298,7 +311,8 @@ public sealed class CityFileTests
             + (circuits * 4)       // circuit substation index
             + (circuits * 4 * 2)   // circuit ranges: starts then counts
             + (transformers * 4 * 2)
-            + (homes * 4);         // home archetype index, added in format version 2
+            + (homes * 4)          // home archetype index, added in format version 2
+            + (homes * 4);         // home schedule index, added in format version 3
 
         BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(offset, 4))
             .ShouldBe((int)DeviceKind.BaseLoad, "the offset arithmetic must find the first kind");

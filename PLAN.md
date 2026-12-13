@@ -233,7 +233,7 @@ Workstreams are listed in rough dependency order.
 - [x] `Sim.CityBuilder` generates a random synthetic city from parameters: home count, circuits, transformers per circuit, homes per transformer, device adoption rates, seed. (Home count is authoritative and the rest are capacity; `SubstationCount` added, since 1.1's own property test needs it. See [0038](docs/decisions/0038-city-generation.md).)
 - [x] Homes sorted by circuit, then transformer, so each region is a contiguous range in every array.
 - [x] Versioned binary city file format that loads directly into arrays. (Model and format live in `Sim.Core`, which the engine loads; only generation is in the tool.)
-- [~] `TestCityBuilder` in `Tests.Shared`, plus CsCheck generators for homes, devices and weather traces - deferred here from 0.7 ([0036](docs/decisions/0036-test-city-builder-deferred.md)). **Partial:** `TestCityBuilder` and the city/home/device generators are done. **Weather-trace generators are not**: `Sim.Weather` is still empty and **1.8** defines the weather model, so building them now would repeat the mistake 0036 avoided.
+- [x] TestCityBuilder and CsCheck city, home, device and weather-trace generators in Tests.Shared. The weather generator landed in 1.8. See [0036](docs/decisions/0036-test-city-builder-deferred.md).
 
 **Tests:**
 - [x] Property: every home belongs to exactly one transformer, every transformer to one circuit, every circuit to one substation.
@@ -246,7 +246,7 @@ Workstreams are listed in rough dependency order.
 ### 1.2 Reference engine skeleton (brute force, 1 s steps)
 
 - [x] Struct-of-arrays state: home arrays plus one table per device type, each with `homeIdx[]`.
-- [x] Fixed step order, documented in code and in a decision record ([0039](docs/decisions/0039-step-order-and-determinism.md)). 1.2 implemented steps 6 and 7, device wiring implemented steps 3 and 5, and the configured city applies dispatch in step 4, checks the grid in step 8, and publishes completed state in step 9. Weather and occupants are separate features on this checkout.
+- [x] Fixed step order, documented in code and in a decision record ([0039](docs/decisions/0039-step-order-and-determinism.md)). 1.2 implemented steps 6 and 7, device wiring implemented steps 3 and 5, and the configured city applies dispatch in step 4, checks the grid in step 8, and publishes completed state in step 9. Weather sources and occupants supply steps 1 and 2.
   1. Sample weather
   2. Occupant events
   3. Local controllers choose device power
@@ -292,7 +292,7 @@ Workstreams are listed in rough dependency order.
 
 Every device model takes its driving input rather than modelling it, the same split 1.3 used for outdoor temperature: irradiance from **1.8**, arrival/departure and hot-water draws from **1.6**, randomness from **1.5**. See [0041](docs/decisions/0041-device-models.md).
 
-~~**Not wired into the engine yet**, carried over from 1.3.~~ **WIRED** — base load, solar PV, the battery and the water heater are all driven by the engine every step, with state of charge and tank temperature integrated in step 5. **The EV charger is the one exception**: it needs an arrival/departure session and 1.6 owns occupant behaviour, so its power stays at zero. See [0043](docs/decisions/0043-engine-wiring.md).
+The reference engine drives all device models. The battery and water heater integrate state in step 5, and the EV charger follows the commute sessions supplied by 1.6. See [0043](docs/decisions/0043-engine-wiring.md) and [0044](docs/decisions/0044-household-occupancy.md).
 
 #### Battery
 - [x] State of charge, charge/discharge power limits, round-trip efficiency, reserve floor. (Losses are charged on the way in **and** out, which is what PLAN's own conservation test specifies; the intermediate state of charge differs from applying a single round-trip figure, and that state is what a dispatch reads.)
@@ -350,44 +350,50 @@ Every device model takes its driving input rather than modelling it, the same sp
 
 ### 1.6 Occupants
 
-- [ ] Household schedule types (9-to-5, shift work, work-from-home, retired) with random variation.
-- [ ] Override probability rises with discomfort; opt-out probability rises with event length and discomfort.
-- [ ] Vacations and away periods.
+- [x] Household schedule types (9-to-5, shift work, work-from-home, retired) with random variation.
+- [x] Override probability rises with discomfort; opt-out probability rises with event length and discomfort.
+- [x] Vacations and away periods.
+
+The reference engine consumes occupant heat gains, hot-water draws and commute-based EV sessions.
+Profile targets are synthetic. The VPP dispatch path will consume override and opt-out decisions in
+Phase 3. See [0044](docs/decisions/0044-household-occupancy.md) for model limits and the city-file change.
 
 **Tests:**
-- [ ] Statistical: arrival/departure time distributions match their targets.
-- [ ] Statistical: across a large population, override and opt-out rates match the configured curves.
-- [ ] Metamorphic: more discomfort never lowers the override probability.
-- [ ] Unit: an away household generates no occupant-driven events.
+- [x] Statistical: arrival/departure time distributions match their targets.
+- [x] Statistical: across a large population, override and opt-out rates match the configured curves.
+- [x] Metamorphic: more discomfort never lowers the override probability.
+- [x] Unit: an away household generates no occupant-driven events.
 
 ### 1.7 Real Spokane city builder
 
-- [ ] Ingest Census ACS tract data: units in structure, year built, heating fuel, tenure.
-- [ ] Sample NREL ResStock archetypes for Spokane's PUMAs, weighted to match ACS tract totals.
-- [ ] Ingest NOAA hourly weather for Spokane International (KGEG) and NREL NSRDB solar irradiance.
+- [x] Ingest Census ACS tract data for units in structure, year built, heating fuel and tenure. See [Spokane source data](data/README.md) for the city-boundary weighting.
+- [x] Sample NREL ResStock archetypes for Spokane's PUMAs, weighted to match ACS tract totals. The four assigned household margins match in each tract. The audit recomputes proxy flags and reports the donor distributions at comparable source detail.
+- [x] Ingest NOAA Global Hourly weather for Spokane International (KGEG) and NREL NSRDB solar irradiance. The 2021 outputs contain UTC temperature observations and hourly mean GHI.
 - [ ] Optional: OpenStreetMap building footprints for home locations.
-- [ ] Synthetic grid topology: substations → circuits → transformers sized to their homes.
-- [ ] Data download/build scripts in `data/`; raw data is git-ignored, outputs are reproducible.
+- [x] Size synthetic substations, circuits and transformers to the assigned design peaks. The Spokane package contains the version 3 binary city with synthetic occupancy schedules, household data, and ratings.
+- [x] Source download and normalization scripts in `data/`. Inputs are cached and git-ignored, and normalized outputs rebuild offline.
 
 **Tests:**
-- [ ] Statistical: generated city matches ACS tract totals (housing types, heating fuel, year built) within tolerance.
-- [ ] Unit: parsers handle the real file formats, including missing values and edge cases (Verify snapshots of parsed samples).
-- [ ] Property: no transformer or circuit is assigned more load capacity than its rating allows at design peak.
-- [ ] Determinism: same raw inputs + seed → identical city file.
-- [ ] Validation (nightly): total home count ≈ 100,000; per-tract counts match ACS.
+- [x] Statistical: assigned structure, heating fuel, vintage and tenure margins match the ACS targets. Donor samples follow PUMA weights when support is comparable. The full audit reports the remaining tract donor differences.
+- [x] Unit: parsers handle the pinned real formats, missing values and edge cases. Verify snapshots a parsed donor and its calibrated assignments.
+- [x] Property: transformer, circuit and substation sums stay within 80% of each planning rating.
+- [x] Determinism: the same raw inputs and seed produce an identical city file and identical household and grid records.
+- [x] Validation (nightly): audit both independently generated packages and the 97,446 household total. All 71 tract counts and detailed ACS margins match. See the [validation script](scripts/validate-spokane.sh).
 
 ### 1.8 Weather
 
-- [ ] Historical traces from KGEG and NSRDB.
-- [ ] Synthetic extremes: heat dome, multi-day Arctic cold snap, wildfire smoke week.
-- [ ] Interpolation to the engine step size.
-- [ ] CsCheck generators for weather traces in `Tests.Shared` - deferred from 0.7 and again from 1.1, because they need the weather model defined here ([0036](docs/decisions/0036-test-city-builder-deferred.md), [0038](docs/decisions/0038-city-generation.md)).
+- [x] Load historical KGEG temperature and NSRDB irradiance on the scenario clock.
+- [x] Synthetic heat dome, four-day Arctic cold snap and wildfire smoke week.
+- [x] Interpolate on each source time grid and sample once per reference-engine step.
+- [x] CsCheck generator for weather traces in `Tests.Shared`.
+
+See [0045](docs/decisions/0045-weather-sampling.md) for source interpretation, time bounds and overlay parameters.
 
 **Tests:**
-- [ ] Unit: interpolation reproduces the source values at source timestamps.
-- [ ] Property: interpolated values stay within neighboring source values.
-- [ ] Unit: synthetic overlays apply only within their time windows.
-- [ ] Golden: the heat-dome trace matches its stored version.
+- [x] Unit: interpolation reproduces the source values at source timestamps.
+- [x] Property: interpolated values stay within neighboring source values.
+- [x] Unit: synthetic overlays apply only within their time windows.
+- [x] Golden: the heat-dome trace matches its stored version.
 
 ### 1.9 Grid layer
 

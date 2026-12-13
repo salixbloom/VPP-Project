@@ -331,7 +331,10 @@
         }
       },
       "sim.weather": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "Sim.Core": "[1.0.0, )"
+        }
       },
       "vpp.ingest": {
         "type": "Project",

@@ -12,11 +12,14 @@ namespace Sim.CityBuilder;
 /// invalidates everything downstream.
 /// </para>
 /// </summary>
-internal sealed record CityOptions(string OutputPath, CityParameters Parameters, bool ShowHelp)
+internal sealed record CityOptions(
+    string OutputPath, CityParameters Parameters, bool ShowHelp, string? SpokaneData = null, bool VerifySpokane = false)
 {
     /// <summary>Usage text, printed for --help and on any input error.</summary>
     internal const string Usage =
         "Usage: sim-citybuilder --out <path> [options]\n" +
+        "       sim-citybuilder --spokane <data-directory> --out <new-package-directory> [options]\n" +
+        "       sim-citybuilder --verify-spokane <data-directory> --out <package-directory> [options]\n" +
         "\n" +
         "  --out <path>                      Where to write the city file (required)\n" +
         "  --homes <n>                       Total homes (default 1000)\n" +
@@ -50,6 +53,9 @@ internal sealed record CityOptions(string OutputPath, CityParameters Parameters,
         }
 
         string? outputPath = null;
+        string? spokaneData = null;
+        bool verifySpokane = false;
+        bool syntheticOptions = false;
         CityParameters p = CityParameters.Small;
         AdoptionRates a = AdoptionRates.Default;
 
@@ -64,8 +70,20 @@ internal sealed record CityOptions(string OutputPath, CityParameters Parameters,
 
             string value = args[i + 1];
 
+            syntheticOptions |= flag is "--homes" or "--substations" or "--circuits"
+                or "--transformers-per-circuit" or "--homes-per-transformer" or "--heat-pump";
             switch (flag)
             {
+                case "--spokane":
+                case "--verify-spokane":
+                    if (spokaneData is not null || string.IsNullOrWhiteSpace(value))
+                    {
+                        throw new ArgumentException("Specify one Spokane action and a source directory.", nameof(args));
+                    }
+
+                    spokaneData = value;
+                    verifySpokane = flag == "--verify-spokane";
+                    break;
                 case "--out":
                     outputPath = value;
                     break;
@@ -115,7 +133,12 @@ internal sealed record CityOptions(string OutputPath, CityParameters Parameters,
             throw new ArgumentException("--out is required.", nameof(args));
         }
 
-        return new CityOptions(outputPath, p with { Adoption = a }, ShowHelp: false);
+        if (spokaneData is not null && syntheticOptions)
+        {
+            throw new ArgumentException("Spokane mode derives household, HVAC and topology counts from source data.", nameof(args));
+        }
+
+        return new CityOptions(outputPath, p with { Adoption = a }, ShowHelp: false, spokaneData, verifySpokane);
     }
 
     private static int ParseInt(string flag, string value) =>

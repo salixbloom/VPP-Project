@@ -274,7 +274,10 @@
         "type": "Project"
       },
       "sim.weather": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "Sim.Core": "[1.0.0, )"
+        }
       },
       "tests.shared": {
         "type": "Project",

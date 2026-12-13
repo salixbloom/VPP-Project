@@ -1,6 +1,7 @@
 using Sim.Core.Cities;
 using Sim.Core.Communications;
 using Sim.Core.Devices;
+using Sim.Core.Occupants;
 using Sim.Core.Random;
 using Sim.Core.Thermal;
 
@@ -20,11 +21,6 @@ namespace Sim.Core.Engine;
 /// weather is sampled sees last tick's weather, and dispatch applied before local control would be
 /// overwritten by it.
 /// </para>
-/// <para>
-/// <b>Most steps are stubs at 1.2, and deliberately so.</b> Weather is 1.8, occupants 1.6, device
-/// physics and local control 1.3-1.4, command execution 1.10, grid checks 1.9, and publishing 1.11.
-/// The reference engine owns the frame, the parallel decomposition and aggregation.
-/// </para>
 /// </summary>
 public sealed class ReferenceEngine
 {
@@ -39,6 +35,7 @@ public sealed class ReferenceEngine
     private readonly SimState _state;
     private readonly DeviceCommunications? _communications;
     private readonly IGridObserver? _gridObserver;
+    private readonly IWeatherSource? _weather;
     private readonly RegionPartition _partition;
     private readonly ParallelOptions _parallelOptions;
     private readonly Action<int> _stepRegion;
@@ -57,6 +54,38 @@ public sealed class ReferenceEngine
     /// </para>
     /// </summary>
     private readonly object?[][] _deviceSpecs;
+
+    /// <summary>
+    /// Per-home occupant-derived inputs for the current step, computed in step 2 and read by steps
+    /// 3 and 5.
+    /// <para>
+    /// <b>Computed once because both steps need the same value and decision 0039 requires them to
+    /// agree.</b> The first version of this wiring called <c>Occupancy.InternalGainKw</c> from
+    /// control and again from integration, which doubled the occupancy work - roughly six Philox
+    /// draws per home per step, twice - and took the kernel from 39 to 85 microseconds. Agreement
+    /// was then a matter of both call sites happening to pass the same arguments; here it is
+    /// structural, which is the stronger property as well as the faster one.
+    /// </para>
+    /// <para>
+    /// Allocated once at construction, so there is no per-step allocation. Each region writes only
+    /// its own home range, so there is no sharing between workers - the same property decision
+    /// 0006's contiguous ranges give every other per-home array.
+    /// </para>
+    /// </summary>
+    private readonly float[] _internalGainKw;
+    private readonly double[] _hotWaterDrawKwh;
+
+    /// <summary>
+    /// Which homes actually have a hot-water tank, precomputed from the city's device tables.
+    /// <para>
+    /// Needed because internal gain and hot-water draw have different shapes: <b>every</b> home has
+    /// a thermal model and therefore a gain, while only some have a tank. Filling the draw for
+    /// every home - which the first version of step 2 did - computes a Gaussian-shaped profile and
+    /// a random draw for homes that will never read it. On a city with no water heaters at all that
+    /// is pure waste, and it showed up immediately as the kernel getting slower rather than faster.
+    /// </para>
+    /// </summary>
+    private readonly bool[] _hasWaterHeater;
 
     /// <summary>
     /// Length of the step currently being computed. Set at the top of <see cref="Step"/> and read
@@ -90,6 +119,7 @@ public sealed class ReferenceEngine
     /// </param>
     /// <param name="communications">An optional device link attached to this run.</param>
     /// <param name="gridObserver">An optional receiver for completed grid roll-ups.</param>
+    /// <param name="weather">Optional weather sampled once before any regions start.</param>
     public ReferenceEngine(
         SimState state,
         RegionPartition? partition = null,
@@ -97,7 +127,8 @@ public sealed class ReferenceEngine
         ulong seed = 1,
         int utcOffsetSeconds = -8 * 3600,
         DeviceCommunications? communications = null,
-        IGridObserver? gridObserver = null)
+        IGridObserver? gridObserver = null,
+        IWeatherSource? weather = null)
     {
         ArgumentNullException.ThrowIfNull(state);
 
@@ -108,6 +139,7 @@ public sealed class ReferenceEngine
 
         _communications = communications;
         _gridObserver = gridObserver;
+        _weather = weather;
         _seed = seed;
         _utcOffsetSeconds = utcOffsetSeconds;
         _state = state;
@@ -118,6 +150,23 @@ public sealed class ReferenceEngine
         {
             MaxDegreeOfParallelism = maxDegreeOfParallelism,
         };
+
+        _internalGainKw = new float[state.City.HomeCount];
+        _hotWaterDrawKwh = new double[state.City.HomeCount];
+        _hasWaterHeater = new bool[state.City.HomeCount];
+
+        foreach (DeviceTable table in state.City.Devices)
+        {
+            if (table.Kind != DeviceKind.WaterHeater)
+            {
+                continue;
+            }
+
+            foreach (int home in table.HomeIndices)
+            {
+                _hasWaterHeater[home] = true;
+            }
+        }
 
         // Device model parameters, derived from immutable nameplates, so once is enough.
         _deviceSpecs = new object?[state.City.Devices.Count][];
@@ -131,6 +180,7 @@ public sealed class ReferenceEngine
                 specs[i] = table.Kind switch
                 {
                     DeviceKind.Battery => DeviceSpecs.Battery(table, i),
+                    DeviceKind.EvCharger => DeviceSpecs.EvCharger(table, i),
                     DeviceKind.SolarPv => DeviceSpecs.SolarPv(table, i),
                     DeviceKind.WaterHeater => DeviceSpecs.WaterHeater(table, i),
                     _ => null,
@@ -175,9 +225,10 @@ public sealed class ReferenceEngine
         // happens-before edge on this write and every region integrates over the same duration.
         _stepSeconds = stepSeconds;
         long endSeconds = checked(_state.SimTimeSeconds + stepSeconds);
+        SampleWeather();
         _communications?.BeforeStep(_state.SimTimeSeconds, _deviceSpecs);
 
-        // Steps 1-6 per region, in parallel. Each region writes only its own home range and its own
+        // Steps 2-6 per region, in parallel. Each region writes only its own home range and its own
         // transformer slots, so there are no locks and no false sharing (decision 0006).
         if (_partition.RegionCount == 1 || _parallelOptions.MaxDegreeOfParallelism == 1)
         {
@@ -227,7 +278,7 @@ public sealed class ReferenceEngine
     }
 
     /// <summary>
-    /// Steps one region through the per-home part of the order: steps 1 to 6, plus the
+    /// Steps one region through the per-home part of the order: steps 2 to 6, plus the
     /// per-transformer half of step 7.
     /// </summary>
     private void StepRegion(int region)
@@ -235,7 +286,6 @@ public sealed class ReferenceEngine
         RegionRange homes = _partition.HomeRanges[region];
         RegionRange transformers = _partition.TransformerRanges[region];
 
-        SampleWeather(homes);
         RaiseOccupantEvents(homes);
         ChooseLocalDevicePower(homes);
         ApplyDispatchOverrides(homes);
@@ -244,19 +294,55 @@ public sealed class ReferenceEngine
         AggregateTransformers(transformers);
     }
 
-    /// <summary>
-    /// Step 1. <b>Stub:</b> <c>PLAN.md</c> 1.8 owns the weather model and <c>Sim.Weather</c> is
-    /// empty. Sampling invented weather here would produce trajectories that look like physics.
-    /// </summary>
-    private static void SampleWeather(RegionRange homes) => _ = homes;
+    /// <summary>Step 1. Sets the shared weather inputs before occupants, control and physics.</summary>
+    private void SampleWeather()
+    {
+        if (_weather is not null)
+        {
+            WeatherSample conditions = _weather.Sample(_state.SimTimeSeconds);
+            _state.OutdoorC = conditions.OutdoorC;
+            _state.IrradianceWPerM2 = conditions.IrradianceWPerM2;
+        }
+    }
 
     /// <summary>
-    /// Step 2. <b>Stub:</b> <c>PLAN.md</c> 1.6 owns occupants.
+    /// Step 2. <b>Implemented.</b> Occupant state for this step: whether each household is home,
+    /// which decides internal gains, hot-water draws and whether its vehicle is plugged in.
+    /// <para>
+    /// Schedules are derived from seed, home ID and local day. Only the current step's internal
+    /// gains and hot-water draws are cached, so control and integration use the same inputs.
+    /// </para>
     /// </summary>
-    private static void RaiseOccupantEvents(RegionRange homes) => _ = homes;
+    /// <param name="homes">The region's home range.</param>
+    private void RaiseOccupantEvents(RegionRange homes)
+    {
+        ReadOnlySpan<int> scheduleIndex = _state.City.HomeScheduleIndex;
+        ReadOnlySpan<uint> homeIds = _state.City.HomeIds;
+        ReadOnlySpan<OccupancyProfile> profiles = OccupancyProfile.All;
+
+        long simTime = _state.SimTimeSeconds;
+
+        for (int home = homes.Start; home < homes.End; home++)
+        {
+            OccupancyProfile profile = profiles[scheduleIndex[home]];
+            uint homeId = homeIds[home];
+
+            // Asked once, here. IsHome is the expensive part - it resolves vacations and today's
+            // away window - and both consumers need the same answer.
+            bool atHome = Occupancy.IsHome(_seed, homeId, profile, simTime, _utcOffsetSeconds);
+
+            _internalGainKw[home] = atHome ? profile.OccupiedGainKw : 0f;
+
+            // Only for homes that have a tank to draw from. See _hasWaterHeater.
+            _hotWaterDrawKwh[home] = atHome && _hasWaterHeater[home]
+                ? Occupancy.OccupiedHotWaterDrawKwh(
+                    _seed, homeId, profile, simTime, _utcOffsetSeconds, _stepSeconds)
+                : 0.0;
+        }
+    }
 
     /// <summary>
-    /// Step 3. <b>Implemented</b> for base load, HVAC, solar PV, the water heater and the battery.
+    /// Step 3. Chooses device power from current conditions and occupant inputs.
     /// Each device's local controller chooses its power for this step, using only what is known at
     /// the start of the step (decision 0039).
     /// <para>
@@ -266,12 +352,6 @@ public sealed class ReferenceEngine
     /// device tables happen to appear in the city file, which is exactly the kind of hidden
     /// ordering dependence decision 0008 and 0039 exist to eliminate.
     /// </para>
-    /// <para>
-    /// <b>The EV charger is still inert.</b> It needs an arrival/departure session, and
-    /// <c>PLAN.md</c> 1.6 owns occupant behaviour. Giving it an invented commute here would be the
-    /// mistake 0036 avoided twice; its power stays at zero and the gap is stated rather than
-    /// papered over.
-    /// </para>
     /// </summary>
     private void ChooseLocalDevicePower(RegionRange homes)
     {
@@ -280,6 +360,7 @@ public sealed class ReferenceEngine
 
         ReadOnlySpan<HomeArchetype> archetypes = HomeArchetype.All;
         ReadOnlySpan<int> archetypeIndex = _state.City.HomeArchetypeIndex;
+        ReadOnlySpan<int> scheduleIndex = _state.City.HomeScheduleIndex;
         ReadOnlySpan<uint> homeIds = _state.City.HomeIds;
         ReadOnlySpan<float> indoorC = _state.HomeIndoorC;
         ReadOnlySpan<HvacMode> modes = _state.HomeHvacMode;
@@ -319,13 +400,26 @@ public sealed class ReferenceEngine
                 power[i] = table.Kind switch
                 {
                     DeviceKind.BaseLoad => BaseLoadPowerKw(archetype, homeIds[home], simTime),
-                    DeviceKind.HeatPump => HvacPowerKw(archetype, indoorC[home], modes[home], outdoorC, simTime),
+                    DeviceKind.HeatPump => HvacPowerKw(
+                        archetype,
+                        indoorC[home],
+                        modes[home],
+                        outdoorC,
+                        simTime,
+                        _internalGainKw[home]),
                     DeviceKind.SolarPv => SolarPv.Output(
                         (SolarPvSpec)_deviceSpecs[t][i]!, _state.IrradianceWPerM2).PowerKw,
                     DeviceKind.WaterHeater => WaterHeaterPowerKw(
-                        (WaterHeaterSpec)_deviceSpecs[t][i]!, states[t], i),
+                        (WaterHeaterSpec)_deviceSpecs[t][i]!,
+                        states[t],
+                        i,
+                        _hotWaterDrawKwh[home]),
 
-                    // EvCharger: inert until 1.6 supplies sessions. Unspecified: not a real device.
+                    DeviceKind.EvCharger => EvChargerPowerKw(
+                        (EvChargerSpec)_deviceSpecs[t][i]!,
+                        states[t], i, homeIds[home], scheduleIndex[home], simTime),
+
+                    // Unspecified is not a real device.
                     _ => 0f,
                 };
             }
@@ -372,16 +466,22 @@ public sealed class ReferenceEngine
     /// <param name="mode">Thermostat mode carried from the previous step.</param>
     /// <param name="outdoorC">Outdoor temperature.</param>
     /// <param name="simTime">Sim time at the start of the step.</param>
+    /// <param name="internalGainKw">Heat added by occupants.</param>
     /// <returns>Electrical draw, kW.</returns>
     private float HvacPowerKw(
-        HomeArchetype archetype, float indoorC, HvacMode mode, float outdoorC, long simTime)
+        HomeArchetype archetype,
+        float indoorC,
+        HvacMode mode,
+        float outdoorC,
+        long simTime,
+        float internalGainKw)
     {
         HomeThermalResult result = HomeThermalStep.Step(
             archetype,
             indoorC,
             mode,
             outdoorC,
-            internalGainKw: 0f,
+            internalGainKw,
             simTime,
             _utcOffsetSeconds,
             _stepSeconds);
@@ -390,13 +490,92 @@ public sealed class ReferenceEngine
     }
 
     /// <summary>
+    /// An EV charger's draw this step, from its vehicle's session.
+    /// <para>
+    /// The session is derived rather than stored: the vehicle is plugged in from the household's
+    /// return until its next departure, and the need is a day's driving. The one piece of state is
+    /// the remaining need, which is reset on the step the vehicle arrives and counted down as it
+    /// charges - the arrival is detected by the return time falling inside this step rather than by
+    /// comparing against a previous occupancy flag, so it stays a function of sim time.
+    /// </para>
+    /// </summary>
+    /// <param name="spec">The charger's nameplate parameters.</param>
+    /// <param name="state">The charger table's per-tick state.</param>
+    /// <param name="index">Row within the table.</param>
+    /// <param name="homeId">The home's external id.</param>
+    /// <param name="scheduleIndex">Index into <see cref="OccupancyProfile.All"/>.</param>
+    /// <param name="simTime">Sim time at the start of the step.</param>
+    /// <returns>Metered draw, kW.</returns>
+    private float EvChargerPowerKw(
+        EvChargerSpec spec, DeviceState state, int index, uint homeId, int scheduleIndex, long simTime)
+    {
+        OccupancyProfile profile = OccupancyProfile.All[scheduleIndex];
+
+        long day = Occupancy.LocalDay(simTime, _utcOffsetSeconds);
+        if (!profile.AwayDuringDay)
+        {
+            return 0f;
+        }
+
+        if (Occupancy.IsOnVacation(_seed, homeId, profile, day))
+        {
+            // The car is away with the household.
+            return 0f;
+        }
+
+        long dayStart = (day * Occupancy.SecondsPerDay) - _utcOffsetSeconds;
+        long departure = dayStart + Occupancy.DepartureSecond(_seed, homeId, profile, day);
+        long arrival;
+        if (simTime < departure)
+        {
+            if (state.RemainingNeedKwh[index] <= 0.0 ||
+                Occupancy.IsOnVacation(_seed, homeId, profile, day - 1))
+            {
+                return 0f;
+            }
+
+            arrival = dayStart - Occupancy.SecondsPerDay +
+                Occupancy.ReturnSecond(_seed, homeId, profile, day - 1);
+        }
+        else
+        {
+            arrival = dayStart + Occupancy.ReturnSecond(_seed, homeId, profile, day);
+            if (arrival >= simTime + _stepSeconds)
+            {
+                return 0f;
+            }
+
+            long nextDayStart = dayStart + Occupancy.SecondsPerDay;
+            departure = Occupancy.IsOnVacation(_seed, homeId, profile, day + 1)
+                ? nextDayStart
+                : nextDayStart + Occupancy.DepartureSecond(_seed, homeId, profile, day + 1);
+        }
+
+        // An arrival opens a new session. Charging itself is applied in step 5 using final power.
+        if (arrival >= simTime)
+        {
+            state.RemainingNeedKwhWritable[index] = profile.DailyDrivingKwh;
+        }
+
+        long activeStart = Math.Max(simTime, arrival);
+        long activeSeconds = Math.Min(simTime + _stepSeconds, departure) - activeStart;
+        EvSession session = new(arrival, departure, profile.DailyDrivingKwh);
+        EvChargeResult result = EvCharger.Step(
+            spec, session, state.RemainingNeedKwh[index], activeStart, activeSeconds);
+
+        return (float)((double)result.PowerKw * activeSeconds / _stepSeconds);
+    }
+
+    /// <summary>
     /// A water heater's draw this step, from its tank temperature.
     /// </summary>
     /// <param name="spec">The heater's precomputed parameters.</param>
     /// <param name="state">That table's per-tick state.</param>
     /// <param name="index">Row within the table.</param>
+    /// <param name="drawKwh">Heat drawn by hot-water use this step, from 1.6's occupants.</param>
     /// <returns>Electrical draw, kW.</returns>
-    private float WaterHeaterPowerKw(WaterHeaterSpec spec, DeviceState state, int index)
+    private float WaterHeaterPowerKw(
+        WaterHeaterSpec spec, DeviceState state, int index, double drawKwh)
     {
 
         // Tank temperature lives in the device state's TemperatureC column. A tank initialised to
@@ -408,14 +587,12 @@ public sealed class ReferenceEngine
             tankC = spec.SetpointC;
         }
 
-        // Draws come from 1.6; until then the tank only loses heat to standby, which is still a
-        // real load and still cycles the element.
         WaterHeaterResult result = WaterHeater.Step(
             spec,
             tankC,
             state.HeatingWritable[index],
             ambientC: AmbientIndoorC,
-            drawKwh: 0.0,
+            drawKwh,
             _stepSeconds);
 
         return result.PowerKw;
@@ -554,8 +731,7 @@ public sealed class ReferenceEngine
     }
 
     /// <summary>
-    /// Step 5. <b>Implemented</b> for indoor temperature, battery state of charge and tank
-    /// temperature. Turns the power chosen in step 3 into state change over the step.
+    /// Step 5. Advances indoor temperature and device state using the current step's inputs.
     /// <para>
     /// Integration reads the <i>same</i> start-of-step inputs that control did, so the two cannot
     /// disagree. That is decision 0039's rule - inputs are fixed across a step - applied to the one
@@ -575,7 +751,6 @@ public sealed class ReferenceEngine
     {
         ReadOnlySpan<HomeArchetype> archetypes = HomeArchetype.All;
         ReadOnlySpan<int> archetypeIndex = _state.City.HomeArchetypeIndex;
-
         float[] indoorC = _state.HomeIndoorCWritable;
         HvacMode[] modes = _state.HomeHvacModeWritable;
 
@@ -586,12 +761,16 @@ public sealed class ReferenceEngine
         {
             HomeArchetype archetype = archetypes[archetypeIndex[home]];
 
+            // The SAME internal gain control saw. Passing zero here while step 3 passed the real
+            // figure would make the two disagree about the home - decision 0039's rule that inputs
+            // are fixed across a step, broken in the one place it is easiest to break, and the
+            // symptom would be an energy balance that never quite closes.
             HomeThermalResult result = HomeThermalStep.Step(
                 archetype,
                 indoorC[home],
                 modes[home],
                 outdoorC,
-                internalGainKw: 0f,
+                _internalGainKw[home],
                 simTime,
                 _utcOffsetSeconds,
                 _stepSeconds);
@@ -601,7 +780,7 @@ public sealed class ReferenceEngine
         }
     }
 
-    /// <summary>Advances battery state of charge and water-heater tank temperature.</summary>
+    /// <summary>Advances battery charge, EV charging need and water-heater tank temperature.</summary>
     /// <param name="homes">The region's home range.</param>
     private void IntegrateDeviceState(RegionRange homes)
     {
@@ -612,7 +791,7 @@ public sealed class ReferenceEngine
         {
             DeviceTable table = tables[t];
 
-            if (table.Kind is not (DeviceKind.Battery or DeviceKind.WaterHeater))
+            if (table.Kind is not (DeviceKind.Battery or DeviceKind.WaterHeater or DeviceKind.EvCharger))
             {
                 continue;
             }
@@ -638,9 +817,21 @@ public sealed class ReferenceEngine
                 {
                     IntegrateBattery((BatterySpec)_deviceSpecs[t][i]!, state, t, i);
                 }
+                else if (table.Kind == DeviceKind.WaterHeater)
+                {
+                    IntegrateWaterHeater(
+                        (WaterHeaterSpec)_deviceSpecs[t][i]!,
+                        state,
+                        i,
+                        _hotWaterDrawKwh[home]);
+                }
                 else
                 {
-                    IntegrateWaterHeater((WaterHeaterSpec)_deviceSpecs[t][i]!, state, i);
+                    EvChargerSpec spec = (EvChargerSpec)_deviceSpecs[t][i]!;
+                    double deliveredKwh = Math.Max(0f, state.PowerKw[i]) *
+                        (_stepSeconds / 3600.0) * spec.ChargeEfficiency;
+                    double[] need = state.RemainingNeedKwhWritable;
+                    need[i] = Math.Max(0.0, need[i] - deliveredKwh);
                 }
             }
         }
@@ -678,7 +869,9 @@ public sealed class ReferenceEngine
     /// <param name="spec">The heater's precomputed parameters.</param>
     /// <param name="state">That table's per-tick state.</param>
     /// <param name="index">Row within the table.</param>
-    private void IntegrateWaterHeater(WaterHeaterSpec spec, DeviceState state, int index)
+    /// <param name="drawKwh">The same draw control saw, per decision 0039.</param>
+    private void IntegrateWaterHeater(
+        WaterHeaterSpec spec, DeviceState state, int index, double drawKwh)
     {
         float tankC = state.TemperatureC[index];
         if (tankC <= 0f)
@@ -691,7 +884,7 @@ public sealed class ReferenceEngine
             tankC,
             state.HeatingWritable[index],
             ambientC: AmbientIndoorC,
-            drawKwh: 0.0,
+            drawKwh,
             _stepSeconds);
 
         state.TemperatureCWritable[index] = result.TankC;
