@@ -13,30 +13,32 @@ namespace Sim.Host;
 /// </summary>
 internal sealed class PublishLog
 {
+    private readonly Lock _gate = new();
     private long _batches;
+    private ulong _lastSequence;
     private string? _lastTraceId;
     private string? _lastSpanId;
-    private long _lastSequence;
 
-    /// <summary>Records a publish. Called once per batch from the publisher loop.</summary>
+    /// <summary>Records a broker acknowledgement and the matching trace fields together.</summary>
     public void Record(ulong sequence, Activity? activity)
     {
-        Interlocked.Increment(ref _batches);
-        Interlocked.Exchange(ref _lastSequence, (long)sequence);
-
-        if (activity is not null)
+        lock (_gate)
         {
-            Volatile.Write(ref _lastTraceId, activity.TraceId.ToHexString());
-            Volatile.Write(ref _lastSpanId, activity.SpanId.ToHexString());
+            _batches++;
+            _lastSequence = sequence;
+            _lastTraceId = activity?.TraceId.ToHexString();
+            _lastSpanId = activity?.SpanId.ToHexString();
         }
     }
 
     /// <summary>A snapshot for the diagnostics endpoint.</summary>
-    public PublishSnapshot Snapshot() => new(
-        Interlocked.Read(ref _batches),
-        (ulong)Interlocked.Read(ref _lastSequence),
-        Volatile.Read(ref _lastTraceId),
-        Volatile.Read(ref _lastSpanId));
+    public PublishSnapshot Snapshot()
+    {
+        lock (_gate)
+        {
+            return new PublishSnapshot(_batches, _lastSequence, _lastTraceId, _lastSpanId);
+        }
+    }
 }
 
 /// <summary>What the publisher has sent.</summary>

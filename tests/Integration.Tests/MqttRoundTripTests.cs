@@ -1,14 +1,22 @@
 using System.Buffers;
 using System.Diagnostics;
 using System.Text;
+using System.Threading.Channels;
 using Contracts;
 using Contracts.V1;
 using MQTTnet;
 using MQTTnet.Formatter;
 using MQTTnet.Packets;
+using MQTTnet.Protocol;
 using OpenTelemetry.Context.Propagation;
 using ServiceDefaults;
 using Shouldly;
+using Sim.Core.Cities;
+using Sim.Core.Communications;
+using Sim.Core.Engine;
+using Sim.Grid;
+using Sim.Host;
+using Tests.Shared;
 using Xunit;
 
 namespace Integration.Tests;
@@ -30,9 +38,10 @@ public sealed class MqttRoundTripTests
 
     public MqttRoundTripTests(MosquittoContainer broker) => _broker = broker;
 
-    private async Task<IMqttClient> ConnectAsync(string clientId)
+    private async Task<IMqttClient> ConnectAsync(string clientId, Action<IMqttClient>? configure = null)
     {
         IMqttClient client = new MqttClientFactory().CreateMqttClient();
+        configure?.Invoke(client);
 
         await client.ConnectAsync(
             new MqttClientOptionsBuilder()
@@ -45,6 +54,209 @@ public sealed class MqttRoundTripTests
 
         client.IsConnected.ShouldBeTrue("the test cannot mean anything if the broker refused us");
         return client;
+    }
+
+    [Fact]
+    public async Task Rated_city_circuit_edges_reach_a_real_broker_in_order()
+    {
+        using IMqttClient subscriber = await ConnectAsync("grid-edge-sub");
+        using IMqttClient publisher = await ConnectAsync("grid-edge-pub");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        Channel<GridConstraint> received = Channel.CreateUnbounded<GridConstraint>();
+        subscriber.ApplicationMessageReceivedAsync += args =>
+        {
+            GridConstraint value = MessageSerializer.Parse(GridConstraint.Parser, args.ApplicationMessage.Payload.ToArray());
+            args.ApplicationMessage.Topic.ShouldBe(Topics.Constraints(value.CircuitId));
+            return received.Writer.WriteAsync(value, token).AsTask();
+        };
+        await subscriber.SubscribeAsync(new MqttClientSubscribeOptionsBuilder()
+            .WithTopicFilter(filter => filter.WithTopic("sim/+/constraints")
+                .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)).Build(), token);
+
+        City city = new TestCityBuilder().WithTransformer(0, 1).WithDevice(Sim.Core.Cities.DeviceKind.SolarPv, [0]).Build();
+        SimState state = new(city) { IrradianceWPerM2 = 900f };
+        GridMonitor grid = new(new GridRatings([10f], [1f], [100f]));
+        RatedGridRun run = new(new ReferenceEngine(state, gridObserver: grid), grid);
+
+        async Task Send(MqttApplicationMessage message, CancellationToken ct) =>
+            await RatedGridRun.PublishAsync(publisher, message, ct);
+
+        await run.StepAndPublishAsync(Send, token);
+        await run.StepAndPublishAsync(Send, token);
+        state.IrradianceWPerM2 = 0;
+        await run.StepAndPublishAsync(Send, token);
+
+        GridConstraint entered = await received.Reader.ReadAsync(token).AsTask().WaitAsync(TimeSpan.FromSeconds(30), token);
+        GridConstraint cleared = await received.Reader.ReadAsync(token).AsTask().WaitAsync(TimeSpan.FromSeconds(30), token);
+        entered.CircuitId.ShouldBe(1u);
+        entered.Constrained.ShouldBeTrue();
+        entered.SimTimeSeconds.ShouldBe(1);
+        entered.OverloadMinutes.ShouldBe(1d / 60);
+        cleared.CircuitId.ShouldBe(1u);
+        cleared.Constrained.ShouldBeFalse();
+        cleared.SimTimeSeconds.ShouldBe(3);
+        cleared.LoadingFraction.ShouldBe(0);
+        cleared.OverloadMinutes.ShouldBe(2d / 60);
+    }
+
+    [Fact]
+    public async Task City_output_waits_for_a_slow_puback_and_reaches_the_broker_without_gaps()
+    {
+        using IMqttClient subscriber = await ConnectAsync("city-lag-sub");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        Channel<MqttApplicationMessage> received = Channel.CreateUnbounded<MqttApplicationMessage>();
+        subscriber.ApplicationMessageReceivedAsync += args => received.Writer.WriteAsync(args.ApplicationMessage, token).AsTask();
+        await subscriber.SubscribeAsync(new MqttClientSubscribeOptionsBuilder()
+            .WithTopicFilter(filter => filter.WithTopic("sim/#").WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce))
+            .Build(), token);
+
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int holdNextAcknowledgement = 0;
+        using IMqttClient publisher = await ConnectAsync("city-lag-pub", client => client.InspectPacketAsync += args =>
+        {
+            const byte PubAckHeader = 0x40;
+            if (args.Buffer.Length > 0 && args.Buffer[0] == PubAckHeader
+                && Interlocked.Exchange(ref holdNextAcknowledgement, 0) == 1)
+            {
+                held.TrySetResult();
+                return release.Task;
+            }
+
+            return Task.CompletedTask;
+        });
+
+        City city = new TestCityBuilder().WithTransformer(0, 1).WithTransformer(1, 1)
+            .WithDevice(Sim.Core.Cities.DeviceKind.BaseLoad, [0, 1]).Build();
+        SimState state = new(city);
+        DeviceCommunications link = new(state);
+        ManualTimestamp clock = new();
+        PublishLag lag = new(clock);
+        CityRun run = new(new ReferenceEngine(state, communications: link), link, lag);
+        async Task Send(MqttApplicationMessage message, CancellationToken ct) =>
+            await RatedGridRun.PublishAsync(publisher, message, ct);
+
+        for (int i = 1; i < 300; i++)
+        {
+            await run.StepAndPublishAsync(Send, null, null, token);
+        }
+
+        Volatile.Write(ref holdNextAcknowledgement, 1);
+        Task pending = run.StepAndPublishAsync(Send, null, null, token);
+        try
+        {
+            await held.Task.WaitAsync(TimeSpan.FromSeconds(20), token);
+            clock.Advance(7);
+            pending.IsCompleted.ShouldBeFalse("the real broker's PUBACK is still held");
+            state.SimTimeSeconds.ShouldBe(300);
+            lag.Snapshot().PendingMessages.ShouldBe(4);
+            lag.Snapshot().OldestPendingSeconds.ShouldBe(7);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await pending.WaitAsync(TimeSpan.FromSeconds(20), token);
+        lag.Snapshot().ShouldBe(new PublishLagSnapshot(0, 0, 7, 7));
+        await run.StepAndPublishAsync(Send, null, null, token);
+        await Send(new MqttApplicationMessageBuilder().WithTopic(Topics.Clock)
+            .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce).Build(), token);
+
+        Dictionary<uint, List<ulong>> sequences = new() { [1] = [], [2] = [] };
+        List<MeterBatch> meters = [];
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        while (true)
+        {
+            MqttApplicationMessage message = await received.Reader.ReadAsync(deadline.Token);
+            if (message.Topic == Topics.Clock)
+            {
+                break;
+            }
+
+            Topics.TryParse(message.Topic, out TopicKind kind, out uint circuit).ShouldBeTrue();
+            if (kind == TopicKind.Telemetry)
+            {
+                TelemetryBatch batch = MessageSerializer.Parse(TelemetryBatch.Parser, message.Payload.ToArray());
+                batch.CircuitId.ShouldBe(circuit);
+                sequences[circuit].Add(batch.Sequence);
+            }
+            else
+            {
+                kind.ShouldBe(TopicKind.Meters);
+                MeterBatch batch = MessageSerializer.Parse(MeterBatch.Parser, message.Payload.ToArray());
+                batch.CircuitId.ShouldBe(circuit);
+                meters.Add(batch);
+            }
+        }
+
+        foreach (List<ulong> circuit in sequences.Values)
+        {
+            circuit.ShouldBe(Enumerable.Range(1, 301).Select(i => (ulong)i));
+        }
+
+        meters.Select(batch => batch.CircuitId).ShouldBe([1u, 2u]);
+        meters.ShouldAllBe(batch => batch.Sequence == 1 && batch.SimTimeSeconds == 300);
+        meters.SelectMany(batch => batch.Intervals).Select(interval => interval.HomeId).ShouldBe([1u, 2u]);
+        meters.SelectMany(batch => batch.Intervals).ShouldAllBe(interval => interval.ImportKwh > 0 && interval.ExportKwh == 0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dispatch_subscription_preserves_live_retain_flags_and_skips_retained_replays(bool retainedBeforeSubscribe)
+    {
+        using IMqttClient source = await ConnectAsync("dispatch-retain-source");
+        using IMqttClient receiver = await ConnectAsync("dispatch-retain-receiver");
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string topic = Topics.Dispatch(retainedBeforeSubscribe ? 12u : 13u);
+        Channel<MqttApplicationMessage> messages = Channel.CreateUnbounded<MqttApplicationMessage>();
+        receiver.ApplicationMessageReceivedAsync += args => messages.Writer.WriteAsync(args.ApplicationMessage, ct).AsTask();
+        async Task Publish(string value, bool retain)
+        {
+            MqttApplicationMessage publication = new MqttApplicationMessageBuilder()
+                .WithTopic(topic)
+                .WithPayload(value)
+                .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)
+                .WithRetainFlag(retain)
+                .Build();
+            await RatedGridRun.PublishAsync(source, publication, ct);
+        }
+
+        try
+        {
+            if (retainedBeforeSubscribe)
+            {
+                await Publish("old", retain: true);
+            }
+
+            await receiver.SubscribeAsync(TelemetryPublisher.CreateDispatchSubscription(), ct);
+            await Publish("live retained", retain: true);
+            await Publish("live ordinary", retain: false);
+
+            MqttApplicationMessage first = await messages.Reader.ReadAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
+            Encoding.UTF8.GetString(first.Payload.ToArray()).ShouldBe("live retained");
+            first.Retain.ShouldBeTrue();
+            MqttApplicationMessage second = await messages.Reader.ReadAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
+            Encoding.UTF8.GetString(second.Payload.ToArray()).ShouldBe("live ordinary");
+            second.Retain.ShouldBeFalse();
+        }
+        finally
+        {
+            await Publish(string.Empty, retain: true);
+        }
+    }
+
+    private sealed class ManualTimestamp : TimeProvider
+    {
+        private long _ticks;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => _ticks;
+
+        internal void Advance(int seconds) => _ticks += seconds * TimeSpan.TicksPerSecond;
     }
 
     private static TelemetryBatch SampleBatch() => new()

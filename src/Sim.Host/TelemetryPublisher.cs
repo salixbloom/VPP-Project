@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Text;
@@ -7,14 +8,15 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MQTTnet;
+using MQTTnet.Exceptions;
 using MQTTnet.Formatter;
+using MQTTnet.Protocol;
 using ServiceDefaults;
 
 namespace Sim.Host;
 
 /// <summary>
-/// Publishes a fake <see cref="TelemetryBatch"/> every interval, which is all <c>PLAN.md</c> 0.6
-/// asks of <c>Sim.Host</c> - the real engine arrives in Phase 1.
+/// Runs a rated city when configured and otherwise publishes the Phase 0.6 telemetry stub.
 /// <para>
 /// The point of the stub is to prove the pipeline end to end: a batch serialized through
 /// <see cref="MessageSerializer"/>, published on the topic layout from decision 0005, received by
@@ -32,30 +34,35 @@ internal sealed partial class TelemetryPublisher : BackgroundService
     private const uint CircuitId = 1;
 
     private const int MaxConnectAttempts = 30;
+    private const string DispatchWildcard = "vpp/dispatch/+";
 
     private readonly ILogger<TelemetryPublisher> _logger;
     private readonly IConfiguration _config;
     private readonly PublishLog _log;
+    private readonly PublishLag _lag;
 
     private ulong _sequence;
     private long _simTimeSeconds;
 
     public TelemetryPublisher(
-        ILogger<TelemetryPublisher> logger, IConfiguration config, PublishLog log)
+        ILogger<TelemetryPublisher> logger, IConfiguration config, PublishLog log, PublishLag lag)
     {
         _logger = logger;
         _config = config;
         _log = log;
+        _lag = lag;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        string? cityPath = _config["SIM_CITY_PATH"];
+        CityRun? city = string.IsNullOrWhiteSpace(cityPath) ? null : CityRun.Load(cityPath, _config["SIM_GRID_PATH"], _lag);
         string host = _config["MQTT_BROKER_HOST"] ?? "localhost";
         int port = int.TryParse(_config["MQTT_BROKER_PORT"], out int p) ? p : 1883;
 
         // Decision 0004 fixes market and meter intervals at 5 min, but a stub emitting one
         // message every five minutes would make the end-to-end test glacial. Deliberately short
-        // and configurable; the real publisher in 1.11 uses the real interval.
+        // and configurable; the city uses its own telemetry and meter cadence.
         int intervalSeconds =
             int.TryParse(_config["PUBLISH_INTERVAL_SECONDS"], out int i) ? i : 2;
 
@@ -75,6 +82,103 @@ internal sealed partial class TelemetryPublisher : BackgroundService
         await ConnectWithRetryAsync(client, options, host, port, stoppingToken)
             .ConfigureAwait(false);
 
+        if (city is null)
+        {
+            await PublishStubAsync(client, intervalSeconds, stoppingToken).ConfigureAwait(false);
+        }
+        else
+        {
+            LogCityMode(city.HasGrid);
+            await PublishCityAsync(city, client, options, host, port, stoppingToken).ConfigureAwait(false);
+        }
+
+        if (client.IsConnected)
+        {
+            await client.DisconnectAsync(cancellationToken: CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private async Task PublishCityAsync(CityRun city, IMqttClient client, MqttClientOptions options,
+        string host, int port, CancellationToken stoppingToken)
+    {
+        client.ApplicationMessageReceivedAsync += args => HandleDispatchAsync(city, args.ApplicationMessage);
+        using PeriodicTimer timer = new(TimeSpan.FromSeconds(1));
+        bool subscribed = false;
+
+        async Task Send(MqttApplicationMessage message, CancellationToken token) =>
+            await RatedGridRun.PublishAsync(client, message, token).ConfigureAwait(false);
+
+        try
+        {
+            do
+            {
+                try
+                {
+                    if (!client.IsConnected)
+                    {
+                        subscribed = false;
+                        await ConnectWithRetryAsync(client, options, host, port, stoppingToken).ConfigureAwait(false);
+                    }
+
+                    if (!subscribed)
+                    {
+                        MqttClientSubscribeResult result = await client.SubscribeAsync(CreateDispatchSubscription(), stoppingToken)
+                            .ConfigureAwait(false);
+                        if (result.Items.Count != 1 || result.Items.Single().ResultCode != MqttClientSubscribeResultCode.GrantedQoS1)
+                        {
+                            throw new InvalidOperationException("The broker did not grant the city dispatch subscription at QoS 1.");
+                        }
+
+                        subscribed = true;
+                    }
+
+                    await city.StepAndPublishAsync(Send, RecordPublished, Activity, stoppingToken).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is IOException or MqttCommunicationException)
+                {
+                    LogRetryPending(_lag.Snapshot().PendingMessages, exception);
+                }
+            }
+            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            int pending = _lag.Snapshot().PendingMessages;
+            if (pending > 0)
+            {
+                LogStoppedWithPending(pending);
+            }
+        }
+    }
+
+    internal static MqttClientSubscribeOptions CreateDispatchSubscription() => new MqttClientSubscribeOptionsBuilder()
+        .WithTopicFilter(DispatchWildcard, MqttQualityOfServiceLevel.AtLeastOnce,
+            retainAsPublished: true, retainHandling: MqttRetainHandling.DoNotSendOnSubscribe)
+        .Build();
+
+    private Task HandleDispatchAsync(CityRun city, MqttApplicationMessage message)
+    {
+        if (message.Retain || !MessageSerializer.TryParse(DispatchCommand.Parser, message.Payload.ToArray(), out DispatchCommand? command)
+            || command is null || !city.QueueCommand(message.Topic, command))
+        {
+            LogInvalidDispatch();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private void RecordPublished(TelemetryBatch batch, Activity? activity)
+    {
+        BatchesPublished.Add(1);
+        _log.Record(batch.Sequence, activity);
+    }
+
+    private async Task PublishStubAsync(IMqttClient client, int intervalSeconds, CancellationToken stoppingToken)
+    {
         string topic = Topics.Telemetry(CircuitId);
         LogPublishing(topic, intervalSeconds);
 
@@ -109,8 +213,7 @@ internal sealed partial class TelemetryPublisher : BackgroundService
             await client.PublishAsync(messageBuilder.Build(), stoppingToken)
                 .ConfigureAwait(false);
 
-            BatchesPublished.Add(1);
-            _log.Record(batch.Sequence, activity);
+            RecordPublished(batch, activity);
             LogPublished(batch.Sequence, batch.CircuitId, batch.SimTimeSeconds);
 
             try
@@ -122,12 +225,6 @@ internal sealed partial class TelemetryPublisher : BackgroundService
             {
                 break;
             }
-        }
-
-        if (client.IsConnected)
-        {
-            await client.DisconnectAsync(cancellationToken: CancellationToken.None)
-                .ConfigureAwait(false);
         }
     }
 
@@ -224,4 +321,16 @@ internal sealed partial class TelemetryPublisher : BackgroundService
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Broker at {Host}:{Port} not ready (attempt {Attempt}): {Reason}")]
     private partial void LogBrokerNotReady(string host, int port, int attempt, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Publishing city telemetry and meters. Grid ratings loaded: {HasGrid}")]
+    private partial void LogCityMode(bool hasGrid);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "MQTT publish unavailable. Retrying with {Pending} messages still pending.")]
+    private partial void LogRetryPending(int pending, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Stopped with {Pending} unacknowledged city messages.")]
+    private partial void LogStoppedWithPending(int pending);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Ignored invalid, retained, or misrouted dispatch.")]
+    private partial void LogInvalidDispatch();
 }

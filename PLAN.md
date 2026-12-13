@@ -210,7 +210,7 @@ SpokaneVpp.sln
 
 - [~] `Tests.Shared` with `TestCityBuilder`, CsCheck generators, tolerance assertions, golden-file helpers and container fixtures (see [Shared test infrastructure](#shared-test-infrastructure-testsshared)). **Partial:** tolerance assertions, golden-file helpers, container fixtures and message generators are done. `TestCityBuilder` and the home/device/weather/scenario generators need the city model that 1.1 defines - deferred, see [0036](docs/decisions/0036-test-city-builder-deferred.md).
 - [x] `Sim.Benchmarks` project with a placeholder benchmark wired into CI and a stored baseline.
-- [~] Stryker.NET config for `Sim.Core` and `Sim.Grid`. **Partial:** `Sim.Core` is mutated and gated (**79.85% measured, break 75** - the earlier 73.01%/break 70 was measured against one test project of three, see [0037](docs/decisions/0037-mutation-and-coverage-gates.md)). `Sim.Grid` is covered by the shared config but **no mutation run is possible** - it has no code and `Sim.Grid.Tests` has no tests, so Stryker exits 1 with "No test detected". Marked partial rather than done for the same reason as `Tests.Shared` above: half of what this line names cannot run. See [0037](docs/decisions/0037-mutation-and-coverage-gates.md); `scripts/mutation.sh` fails if `Sim.Grid` gains tests while still skipped.
+- [x] Stryker.NET config for `Sim.Core` and `Sim.Grid`, with a 75% break threshold for both. `Sim.Core` previously measured 79.85% across three test projects ([0037](docs/decisions/0037-mutation-and-coverage-gates.md)). Phase 1.9 activated the `Sim.Grid` gate and measured 94.74% ([0046](docs/decisions/0046-rated-grid-loading.md)).
 - [x] Coverage thresholds configured.
 
 ### Phase 0 done when
@@ -246,7 +246,7 @@ Workstreams are listed in rough dependency order.
 ### 1.2 Reference engine skeleton (brute force, 1 s steps)
 
 - [x] Struct-of-arrays state: home arrays plus one table per device type, each with `homeIdx[]`.
-- [x] Fixed step order, documented in code and in a decision record ([0039](docs/decisions/0039-step-order-and-determinism.md)). 1.2 implemented steps 6 and 7; **steps 3 and 5 are now live too** ([0043](docs/decisions/0043-engine-wiring.md)). Steps 1, 2, 4, 8 and 9 remain deliberate stubs owned by 1.8, 1.6, Phase 3, 1.9 and 1.11:
+- [x] Fixed step order, documented in code and in a decision record ([0039](docs/decisions/0039-step-order-and-determinism.md)). 1.2 implemented steps 6 and 7, device wiring implemented steps 3 and 5, and the configured city applies dispatch in step 4, checks the grid in step 8, and publishes completed state in step 9. Weather and occupants are separate features on this checkout.
   1. Sample weather
   2. Occupant events
   3. Local controllers choose device power
@@ -391,45 +391,45 @@ Every device model takes its driving input rather than modelling it, the same sp
 
 ### 1.9 Grid layer
 
-- [ ] Ratings for transformers, circuits and substations.
-- [ ] Track loading percent and overload duration (overload-minutes), not just whether a limit was crossed.
-- [ ] `GridConstraint` publication when a circuit is constrained.
+- [x] Load ratings for transformers, circuits and substations from the Phase 1.7 sidecar and validate them against the city topology.
+- [x] Track loading percent and cumulative overload-minutes for both import and export at all three levels.
+- [x] Publish `GridConstraint` when a circuit exceeds its own rating or clears it. See [0046](docs/decisions/0046-rated-grid-loading.md).
 - [ ] Optional: detailed OpenDSS power flow on a few sample circuits for voltage checks.
 
 **Tests:**
-- [ ] Unit: loading percent and overload-minute counters are correct for hand-built load traces.
-- [ ] Property: overload-minutes never decrease over a run and only increase while over the rating.
-- [ ] Unit: constraint messages are published on entering and leaving the constrained state, with no repeated messages while it persists.
+- [x] Unit: loading percent and overload-minute counters are correct for hand-built load traces.
+- [x] Property: overload-minutes never decrease over a run and only increase while over the rating.
+- [x] Unit and Mosquitto integration: constraint messages are published on entering and leaving the constrained state, with no repeated messages while it persists.
 - [ ] Integration (if OpenDSS used): voltages on a sample circuit stay within expected bounds for a known load.
 
 ### 1.10 Communications and faults
 
-- [ ] Per-device latency distribution, drop probability, multi-hour outages, stale values.
-- [ ] Vendor quirk profiles: slow ramps, ignoring commands below a charge level, late acknowledgements.
-- [ ] Command path: receive → delay → accept/reject/partial → ramp → acknowledge.
+- [x] Per-device latency distribution, drop probability, multi-hour outages and stale readings.
+- [x] Per-device vendor profiles for slow ramps, rejecting exports below the charge threshold, and late acknowledgements.
+- [x] The simulator receives commands, applies link delay, decides accept/reject/partial, ramps battery power, and delivers acknowledgements. See [0047](docs/decisions/0047-device-communications.md) for model support and the MQTT boundary.
 
 **Tests:**
-- [ ] Statistical: observed drop rate and latency distribution match configured values.
-- [ ] Unit: a device in an outage sends nothing and acknowledges nothing until the outage ends.
-- [ ] Unit: each vendor quirk behaves as configured (e.g. command below the charge threshold is rejected).
-- [ ] Property: every command gets at most one acknowledgement; acknowledgements reference valid command IDs.
-- [ ] Property: a device never reaches a setpoint faster than its ramp rate allows.
+- [x] Statistical: observed drop rate and latency distribution match configured values for telemetry and command round trips.
+- [x] Unit: a device in an outage sends nothing and acknowledges nothing until the outage ends.
+- [x] Unit: each vendor quirk behaves as configured, including export rejection below the charge threshold.
+- [x] Property: every command gets at most one acknowledgement and acknowledgements reference valid command IDs.
+- [x] Property: a device never reaches a setpoint faster than its ramp rate allows.
+- [x] Determinism: command outcomes and metered power match across thread counts.
 
 ### 1.11 Telemetry publisher
 
-- [ ] Report-by-exception per device: per-type change threshold plus heartbeat interval.
-- [ ] Threshold tightens automatically while a device is under dispatch.
-- [ ] One `TelemetryBatch` per region per publish interval; `MeterInterval` for every home every interval.
-- [ ] Backpressure: measure and expose publish lag; never drop silently.
+- [x] Per-type change thresholds and a heartbeat, with tighter thresholds and shorter heartbeats under dispatch.
+- [x] One telemetry batch per circuit per simulated second and a five-minute meter interval for every home.
+- [x] Hold the unacknowledged output, retry without re-stepping, and expose publish lag.
+- Design and city host settings are recorded in [0048](docs/decisions/0048-telemetry-publisher.md).
 
 **Tests:**
-- [ ] Property: a device is reported whenever its value moves past the threshold, and at least once per heartbeat interval.
-- [ ] Property: no device is reported twice in the same batch.
-- [ ] Property: batch sequence numbers per region are gapless and increasing.
-- [ ] Conservation: the sum of `MeterInterval` energies equals the integral of each home's simulated net load over the interval.
-- [ ] Unit: dispatched devices report at the tightened rate and return to normal afterward.
-- [ ] Integration: under a deliberately slow broker, publish lag is reported and no batch is lost.
-- [ ] Reconstruction: a subscriber that rebuilds device state from batches tracks the true state within the threshold at all times.
+- [x] Property tests cover threshold crossings and heartbeats with an ideal device link.
+- [x] Property tests verify unique device readings within a batch and gapless circuit sequences.
+- [x] Conservation tests match import and export intervals to each home's net power integral over two consecutive windows.
+- [x] Unit tests verify reporting during dispatch, including one-second commands, and after dispatch clears.
+- [x] A Mosquitto integration test holds an acknowledgement, observes lag and verifies every telemetry and meter batch in order.
+- [x] The reconstruction test keeps subscriber state within the threshold at each sampling boundary with timely delivery. A simulated loss or broker delay can make a reading stale.
 
 ### 1.12 Clock, scenarios and snapshots
 

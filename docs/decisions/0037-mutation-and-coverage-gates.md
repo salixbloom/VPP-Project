@@ -45,6 +45,9 @@ a recorded reason, or the gate becomes decoration.
 
 ### 3. `Sim.Grid` is configured but cannot run yet
 
+**Update 2026-12-12:** [Phase 1.9](0046-rated-grid-loading.md) supersedes this section.
+`Sim.Grid` runs under both gates with a 75% mutation floor and 85% line and branch coverage floors.
+
 `PLAN.md` names it, so the config covers it. But `Sim.Grid` contains nothing except
 `AssemblyMarker`, `Sim.Grid.Tests` contains no tests, and Stryker exits 1 with **"No test detected
 for project"**. Running it nightly would fail every night for a reason unrelated to the code.

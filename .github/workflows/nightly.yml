@@ -66,11 +66,8 @@ jobs:
     name: Mutation testing (Stryker)
     runs-on: ubuntu-latest
     timeout-minutes: 180
-    # ENABLED by PLAN.md 0.7: dotnet-stryker is in the tool manifest and
-    # stryker-config.json exists. Sim.Core is mutated and gated at a break
-    # threshold of 70% (measured 73.01%). Sim.Grid is configured but skipped
-    # until it has code and tests - see scripts/mutation.sh, which fails if it
-    # quietly gains tests while still being skipped.
+    # scripts/mutation.sh gates Sim.Core and Sim.Grid at a 75% break threshold
+    # from stryker-config.json.
 
     steps:
       - uses: actions/checkout@v7
