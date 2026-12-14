@@ -492,16 +492,16 @@ Sim.Host defaults to the event engine and accepts an explicit reference engine i
 
 ### 1.15 Performance
 
-- [ ] BenchmarkDotNet suites for each step kernel, the publisher and the event queue.
-- [ ] Live OpenTelemetry metrics: tick duration, home-steps per second, events processed, messages per second, publish lag.
-- [ ] Scale runs at 10,000, 100,000 and 1,000,000 homes, tracked as ongoing benchmarks.
-- [ ] Profiling guides with `dotnet-trace` and `dotnet-counters` in `docs/`.
+- [x] BenchmarkDotNet suites for household and device steps, city integration, the publisher, and the event queue.
+- [x] Live OpenTelemetry tick duration, home-step, controller event, publication, and publish-lag instruments.
+- [x] Serial scale runs at 10,000, 100,000 and 1,000,000 homes for both engines. See the [stored city-scale baseline](benchmarks/baselines/CityScaleBenchmarks.md).
+- [x] [Profiling guide](docs/profiling.md) for `dotnet-trace` and `dotnet-counters`.
 
 **Tests:**
-- [ ] Zero-allocation assertions on every step kernel.
-- [ ] Regression gate against the stored baseline (smoke on PRs, full nightly).
-- [ ] Throughput floors for both engines at each scale.
-- [ ] Publish lag stays bounded during a burst scenario (simultaneous dispatch across the city).
+- [x] Zero-allocation assertions on serial step kernels and event-queue operations.
+- [x] Regression gate against stored baselines in PR smoke and full nightly CI.
+- [x] Throughput floors for both engines at each measured scale.
+- [x] Bounded publish backlog and complete recovery during a simultaneous 10,000-device dispatch burst through Mosquitto.
 
 ### Phase 1 done when
 

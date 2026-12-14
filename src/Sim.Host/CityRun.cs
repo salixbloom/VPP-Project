@@ -21,6 +21,7 @@ internal sealed partial class CityRun
     private const int TelemetryPublishWindow = 16;
 
     private readonly Action _step;
+    private readonly EventDrivenEngine? _eventEngine;
     private readonly DeviceCommunications _communications;
     private readonly PublishLag _lag;
     private readonly GridMonitor? _grid;
@@ -41,11 +42,12 @@ internal sealed partial class CityRun
     {
     }
 
-    private CityRun(EventDrivenEngine engine, DeviceCommunications communications, PublishLag lag,
+    internal CityRun(EventDrivenEngine engine, DeviceCommunications communications, PublishLag lag,
         GridMonitor? grid, ScenarioDefinition? scenario = null)
         : this(engine.State, () => engine.AdvanceTo(engine.State.SimTimeSeconds + 1),
             ScenarioEngine.EventDriven, communications, lag, grid, scenario)
     {
+        _eventEngine = engine;
     }
 
     private CityRun(SimState state, Action step, ScenarioEngine engine, DeviceCommunications communications,
@@ -66,6 +68,8 @@ internal sealed partial class CityRun
     internal SimState State { get; }
 
     internal ScenarioEngine Engine { get; }
+
+    internal SimulationMetrics? Metrics { get; set; }
 
     internal PeriodicTimer? CreateTimer(TimeProvider wallClock)
     {
@@ -172,7 +176,15 @@ internal sealed partial class CityRun
             }
 
             SubmitScriptedCommands();
-            _step();
+            if (Metrics is { } metrics)
+            {
+                metrics.Tick(_step, Engine, State.City.HomeCount, _eventEngine);
+            }
+            else
+            {
+                _step();
+            }
+
             SealGridTransitions();
             _telemetry.Collect(_outbox);
             if (_scenario is not null)
@@ -217,7 +229,7 @@ internal sealed partial class CityRun
             {
                 await SendAsync(publication, send, null, cancellationToken).ConfigureAwait(false);
                 _next++;
-                _lag.Acknowledge();
+                AcknowledgePublication();
             }
         }
     }
@@ -266,8 +278,14 @@ internal sealed partial class CityRun
         activity?.SetTag("batch.readings", batch.Readings.Count);
         await SendAsync(publication, send, activity, ct).ConfigureAwait(false);
         _confirmedTelemetry[batch.CircuitId - 1] = true;
-        _lag.Acknowledge();
+        AcknowledgePublication();
         reportPublished?.Invoke(batch, activity);
+    }
+
+    private void AcknowledgePublication()
+    {
+        double seconds = _lag.Acknowledge();
+        Metrics?.Acknowledged(seconds);
     }
 
     private void SealGridTransitions()
@@ -283,7 +301,7 @@ internal sealed partial class CityRun
         }
     }
 
-    private static async Task SendAsync(
+    internal static async Task SendAsync(
         Publication publication, Func<MqttApplicationMessage, CancellationToken, Task> send,
         Activity? activity, CancellationToken ct)
     {

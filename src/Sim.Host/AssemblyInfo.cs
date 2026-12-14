@@ -5,3 +5,4 @@ using System.Runtime.CompilerServices;
 // being made public purely for testing.
 [assembly: InternalsVisibleTo("Sim.Host.Tests")]
 [assembly: InternalsVisibleTo("Integration.Tests")]
+[assembly: InternalsVisibleTo("Sim.Benchmarks")]

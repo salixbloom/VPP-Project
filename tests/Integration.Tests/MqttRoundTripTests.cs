@@ -202,6 +202,109 @@ public sealed class MqttRoundTripTests
         meters.SelectMany(batch => batch.Intervals).ShouldAllBe(interval => interval.ImportKwh > 0 && interval.ExportKwh == 0);
     }
 
+    [Fact]
+    public async Task Citywide_dispatch_drains_all_acknowledgements_after_bounded_backpressure()
+    {
+        const int Circuits = 20;
+        const int HomesPerCircuit = 500;
+        const int Homes = Circuits * HomesPerCircuit;
+        TestCityBuilder builder = new();
+        for (int circuit = 0; circuit < Circuits; circuit++)
+        {
+            for (int transformer = 0; transformer < 25; transformer++)
+            {
+                builder.WithTransformer(circuit, 20);
+            }
+        }
+
+        City city = builder.WithDevice(Sim.Core.Cities.DeviceKind.Battery, Enumerable.Range(0, Homes)).Build();
+        SimState state = new(city);
+        DeviceCommunications link = new(state);
+        ManualTimestamp clock = new();
+        PublishLag lag = new(clock);
+        CityRun run = new(new EventDrivenEngine(state, communications: link), link, lag, null);
+        using IMqttClient publisher = await ConnectAsync("dispatch-burst-publisher");
+        using IMqttClient subscriber = await ConnectAsync("dispatch-burst-subscriber");
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(45));
+        CancellationToken ct = deadline.Token;
+        Channel<(uint Circuit, DispatchAck Ack)> received = Channel.CreateUnbounded<(uint, DispatchAck)>();
+        subscriber.ApplicationMessageReceivedAsync += args =>
+        {
+            if (Topics.TryParse(args.ApplicationMessage.Topic, out TopicKind kind, out uint circuit) && kind == TopicKind.Acks)
+            {
+                DispatchAck ack = MessageSerializer.Parse(DispatchAck.Parser, args.ApplicationMessage.Payload.ToArray());
+                return received.Writer.WriteAsync((circuit, ack), ct).AsTask();
+            }
+
+            return Task.CompletedTask;
+        };
+        MqttClientSubscribeOptionsBuilder subscription = new();
+        for (uint circuit = 1; circuit <= Circuits; circuit++)
+        {
+            subscription.WithTopicFilter(filter => filter.WithTopic(Topics.Acks(circuit))
+                .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce));
+        }
+
+        await subscriber.SubscribeAsync(subscription.Build(), ct);
+        for (uint id = 1; id <= Homes; id++)
+        {
+            uint circuit = ((id - 1) / HomesPerCircuit) + 1;
+            run.QueueCommand(Topics.Dispatch(circuit), new DispatchCommand
+            {
+                CommandId = id,
+                DeviceId = id,
+                StartTimeSeconds = 0,
+                DurationSeconds = 3,
+                SetpointKw = 2f,
+            }).ShouldBeTrue();
+        }
+
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool held = false;
+        async Task Send(MqttApplicationMessage message, CancellationToken cancellationToken)
+        {
+            if (!held)
+            {
+                held = true;
+                await release.Task.WaitAsync(cancellationToken);
+            }
+
+            await RatedGridRun.PublishAsync(publisher, message, cancellationToken);
+        }
+
+        Task burst = run.StepAndPublishAsync(Send, null, null, ct);
+        try
+        {
+            held.ShouldBeTrue();
+            clock.Advance(1);
+            lag.Snapshot().ShouldBe(new PublishLagSnapshot(Homes + Circuits, 1, 0, 0));
+            state.SimTimeSeconds.ShouldBe(1);
+            burst.IsCompleted.ShouldBeFalse();
+        }
+        finally
+        {
+            release.SetResult();
+        }
+
+        await burst;
+        for (uint id = 1; id <= Homes; id++)
+        {
+            (uint circuit, DispatchAck ack) = await received.Reader.ReadAsync(ct);
+            circuit.ShouldBe(((id - 1) / HomesPerCircuit) + 1);
+            ack.CommandId.ShouldBe(id);
+            ack.DeviceId.ShouldBe(id);
+            ack.Result.ShouldBe(DispatchResult.Accepted);
+            ack.SimTimeSeconds.ShouldBe(0);
+            ack.AcceptedKw.ShouldBe(2f);
+        }
+
+        lag.Snapshot().ShouldBe(new PublishLagSnapshot(0, 0, 1, 1));
+        await run.StepAndPublishAsync(Send, null, null, ct);
+        state.SimTimeSeconds.ShouldBe(2);
+        lag.Snapshot().PendingMessages.ShouldBe(0);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

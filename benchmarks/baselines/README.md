@@ -1,37 +1,73 @@
 # Stored benchmark baselines
 
-`PLAN.md` 0.7 asks for "a placeholder benchmark wired into CI and a stored baseline". This is the
-stored baseline. Read this before treating any number here as a target.
+The original units benchmark records local measurements from Phase 0. Phase 1.15
+adds serial city scale, publisher and event-queue workloads. Reproduce the
+measurements with the same .NET SDK and compare runs on the same host when tuning.
 
-## What is gated, and what is not
+## CI gates
 
-| Measure | Gated in CI? | Why |
-|---|---|---|
-| **Allocations** | **Yes** | `0 B` is `0 B` on every machine. `PLAN.md` 1.2 and 1.15 require step kernels not to allocate, so a kernel that starts allocating is a real regression regardless of hardware. |
-| Absolute times (`Mean`) | **No** | A reference point only. |
-| Ratios between benchmarks | Not yet | Machine-independent in principle, but meaningless until there is something to compare. 1.15 owns this. |
+| Check | PR and integration push | Nightly |
+| --- | --- | --- |
+| Serial simulation allocations | Step kernel and 10,000-home windows must allocate 0 B | All three scale windows and the serial device and city kernels must allocate 0 B |
+| Queue and publisher | Both queue cases must allocate 0 B. Both queue and publisher means must stay within three times the stored means | Same cases and gates |
+| Engine throughput | 10,000-home minimums and same-run engine ratio | Minimums and ratio at 10,000, 100,000 and 1,000,000 homes |
 
-**Absolute times are deliberately not a gate.** The numbers below were measured on a 12-core
-i7-12700K desktop; CI runs on a shared GitHub-hosted runner whose throughput varies between runs
-and whose hardware differs from any developer machine. A threshold on `Mean` calibrated here would
-either fail constantly on CI or be loosened until it caught nothing - and a gate that is routinely
-overridden is worse than no gate, because it teaches people to ignore a red build.
+The reference floor is **1.2 million home-steps per wall second** and the event
+engine floor is **2.1 million** at each scale. Each mean must stay within three
+times its stored time, and event time must be at most **85%** of reference time
+in the same run. The desktop baselines ran at about 4.4–4.6 million and 7.8–8.2
+million home-steps per wall second. The gates allow for shared runner variation
+while checking absolute capacity and a measurable advantage from event scheduling.
 
-What the stored times *are* good for: noticing an order-of-magnitude change when someone runs the
-benchmark locally, and giving 1.15 a starting point when it builds a real regression gate (which
-needs either a dedicated runner or ratio-based comparison, both out of scope for Phase 0).
+The allocation gate permits `ParallelStep` to allocate its parallel orchestration
+objects and `PublishCircuitBatch` to construct MQTT messages. These exceptions
+apply to those named measurements. The publisher benchmark uses a local completion
+callback. Mosquitto delivery and backlog recovery are measured by the integration test.
 
-## How to reproduce
+## Reproduce the performance suite
 
-```
-dotnet run -c Release --project benchmarks/Sim.Benchmarks -- --filter '*UnitsBenchmarks*'
-```
-
-Then, to check the gate the way CI does:
-
-```
+~~~bash
+dotnet run -c Release --project benchmarks/Sim.Benchmarks -- --filter '*'
 bash scripts/check-benchmark-allocations.sh BenchmarkDotNet.Artifacts/results
-```
+dotnet run -c Release --project benchmarks/Sim.Benchmarks --no-build -- --check-throughput full BenchmarkDotNet.Artifacts/results benchmarks/baselines
+~~~
+
+Pass `smoke` to the gate for the 10,000-home comparison and both queue and
+publisher sizes. The throughput gate requires each expected case to be measured
+and rejects missing, invalid and duplicate rows. Use the workflow's smoke
+filters when running that subset locally.
+
+## Serial city scale
+
+`CityScaleBenchmarks` uses the seeded synthetic generator at 10,000, 100,000 and
+1,000,000 homes with the same topology proportions and adoption rates. Each
+engine uses one worker. Each measured invocation advances 20 simulated seconds
+through the same evening schedule, weather transition and grid broadcasts. The
+fixture rebuilds state, seeds batteries at half charge and completes the first
+tick before timing starts. The appliances and meters update each simulated second.
+
+[City scale results](CityScaleBenchmarks.md)
+
+## Publisher and event queue
+
+Measured locally on December 13, 2026 on an Intel Core i7-12700K with Windows 11
+build 26300.10248, .NET SDK 11.0.100 and BenchmarkDotNet 0.16.0-preview.2. Each
+case used one process, three warmups and eight measured iterations.
+
+| Workload | Size | Mean | Managed bytes per operation |
+| --- | ---: | ---: | ---: |
+| Serialize and hand off a circuit batch | 100 readings | 2.895 μs | 208 B |
+| Serialize and hand off a circuit batch | 1,000 readings | 28.477 μs | 208 B |
+| Peek, dequeue and reschedule 256 events | 500 queued homes | 16.49 μs | 0 B |
+| Peek, dequeue and reschedule 256 events | 5,000 queued homes | 21.63 μs | 0 B |
+
+The publisher invokes the same serialization and MQTT message construction
+method as Sim.Host, with a prebuilt telemetry batch and pooled serialization
+buffer. The queue benchmark pre-sizes the same .NET priority queue used by the
+household calendar and measures repeated changes in deadline order.
+
+[Publisher CSV](CityPublisherBenchmarks.csv) · [Queue CSV](EventQueueBenchmarks.csv) · [Profiling guide](../../docs/profiling.md)
+
 
 ## How to update a baseline
 

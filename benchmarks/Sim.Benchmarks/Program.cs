@@ -6,4 +6,10 @@
 using BenchmarkDotNet.Running;
 using Sim.Benchmarks;
 
+if (args.Length != 0 && args[0] == "--check-throughput")
+{
+    return PerformanceGate.Run(args);
+}
+
 BenchmarkSwitcher.FromAssembly(typeof(UnitStructBenchmarks).Assembly).Run(args);
+return 0;
