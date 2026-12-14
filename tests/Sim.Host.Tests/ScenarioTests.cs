@@ -92,6 +92,71 @@ public sealed class ScenarioTests
         run.State.OutdoorC.ShouldBe(41 + (4f / 3600) + (9f / 86_400), 0.00001f);
     }
 
+    [Fact]
+    [Trait("Category", "Unit")]
+    public void City_file_mode_uses_the_event_engine_and_loads_ratings()
+    {
+        using ScenarioFixture fixture = new();
+        fixture.Grid();
+
+        CityRun run = CityRun.Load(Path.Combine(fixture.Directory, "city.bin"), null, NewLag());
+
+        run.Engine.ShouldBe(ScenarioEngine.EventDriven);
+        run.HasGrid.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(", \"engine\":\"eventDriven\"")]
+    [Trait("Category", "Equivalence")]
+    public async Task Json_event_engine_and_grid_broadcasts_match_reference_through_a_checkpoint(string engineOverride)
+    {
+        using ScenarioFixture fixture = new();
+        string Input(string engineField, string restore) => $$"""
+            {
+              "startUtc":"2021-06-29T23:00:00Z",
+              "durationSeconds":5,
+              "cityPath":"city.bin"{{engineField}},
+              "frequencyGainKw":100,
+              "gridSignals":[
+                { "atSeconds":0, "batteryTargetKw":1.25 },
+                { "atSeconds":1, "batteryTargetKw":1.25, "frequencyDeviation":0.005 },
+                { "atSeconds":2, "batteryTargetKw":1.25, "frequencyDeviation":-0.005 },
+                { "atSeconds":3 }
+              ]{{restore}}
+            }
+            """;
+        CityRun reference = CityRun.LoadScenario(
+            fixture.Write("reference.json", Input(", \"engine\":\"reference\"", "")), NewLag());
+        CityRun events = CityRun.LoadScenario(fixture.Write("events.json", Input(engineOverride, "")), NewLag());
+        reference.Engine.ShouldBe(ScenarioEngine.Reference);
+        events.Engine.ShouldBe(ScenarioEngine.EventDriven);
+        float[] powers = [1.25f, 1.75f, 0.75f, 0f, 0f];
+
+        for (int index = 0; index < powers.Length; index++)
+        {
+            List<(string, string)> expected = [];
+            List<(string, string)> actual = [];
+            await Tick(reference, Capture(expected));
+            await Tick(events, Capture(actual));
+            actual.ShouldBe(expected);
+            events.State.Devices.Single(device => device.Kind == DeviceKind.Battery).PowerKw[0].ShouldBe(powers[index], 1e-6f);
+
+            if (index == 1)
+            {
+                reference.SaveCheckpoint(Path.Combine(fixture.Directory, "switch-engine.bin"));
+                string resume = Input(engineOverride, ", \"snapshots\": { \"restorePath\": \"switch-engine.bin\" }");
+                events = CityRun.LoadScenario(fixture.Write("resume.json", resume), NewLag());
+                events.State.SimTimeSeconds.ShouldBe(2);
+
+                string changedPast = resume.Replace("0.005", "0.006", StringComparison.Ordinal);
+                Should.Throw<InvalidDataException>(() =>
+                    CityRun.LoadScenario(fixture.Write("changed.json", changedPast), NewLag()))
+                    .Message.ShouldContain("script events");
+            }
+        }
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(0.5)]

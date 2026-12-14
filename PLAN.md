@@ -469,21 +469,26 @@ passes all six checks with the original thresholds. See [0050](docs/decisions/00
 
 ### 1.14 Event-driven engine
 
-Only start once the reference engine passes all tests above.
+The reference engine must pass its full suite before event-driven work starts.
+The reference engine is the oracle for the [event-driven engine](docs/decisions/0051-event-driven-household-calendars.md).
+Spokane keeps one-second appliance and meter samples. The event engine schedules the
+household and device controls independently of that metering cadence. The full Spokane
+comparison exercises scheduled controls on all 97,446 homes and 172 circuits.
+Sim.Host defaults to the event engine and accepts an explicit reference engine in scenarios.
 
-- [ ] Per-region `PriorityQueue<int, long>` keyed by each home's next event time.
-- [ ] Next-event calculation per device: time until the thermostat limit (solve the exponential), battery limits, EV departure or full charge, schedule changes.
-- [ ] Weather updates as broadcast events: recalculate next events for all homes in one vectorized pass.
-- [ ] Broadcast dispatch and frequency events handled the same way.
-- [ ] Running totals updated by deltas; recomputed from scratch periodically.
+- [x] Per-region `PriorityQueue<int, long>` keyed by each home's next event time.
+- [x] Calculate thermostat and equipment staging forecasts, battery-limit deadlines, EV departure and full-power deadlines, and household schedule changes.
+- [x] Broadcast weather changes, expire cached thermal deadlines in one bulk pass, and recalculate the forecasts per region.
+- [x] Apply timestamped dispatch and frequency broadcasts using the same simulation input boundaries. Device-specific dispatch retains link timing and precedence.
+- [x] Transformer totals update by deltas with periodic recomputation. The engine rolls up circuits and substations in index order.
 
 **Tests:**
-- [ ] `Equivalence`: same scenario and seed through both engines; each home's trajectory and every circuit total match at checkpoints within tolerance. Small cases every push; full Spokane nightly.
-- [ ] Analytical: computed next-event times match brute-force stepping to the step size.
-- [ ] Property: no home is ever skipped past one of its real events.
-- [ ] Property: incremental totals match a from-scratch recompute within tolerance at all checkpoints.
-- [ ] Unit: a home with no upcoming events isn't touched between broadcasts.
-- [ ] Determinism: identical results across thread counts.
+- [x] `Equivalence`: check the same scenarios with both engines. Small cases run in push CI and the full-city job compares 15 complete Spokane checkpoints nightly.
+- [x] Analytical: compare thermostat and EV deadlines with one-second stepping. Check battery limit forecasts against their worst-case rates.
+- [x] Property: compare every metered boundary through weather, household, and grid-input changes in mixed-device cases.
+- [x] Property: incremental transformer totals match direct household sums at the checked boundaries.
+- [x] Unit: an unchanged home stays asleep until its next event or broadcast.
+- [x] Determinism: compare complete checkpoints at different worker counts, including the full Spokane run.
 
 ### 1.15 Performance
 

@@ -40,7 +40,7 @@ internal sealed partial class CityRun
         ScenarioSnapshot.Read(path, reader =>
         {
             CheckIdentity(reader, _worldIdentity ??= scenario.WorldIdentity(),
-                "The checkpoint uses a different city, grid, epoch, seed, or baseline weather.");
+                "The checkpoint uses a different city, grid, epoch, seed, baseline weather, or frequency gain.");
             byte[] history = reader.ReadBytes(SHA256.HashSizeInBytes);
             State.ReadCheckpoint(reader);
             if (State.SimTimeSeconds > scenario.File.DurationSeconds)

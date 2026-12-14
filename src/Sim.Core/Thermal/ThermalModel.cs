@@ -87,8 +87,11 @@ public static class ThermalModel
         // T * decay + steady * (1 - decay): the two differ in floating point, and this form is the
         // one that is exactly steady when T already equals steady, which is the behaviour the
         // no-overshoot property test asserts.
-        return (float)(steady + ((indoorC - steady) * decay));
+        return AdvanceWithConstantInputs(indoorC, steady, decay);
     }
+
+    internal static float AdvanceWithConstantInputs(float indoorC, double steady, double decay) =>
+        (float)(steady + ((indoorC - steady) * decay));
 
     /// <summary>
     /// The temperature the home settles at under constant conditions: <c>outdoorC + Q·R</c>.

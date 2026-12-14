@@ -17,7 +17,11 @@ internal sealed record ScenarioFile
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         AllowDuplicateProperties = false,
-        Converters = { new JsonStringEnumConverter<WeatherExtremeKind>(JsonNamingPolicy.CamelCase, allowIntegerValues: false) },
+        Converters =
+        {
+            new JsonStringEnumConverter<WeatherExtremeKind>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new JsonStringEnumConverter<ScenarioEngine>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+        },
     };
 
     public required string StartUtc { get; init; }
@@ -32,6 +36,9 @@ internal sealed record ScenarioFile
     public SpokaneCityInput? SpokaneCity { get; init; }
     public WeatherInput Weather { get; init; } = new();
     public DispatchInput[] Dispatch { get; init; } = [];
+    public ScenarioEngine Engine { get; init; } = ScenarioEngine.EventDriven;
+    public GridSignalInput[] GridSignals { get; init; } = [];
+    public float FrequencyGainKw { get; init; }
     public SnapshotInput? Snapshots { get; init; }
 
     internal static ScenarioFile Read(string path)
@@ -123,7 +130,9 @@ internal sealed record ScenarioFile
             throw new InvalidDataException("The checkpoint output must differ from the city, grid and weather inputs.");
         }
 
-        return new(this, city, grid, weather, epoch, dispatch, overrides, snapshotPath,
+        GridBroadcast[] broadcasts = GridSignals.OrderBy(signal => signal.AtSeconds)
+            .Select(signal => new GridBroadcast(signal.AtSeconds, signal.BatteryTargetKw, signal.FrequencyDeviation)).ToArray();
+        return new(this, city, grid, weather, epoch, dispatch, overrides, broadcasts, snapshotPath,
             Resolve(Snapshots?.RestorePath, baseDirectory));
     }
 
@@ -168,6 +177,20 @@ internal sealed record ScenarioFile
             || Weather.Overrides.Distinct().Count() != Weather.Overrides.Length)
         {
             throw new InvalidDataException("Weather overrides must have distinct kind and atSeconds pairs inside the run.");
+        }
+
+        if (!float.IsFinite(FrequencyGainKw) || FrequencyGainKw < 0f)
+        {
+            throw new InvalidDataException("frequencyGainKw must be finite and nonnegative.");
+        }
+
+        if (GridSignals is null || GridSignals.Any(signal => signal is null || signal.AtSeconds < 0
+                || signal.AtSeconds >= DurationSeconds
+                || (signal.BatteryTargetKw is float target && !float.IsFinite(target))
+                || !float.IsFinite(signal.FrequencyDeviation) || Math.Abs(signal.FrequencyDeviation) > 1f)
+            || GridSignals.Select(signal => signal.AtSeconds).Distinct().Count() != GridSignals.Length)
+        {
+            throw new InvalidDataException("gridSignals require unique times within the scenario, finite power, and frequency deviations in [-1, 1].");
         }
 
         if (Dispatch is null || Dispatch.Any(input => input is null || input.CommandId == 0 || input.DeviceId == 0
@@ -264,6 +287,19 @@ internal sealed record AdoptionInput(
         EvCharger ?? AdoptionRates.Default.EvCharger, SolarPv ?? AdoptionRates.Default.SolarPv,
         HeatPump ?? AdoptionRates.Default.HeatPump, WaterHeater ?? AdoptionRates.Default.WaterHeater,
         Enrollment ?? AdoptionRates.Default.Enrollment);
+}
+
+internal enum ScenarioEngine
+{
+    Reference,
+    EventDriven,
+}
+
+internal sealed record GridSignalInput
+{
+    public required long AtSeconds { get; init; }
+    public float? BatteryTargetKw { get; init; }
+    public float FrequencyDeviation { get; init; }
 }
 
 internal sealed record DispatchInput

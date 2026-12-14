@@ -71,6 +71,17 @@ jobs:
           path: artifacts/validation/report/
           if-no-files-found: warn
 
+      - name: Compare the event engine with the reference on full Spokane
+        run: bash scripts/check-spokane-equivalence.sh
+
+      - name: Upload Spokane engine equivalence metrics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: spokane-engine-equivalence
+          path: artifacts/event-driven/full-city/
+          if-no-files-found: warn
+
   mutation:
     name: Mutation testing (Stryker)
     runs-on: ubuntu-latest

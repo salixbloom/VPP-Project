@@ -20,7 +20,7 @@ internal sealed partial class CityRun
 {
     private const int TelemetryPublishWindow = 16;
 
-    private readonly ReferenceEngine _engine;
+    private readonly Action _step;
     private readonly DeviceCommunications _communications;
     private readonly PublishLag _lag;
     private readonly GridMonitor? _grid;
@@ -37,18 +37,35 @@ internal sealed partial class CityRun
 
     internal CityRun(ReferenceEngine engine, DeviceCommunications communications, PublishLag lag,
         GridMonitor? grid = null, ScenarioDefinition? scenario = null)
+        : this(engine.State, () => engine.Step(), ScenarioEngine.Reference, communications, lag, grid, scenario)
     {
-        _engine = engine;
+    }
+
+    private CityRun(EventDrivenEngine engine, DeviceCommunications communications, PublishLag lag,
+        GridMonitor? grid, ScenarioDefinition? scenario = null)
+        : this(engine.State, () => engine.AdvanceTo(engine.State.SimTimeSeconds + 1),
+            ScenarioEngine.EventDriven, communications, lag, grid, scenario)
+    {
+    }
+
+    private CityRun(SimState state, Action step, ScenarioEngine engine, DeviceCommunications communications,
+        PublishLag lag, GridMonitor? grid, ScenarioDefinition? scenario)
+    {
+        State = state;
+        Engine = engine;
+        _step = step;
         _communications = communications;
         _lag = lag;
         _grid = grid;
         _scenario = scenario;
         _scriptedCommandIds = scenario?.Dispatch.Select(command => command.CommandId).ToHashSet() ?? [];
-        _telemetry = new CityTelemetry(engine.State, communications);
-        _confirmedTelemetry = new bool[engine.State.City.CircuitCount];
+        _telemetry = new CityTelemetry(state, communications);
+        _confirmedTelemetry = new bool[state.City.CircuitCount];
     }
 
-    internal SimState State => _engine.State;
+    internal SimState State { get; }
+
+    internal ScenarioEngine Engine { get; }
 
     internal PeriodicTimer? CreateTimer(TimeProvider wallClock)
     {
@@ -74,9 +91,24 @@ internal sealed partial class CityRun
         SimState state = new(scenario.City);
         DeviceCommunications link = new(state, scenario.File.Seed);
         GridMonitor? grid = scenario.Ratings is { } ratings ? new GridMonitor(ratings) : null;
-        ReferenceEngine engine = new(state, seed: scenario.File.Seed, utcOffsetSeconds: scenario.ScheduleOffsetSeconds,
-            communications: link, gridObserver: grid, weather: scenario.BuildWeather(), epochDayUtc: scenario.Epoch.DayOfWeek);
-        CityRun run = new(engine, link, lag, grid, scenario);
+        IWeatherSource weather = scenario.BuildWeather();
+        GridBroadcasts? broadcasts = scenario.BuildGridBroadcasts();
+        CityRun run;
+        if (scenario.File.Engine == ScenarioEngine.EventDriven)
+        {
+            EventDrivenEngine engine = new(state, seed: scenario.File.Seed, utcOffsetSeconds: scenario.ScheduleOffsetSeconds,
+                communications: link, gridObserver: grid, weather: weather, epochDayUtc: scenario.Epoch.DayOfWeek,
+                broadcasts: broadcasts);
+            run = new CityRun(engine, link, lag, grid, scenario);
+        }
+        else
+        {
+            ReferenceEngine engine = new(state, seed: scenario.File.Seed, utcOffsetSeconds: scenario.ScheduleOffsetSeconds,
+                communications: link, gridObserver: grid, weather: weather, epochDayUtc: scenario.Epoch.DayOfWeek,
+                broadcasts: broadcasts);
+            run = new CityRun(engine, link, lag, grid, scenario);
+        }
+
         if (scenario.RestorePath is { } restore)
         {
             run.RestoreCheckpoint(restore);
@@ -93,7 +125,7 @@ internal sealed partial class CityRun
         string? ratingPath = string.IsNullOrWhiteSpace(gridPath) ? File.Exists(sibling) ? sibling : null : gridPath;
         GridMonitor? grid = ratingPath is null ? null : new GridMonitor(GridRatings.Load(state.City, ratingPath));
         DeviceCommunications link = new(state);
-        ReferenceEngine engine = new(state, communications: link, gridObserver: grid);
+        EventDrivenEngine engine = new(state, communications: link, gridObserver: grid);
         return new CityRun(engine, link, lag, grid);
     }
 
@@ -140,7 +172,7 @@ internal sealed partial class CityRun
             }
 
             SubmitScriptedCommands();
-            _engine.Step();
+            _step();
             SealGridTransitions();
             _telemetry.Collect(_outbox);
             if (_scenario is not null)

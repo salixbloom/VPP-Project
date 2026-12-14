@@ -8,7 +8,7 @@ namespace Sim.Weather;
 public readonly record struct WeatherObservation(long SimTimeSeconds, float Value);
 
 /// <summary>Two independently timed weather channels, sampled by linear interpolation.</summary>
-public sealed class WeatherTrace : IWeatherSource
+public sealed class WeatherTrace : IEventWeatherSource
 {
     private readonly WeatherObservation[] _temperature;
     private readonly WeatherObservation[] _irradiance;
@@ -45,6 +45,48 @@ public sealed class WeatherTrace : IWeatherSource
         ArgumentOutOfRangeException.ThrowIfLessThan(simTimeSeconds, StartSeconds);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(simTimeSeconds, EndSeconds);
         return new WeatherSample(Interpolate(_temperature, simTimeSeconds), Interpolate(_irradiance, simTimeSeconds));
+    }
+
+    /// <inheritdoc />
+    public long NextChangeAfter(long simTimeSeconds)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(simTimeSeconds, StartSeconds);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(simTimeSeconds, EndSeconds);
+        long endOfCoverage = EndSeconds == long.MaxValue ? long.MaxValue : EndSeconds + 1;
+        return Math.Min(endOfCoverage, Math.Min(
+            FirstPossibleChange(_temperature, simTimeSeconds), FirstPossibleChange(_irradiance, simTimeSeconds)));
+    }
+
+    private static long FirstPossibleChange(ReadOnlySpan<WeatherObservation> values, long time)
+    {
+        int lower = 0;
+        int upper = values.Length;
+        while (lower < upper)
+        {
+            int middle = lower + ((upper - lower) / 2);
+            if (values[middle].SimTimeSeconds <= time)
+            {
+                lower = middle + 1;
+            }
+            else
+            {
+                upper = middle;
+            }
+        }
+
+        for (int right = lower; right < values.Length; right++)
+        {
+            WeatherObservation left = values[right - 1];
+            float next = values[right].Value;
+            // Even equal negative zeros can interpolate to positive zero between observations.
+            if (left.Value != next || BitConverter.SingleToInt32Bits(left.Value) == int.MinValue
+                || BitConverter.SingleToInt32Bits(next) == int.MinValue)
+            {
+                return Math.Max(time, left.SimTimeSeconds) + 1;
+            }
+        }
+
+        return long.MaxValue;
     }
 
     /// <summary>Writes the epoch-relative observations used to identify a scenario's weather input.</summary>

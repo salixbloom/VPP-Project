@@ -13,3 +13,13 @@ public interface IWeatherSource
     /// <returns>The conditions at that instant.</returns>
     WeatherSample Sample(long simTimeSeconds);
 }
+
+/// <summary>Weather that guarantees a constant sample until its next reported change.</summary>
+public interface IEventWeatherSource : IWeatherSource
+{
+    /// <summary>
+    /// Returns the first second after this one at which the sample may differ, or
+    /// <see cref="long.MaxValue"/> when it remains constant. The interval excludes that second.
+    /// </summary>
+    long NextChangeAfter(long simTimeSeconds);
+}

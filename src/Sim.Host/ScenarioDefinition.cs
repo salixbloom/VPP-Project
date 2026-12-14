@@ -16,6 +16,7 @@ internal sealed record ScenarioDefinition(
     DateTimeOffset Epoch,
     DeviceCommand[] Dispatch,
     WeatherOverride[] Overrides,
+    GridBroadcast[] Broadcasts,
     string? CheckpointPath,
     string? RestorePath)
 {
@@ -25,6 +26,9 @@ internal sealed record ScenarioDefinition(
     internal IWeatherSource BuildWeather() => Overrides.Length == 0
         ? BaselineWeather
         : new WeatherTimeline(BaselineWeather, Overrides);
+
+    internal GridBroadcasts? BuildGridBroadcasts() =>
+        Broadcasts.Length == 0 ? null : new GridBroadcasts(Broadcasts, File.FrequencyGainKw);
 
     internal ClockState ClockAt(long time) => new()
     {
@@ -65,6 +69,12 @@ internal sealed record ScenarioDefinition(
             writer.Write(sample.OutdoorC);
             writer.Write(sample.IrradianceWPerM2);
         }
+
+        // Scenarios with no gain keep their existing checkpoint identity.
+        if (File.FrequencyGainKw != 0f)
+        {
+            writer.Write(File.FrequencyGainKw);
+        }
     });
 
     internal byte[] EventHistory(long time) => Hash(writer =>
@@ -92,6 +102,30 @@ internal sealed record ScenarioDefinition(
         {
             writer.Write(Overrides[index].AtSeconds);
             writer.Write((int)Overrides[index].Kind);
+        }
+
+        int broadcasts = Array.FindIndex(Broadcasts, item => item.SimTimeSeconds >= time);
+        if (broadcasts < 0)
+        {
+            broadcasts = Broadcasts.Length;
+        }
+
+        // Only the events applied before this completed boundary constrain a branch.
+        if (broadcasts > 0)
+        {
+            writer.Write(broadcasts);
+            for (int index = 0; index < broadcasts; index++)
+            {
+                GridBroadcast input = Broadcasts[index];
+                writer.Write(input.SimTimeSeconds);
+                writer.Write(input.BatteryTargetKw.HasValue);
+                if (input.BatteryTargetKw is float target)
+                {
+                    writer.Write(target);
+                }
+
+                writer.Write(input.FrequencyDeviation);
+            }
         }
     });
 

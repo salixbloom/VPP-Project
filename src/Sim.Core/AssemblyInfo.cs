@@ -13,3 +13,6 @@ using System.Runtime.CompilerServices;
 // MemoryDiagnoser benchmark of the step kernel, and measuring it over an all-zero state would not
 // show whether the figure meant anything.
 [assembly: InternalsVisibleTo("Sim.Benchmarks")]
+
+// Seed storage states in the full-city equivalence scenario.
+[assembly: InternalsVisibleTo("Sim.Validation.Tests")]

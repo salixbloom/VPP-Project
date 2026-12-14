@@ -93,7 +93,7 @@ internal sealed partial class TelemetryPublisher : BackgroundService
         }
         else
         {
-            LogCityMode(city.HasGrid);
+            LogCityMode(city.Engine, city.HasGrid);
             await PublishCityAsync(city, client, options, host, port, stoppingToken).ConfigureAwait(false);
         }
 
@@ -338,8 +338,8 @@ internal sealed partial class TelemetryPublisher : BackgroundService
         Message = "Broker at {Host}:{Port} not ready (attempt {Attempt}): {Reason}")]
     private partial void LogBrokerNotReady(string host, int port, int attempt, string reason);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Publishing city telemetry and meters. Grid ratings loaded: {HasGrid}")]
-    private partial void LogCityMode(bool hasGrid);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Publishing city telemetry and meters with {Engine}. Grid ratings loaded: {HasGrid}")]
+    private partial void LogCityMode(ScenarioEngine engine, bool hasGrid);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "MQTT publish unavailable. Retrying with {Pending} messages still pending.")]
     private partial void LogRetryPending(int pending, Exception exception);
