@@ -40,6 +40,7 @@ internal sealed partial class TelemetryPublisher : BackgroundService
     private readonly IConfiguration _config;
     private readonly PublishLog _log;
     private readonly PublishLag _lag;
+    private readonly SimulationMetrics _metrics;
     private readonly IHostApplicationLifetime _lifetime;
 
     private ulong _sequence;
@@ -47,12 +48,13 @@ internal sealed partial class TelemetryPublisher : BackgroundService
 
     public TelemetryPublisher(
         ILogger<TelemetryPublisher> logger, IConfiguration config, PublishLog log, PublishLag lag,
-        IHostApplicationLifetime lifetime)
+        SimulationMetrics metrics, IHostApplicationLifetime lifetime)
     {
         _logger = logger;
         _config = config;
         _log = log;
         _lag = lag;
+        _metrics = metrics;
         _lifetime = lifetime;
     }
 
@@ -93,6 +95,7 @@ internal sealed partial class TelemetryPublisher : BackgroundService
         }
         else
         {
+            city.Metrics = _metrics;
             LogCityMode(city.Engine, city.HasGrid);
             await PublishCityAsync(city, client, options, host, port, stoppingToken).ConfigureAwait(false);
         }

@@ -218,33 +218,27 @@ jobs:
       - name: Build benchmarks (Release)
         run: dotnet build benchmarks/Sim.Benchmarks --no-restore --configuration Release
 
-      # PLAN.md 0.7: "a placeholder benchmark wired into CI and a stored baseline."
-      #
-      # Deliberately NOT passing --job short. Measured on 2026-12-09: the flag
-      # ADDS a ShortRun job rather than replacing the configured one, so it is
-      # slower, not faster - and its 3 iterations reported SplitImportExport at
-      # ratio 1.18 (slower than baseline) with a 5.88us error on a 10.87us
-      # measurement, where 10 iterations report 0.83 (faster). ShortRun does not
-      # merely widen the error bars here, it reverses the ordering. Record 0002
-      # already said a ShortRunJob result must not back a decision; this is the
-      # second, sharper instance.
-      - name: Run placeholder benchmark
-        run: >
+      - name: Run performance smoke benchmarks
+        run: >-
           dotnet run --project benchmarks/Sim.Benchmarks
           --no-build --configuration Release
-          -- --filter '*UnitsBenchmarks*'
+          -- --filter '*UnitsBenchmarks*' '*StepKernelBenchmarks*' '*CityScaleBenchmarks*(Homes: 10000)*'
+          '*CityPublisherBenchmarks*' '*EventQueueBenchmarks*'
 
-      # The ONLY gate, and the only one that means the same thing on every
-      # machine: allocations. Absolute timings are not gated - this runner is
-      # shared and its throughput varies, so a threshold calibrated on a
-      # developer machine would either fail constantly or be loosened until it
-      # caught nothing. benchmarks/baselines/README.md explains the reasoning,
-      # and PLAN.md 1.15 owns the real regression gate.
-      #
-      # The script fails on a missing directory or an empty report rather than
-      # passing vacuously - both were verified by probe.
+      - name: Test the benchmark gates
+        run: |
+          bash scripts/test-benchmark-allocation-gate.sh
+          bash scripts/test-performance-throughput.sh
+
       - name: Check benchmark allocations
-        run: bash scripts/check-benchmark-allocations.sh BenchmarkDotNet.Artifacts/results
+        run: >-
+          bash scripts/check-benchmark-allocations.sh BenchmarkDotNet.Artifacts/results
+          UnitsBenchmarks StepKernelBenchmarks CityScaleBenchmarks CityPublisherBenchmarks EventQueueBenchmarks
+
+      - name: Check smoke throughput
+        run: >-
+          dotnet run --project benchmarks/Sim.Benchmarks --no-build --configuration Release
+          -- --check-throughput smoke BenchmarkDotNet.Artifacts/results benchmarks/baselines
 
       - name: Upload benchmark results
         if: always()

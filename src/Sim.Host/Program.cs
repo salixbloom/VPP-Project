@@ -14,6 +14,7 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults("sim-host");
 builder.Services.AddSingleton<PublishLog>();
 builder.Services.AddSingleton(new PublishLag(TimeProvider.System));
+builder.Services.AddSingleton<SimulationMetrics>();
 builder.Services.AddHostedService<TelemetryPublisher>();
 
 WebApplication app = builder.Build();

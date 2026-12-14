@@ -123,8 +123,6 @@ jobs:
     name: Full benchmarks and regression gate
     runs-on: ubuntu-latest
     timeout-minutes: 180
-    # ENABLED by PLAN.md 0.7: a placeholder benchmark and a stored baseline now
-    # exist. What is gated is allocations only - see the note on the gate below.
 
     steps:
       - uses: actions/checkout@v7
@@ -147,18 +145,17 @@ jobs:
           --no-build --configuration Release
           -- --filter '*'
 
-      # The gate. Allocations are hardware-independent, so this is a real
-      # regression check; absolute timings are NOT gated, because a shared
-      # runner's throughput varies between runs and a threshold calibrated
-      # elsewhere would be either permanently red or meaningless. PLAN.md 1.15
-      # owns a real timing gate, which needs a dedicated runner or ratio-based
-      # comparison. benchmarks/baselines/README.md carries the full reasoning.
       - name: Check benchmark allocations
-        run: bash scripts/check-benchmark-allocations.sh BenchmarkDotNet.Artifacts/results
+        run: >-
+          bash scripts/check-benchmark-allocations.sh BenchmarkDotNet.Artifacts/results
+          UnitsBenchmarks UnitStructBenchmarks StepKernelBenchmarks DeviceKernelBenchmarks
+          CityScaleBenchmarks CityPublisherBenchmarks EventQueueBenchmarks
 
-      # Uploaded so a drift in absolute timings is at least VISIBLE even though
-      # it is not gated. Without this the ungated measurement would be invisible
-      # as well as unenforced, which is how a 10x regression goes unnoticed.
+      - name: Check full throughput
+        run: >-
+          dotnet run --project benchmarks/Sim.Benchmarks --no-build --configuration Release
+          -- --check-throughput full BenchmarkDotNet.Artifacts/results benchmarks/baselines
+
       - name: Upload benchmark results
         if: always()
         uses: actions/upload-artifact@v7

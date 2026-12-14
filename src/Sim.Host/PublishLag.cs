@@ -18,13 +18,14 @@ internal sealed class PublishLag(TimeProvider clock)
         }
     }
 
-    internal void Acknowledge()
+    internal double Acknowledge()
     {
         lock (_gate)
         {
             _lastAckSeconds = clock.GetElapsedTime(_sealedTimestamp).TotalSeconds;
             _maximumAckSeconds = Math.Max(_maximumAckSeconds, _lastAckSeconds);
             _pendingMessages--;
+            return _lastAckSeconds;
         }
     }
 

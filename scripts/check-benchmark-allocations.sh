@@ -6,7 +6,7 @@
 # machine would either fail constantly or be loosened until it caught nothing. See
 # benchmarks/baselines/README.md.
 #
-# Usage: check-benchmark-allocations.sh <results-directory>
+# Usage: check-benchmark-allocations.sh <results-directory> [required-suite ...]
 set -euo pipefail
 
 results_dir="${1:?usage: check-benchmark-allocations.sh <results-directory>}"
@@ -16,6 +16,14 @@ if [ ! -d "$results_dir" ]; then
   echo "Run the benchmarks first; a missing directory must fail rather than pass vacuously." >&2
   exit 1
 fi
+
+shift
+for suite in "$@"; do
+  if [ ! -f "$results_dir/Sim.Benchmarks.$suite-report.csv" ]; then
+    echo "ERROR: missing benchmark report for $suite." >&2
+    exit 1
+  fi
+done
 
 shopt -s nullglob
 csvs=("$results_dir"/*-report.csv)
@@ -38,6 +46,8 @@ fi
 #   fork-join with pre-allocated workers may be needed at scale.
 ALLOWED_TO_ALLOCATE=(
   "ParallelStep"
+  # Protobuf/MQTT message construction belongs to the publishing boundary, outside the kernels.
+  "PublishCircuitBatch"
 )
 
 is_allowed() {
@@ -48,6 +58,51 @@ is_allowed() {
   return 1
 }
 
+read_report() {
+  awk '
+    function csv_fields(line, fields,    count, comma, width, value) {
+      while (1) {
+        if (substr(line, 1, 1) == "\"") {
+          if (!match(line, /^"([^"]|"")*"(,|$)/)) return 0
+          width = RLENGTH
+          comma = substr(line, width, 1) == ","
+          value = substr(line, 2, width - 2 - comma)
+          gsub(/""/, "\"", value)
+        } else {
+          comma = index(line, ",") > 0
+          width = comma ? index(line, ",") : length(line)
+          value = substr(line, 1, width - comma)
+          if (index(value, "\"")) return 0
+        }
+        fields[++count] = value
+        if (!comma) return count
+        line = substr(line, width + 1)
+      }
+    }
+    { sub(/\r$/, "") }
+    NR == 1 {
+      columns = csv_fields($0, fields)
+      for (i = 1; i <= columns; i++) {
+        if (fields[i] == "Method") method = i
+        if (fields[i] == "Allocated") allocated = i
+      }
+      if (!method || !allocated) {
+        print "ERROR: expected Method and Allocated columns in " FILENAME > "/dev/stderr"
+        exit 1
+      }
+      next
+    }
+    /^[[:space:]]*$/ { next }
+    {
+      if (csv_fields($0, fields) != columns || fields[method] == "" || fields[allocated] == "") {
+        printf "ERROR: malformed CSV row %d in %s\n", NR, FILENAME > "/dev/stderr"
+        exit 1
+      }
+      printf "%s\t%s\n", fields[method], fields[allocated]
+    }
+  ' "$1"
+}
+
 failed=0
 checked=0
 excused=0
@@ -55,24 +110,21 @@ excused=0
 for csv in "${csvs[@]}"; do
   echo "::group::allocations $(basename "$csv")"
 
-  # Locate the Allocated column by NAME. BenchmarkDotNet's column set varies with the diagnosers
-  # attached, so a fixed column index would silently read the wrong field.
-  header=$(head -1 "$csv" | tr -d '\r')
-  alloc_col=$(echo "$header" | awk -F',' '{for(i=1;i<=NF;i++){gsub(/^"|"$/,"",$i); if($i=="Allocated") print i}}')
-  method_col=$(echo "$header" | awk -F',' '{for(i=1;i<=NF;i++){gsub(/^"|"$/,"",$i); if($i=="Method") print i}}')
-
-  if [ -z "$alloc_col" ]; then
-    echo "ERROR: no 'Allocated' column in $(basename "$csv")." >&2
-    echo "The benchmark needs [MemoryDiagnoser] for this gate to mean anything." >&2
+  # BenchmarkDotNet quotes fields that contain commas, such as a four-digit mean.
+  # Find the allocation column by name and retain the CSV field boundaries.
+  if ! rows=$(read_report "$csv"); then
+    failed=1
+    echo "::endgroup::"
+    continue
+  fi
+  if [ -z "$rows" ]; then
+    echo "ERROR: no benchmark rows in $(basename "$csv")." >&2
     failed=1
     echo "::endgroup::"
     continue
   fi
 
-  while IFS= read -r line; do
-    method=$(echo "$line" | awk -F',' -v c="$method_col" '{gsub(/^"|"$/,"",$c); print $c}')
-    alloc=$(echo "$line" | awk -F',' -v c="$alloc_col" '{gsub(/^"|"$/,"",$c); print $c}')
-
+  while IFS=$'\t' read -r method alloc; do
     checked=$((checked + 1))
 
     # BenchmarkDotNet reports "-" when nothing was allocated and "0 B" when the diagnoser measured
@@ -91,7 +143,7 @@ for csv in "${csvs[@]}"; do
         fi
         ;;
     esac
-  done < <(tail -n +2 "$csv" | tr -d '\r' | grep -v '^[[:space:]]*$')
+  done <<< "$rows"
 
   echo "::endgroup::"
 done

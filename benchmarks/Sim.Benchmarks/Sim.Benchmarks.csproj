@@ -9,8 +9,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Sim.CityBuilder\Sim.CityBuilder.csproj" />
     <ProjectReference Include="..\..\src\Sim.Core\Sim.Core.csproj" />
     <ProjectReference Include="..\..\src\Sim.Grid\Sim.Grid.csproj" />
+    <ProjectReference Include="..\..\src\Sim.Host\Sim.Host.csproj" />
   </ItemGroup>
 
 </Project>
