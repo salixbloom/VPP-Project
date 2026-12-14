@@ -2,6 +2,8 @@ namespace Sim.Core.Engine;
 
 public sealed partial class SimState
 {
+    internal ulong CheckpointRevision { get; private set; }
+
     /// <summary>Writes the mutable state for a completed step. City data are supplied separately.</summary>
     public void WriteCheckpoint(BinaryWriter writer)
     {
@@ -25,7 +27,7 @@ public sealed partial class SimState
         }
     }
 
-    /// <summary>Restores a validated checkpoint into a fresh state for the identical city.</summary>
+    /// <summary>Restores a validated checkpoint into state for the identical city.</summary>
     public void ReadCheckpoint(BinaryReader reader)
     {
         ArgumentNullException.ThrowIfNull(reader);
@@ -51,5 +53,7 @@ public sealed partial class SimState
             CheckpointColumns.Read(reader, device.HeatingWritable.AsSpan());
             CheckpointColumns.Read(reader, device.RemainingNeedKwhWritable.AsSpan());
         }
+
+        CheckpointRevision++;
     }
 }

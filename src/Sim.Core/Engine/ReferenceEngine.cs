@@ -36,6 +36,9 @@ public sealed class ReferenceEngine
     private readonly DeviceCommunications? _communications;
     private readonly IGridObserver? _gridObserver;
     private readonly IWeatherSource? _weather;
+    private readonly GridBroadcasts? _broadcasts;
+    private GridBroadcast _gridInput;
+    private DeviceEventCalendar? _deviceCalendar;
     private readonly RegionPartition _partition;
     private readonly ParallelOptions _parallelOptions;
     private readonly Action<int> _stepRegion;
@@ -123,6 +126,7 @@ public sealed class ReferenceEngine
     /// <param name="gridObserver">An optional receiver for completed grid roll-ups.</param>
     /// <param name="weather">Optional weather sampled once before any regions start.</param>
     /// <param name="epochDayUtc">Weekday of the UTC date used with the schedule offset. Defaults to Monday for undated runs.</param>
+    /// <param name="broadcasts">Timed grid-wide inputs for enrolled batteries.</param>
     public ReferenceEngine(
         SimState state,
         RegionPartition? partition = null,
@@ -132,7 +136,8 @@ public sealed class ReferenceEngine
         DeviceCommunications? communications = null,
         IGridObserver? gridObserver = null,
         IWeatherSource? weather = null,
-        DayOfWeek epochDayUtc = DayOfWeek.Monday)
+        DayOfWeek epochDayUtc = DayOfWeek.Monday,
+        GridBroadcasts? broadcasts = null)
     {
         ArgumentNullException.ThrowIfNull(state);
 
@@ -144,6 +149,7 @@ public sealed class ReferenceEngine
         _communications = communications;
         _gridObserver = gridObserver;
         _weather = weather;
+        _broadcasts = broadcasts;
         _seed = seed;
         _utcOffsetSeconds = utcOffsetSeconds;
         if ((uint)epochDayUtc > (uint)DayOfWeek.Saturday)
@@ -231,18 +237,8 @@ public sealed class ReferenceEngine
             throw new ArgumentOutOfRangeException(nameof(stepSeconds), "Device communications use the one-second reference step.");
         }
 
-        // Published to the region kernel before any worker starts, so the parallel phase has a
-        // happens-before edge on this write and every region integrates over the same duration.
-        _stepSeconds = stepSeconds;
         long endSeconds = checked(_state.SimTimeSeconds + stepSeconds);
-        SampleWeather();
-        if (!_state.City.Thermostats.IsEmpty)
-        {
-            const int WeekSeconds = 7 * ThermostatSchedule.SecondsPerDay;
-            long secondOfWeek = (_state.SimTimeSeconds % WeekSeconds + _utcOffsetSeconds + _thermostatWeekOffsetSeconds) % WeekSeconds;
-            _thermostatHourOfWeek = (int)((secondOfWeek + WeekSeconds) % WeekSeconds) / 3600;
-        }
-        _communications?.BeforeStep(_state.SimTimeSeconds, _deviceSpecs);
+        BeginStep(stepSeconds);
 
         // Steps 2-6 per region, in parallel. Each region writes only its own home range and its own
         // transformer slots, so there are no locks and no false sharing (decision 0006).
@@ -269,10 +265,32 @@ public sealed class ReferenceEngine
         // cross-region roll-up here, in a fixed order, is what makes the totals identical at any
         // thread count and under any partition. Accumulating circuit totals inside the parallel
         // phase would be faster and would quietly break both properties 1.2 asks for.
+        CompleteStep(endSeconds);
+    }
+
+    internal void BeginStep(int stepSeconds)
+    {
+        // Publish shared inputs before the workers advance any households.
+        _stepSeconds = stepSeconds;
+        SampleWeather();
+        _gridInput = _broadcasts?.At(_state.SimTimeSeconds) ?? default;
+        _deviceCalendar?.BeginStep(_gridInput);
+        if (!_state.City.Thermostats.IsEmpty)
+        {
+            const int WeekSeconds = 7 * ThermostatSchedule.SecondsPerDay;
+            long secondOfWeek = (_state.SimTimeSeconds % WeekSeconds + _utcOffsetSeconds + _thermostatWeekOffsetSeconds) % WeekSeconds;
+            _thermostatHourOfWeek = (int)((secondOfWeek + WeekSeconds) % WeekSeconds) / 3600;
+        }
+
+        _communications?.BeforeStep(_state.SimTimeSeconds, _deviceSpecs);
+    }
+
+    internal void CompleteStep(long endSeconds)
+    {
         RollUpCircuitsAndSubstations();
 
         // Step 8.
-        _gridObserver?.Observe(endSeconds, stepSeconds, _state.TransformerNetKw,
+        _gridObserver?.Observe(endSeconds, _stepSeconds, _state.TransformerNetKw,
             _state.CircuitNetKw, _state.SubstationNetKw);
 
         _state.SimTimeSeconds = endSeconds;
@@ -299,15 +317,21 @@ public sealed class ReferenceEngine
     /// </summary>
     private void StepRegion(int region)
     {
-        RegionRange homes = _partition.HomeRanges[region];
-        RegionRange transformers = _partition.TransformerRanges[region];
+        _deviceCalendar?.RefreshOccupants(region);
+        AdvanceHomes(_partition.HomeRanges[region]);
+        AggregateTransformers(_partition.TransformerRanges[region]);
+    }
 
+    internal DeviceEventCalendar ScheduleDeviceControls() =>
+        _deviceCalendar = new DeviceEventCalendar(_state, _partition, _seed, _utcOffsetSeconds);
+
+    internal void AdvanceHomes(RegionRange homes)
+    {
         RaiseOccupantEvents(homes);
         ChooseLocalDevicePower(homes);
         ApplyDispatchOverrides(homes);
         IntegratePhysics(homes);
         ComputeHomeNetLoad(homes);
-        AggregateTransformers(transformers);
     }
 
     /// <summary>Step 1. Sets the shared weather inputs before occupants, control and physics.</summary>
@@ -345,7 +369,7 @@ public sealed class ReferenceEngine
 
             // Asked once, here. IsHome is the expensive part - it resolves vacations and today's
             // away window - and both consumers need the same answer.
-            bool atHome = Occupancy.IsHome(_seed, homeId, profile, simTime, _utcOffsetSeconds);
+            bool atHome = _deviceCalendar?.AtHome(home) ?? Occupancy.IsHome(_seed, homeId, profile, simTime, _utcOffsetSeconds);
 
             _internalGainKw[home] = atHome ? profile.OccupiedGainKw : 0f;
 
@@ -397,7 +421,7 @@ public sealed class ReferenceEngine
             ReadOnlySpan<int> homeIndices = table.HomeIndices;
             float[] power = states[t].PowerKwWritable;
 
-            for (int i = 0; i < homeIndices.Length; i++)
+            for (int i = LowerBound(homeIndices, homes.Start); i < homeIndices.Length; i++)
             {
                 int home = homeIndices[i];
 
@@ -432,9 +456,9 @@ public sealed class ReferenceEngine
                         i,
                         _hotWaterDrawKwh[home]),
 
-                    DeviceKind.EvCharger => EvChargerPowerKw(
+                    DeviceKind.EvCharger => ScheduledEvChargerPowerKw(t, i, home,
                         (EvChargerSpec)_deviceSpecs[t][i]!,
-                        states[t], i, homeIds[home], scheduleIndex[home], simTime),
+                        states[t], homeIds[home], scheduleIndex[home], simTime),
 
                     // Unspecified is not a real device.
                     _ => 0f,
@@ -495,6 +519,11 @@ public sealed class ReferenceEngine
         long simTime,
         float internalGainKw)
     {
+        if (_deviceCalendar is not null)
+        {
+            return _deviceCalendar.ThermalAt(home, ThermostatAt(home, archetype, simTime), internalGainKw).Output.ElectricalKw;
+        }
+
         HomeThermalResult result = HomeThermalStep.Step(
             archetype,
             indoorC,
@@ -513,6 +542,19 @@ public sealed class ReferenceEngine
         return city.Thermostats.IsEmpty
             ? archetype.Schedule.At(simTime, _utcOffsetSeconds)
             : city.Thermostats[city.HomeThermostatIndex[home]].At(_thermostatHourOfWeek);
+    }
+
+    private float ScheduledEvChargerPowerKw(int table, int row, int home, EvChargerSpec spec, DeviceState state,
+        uint id, int scheduleIndex, long now)
+    {
+        if (_deviceCalendar is not null && _deviceCalendar.TryEvPower(table, row, spec, state.RemainingNeedKwh[row], out float cachedPower))
+        {
+            return cachedPower;
+        }
+
+        float power = EvChargerPowerKw(spec, state, row, id, scheduleIndex, now);
+        _deviceCalendar?.RememberEv(home, table, row, spec, power, state.RemainingNeedKwh[row]);
+        return power;
     }
 
     /// <summary>
@@ -668,7 +710,7 @@ public sealed class ReferenceEngine
             ReadOnlySpan<int> homeIndices = tables[t].HomeIndices;
             ReadOnlySpan<float> power = states[t].PowerKw;
 
-            for (int i = 0; i < homeIndices.Length; i++)
+            for (int i = LowerBound(homeIndices, homes.Start); i < homeIndices.Length; i++)
             {
                 int home = homeIndices[i];
 
@@ -691,7 +733,7 @@ public sealed class ReferenceEngine
         float[] batteryPower = states[batteryTable].PowerKwWritable;
         ReadOnlySpan<float> charge = states[batteryTable].StateOfChargeFraction;
 
-        for (int i = 0; i < batteryHomes.Length; i++)
+        for (int i = LowerBound(batteryHomes, homes.Start); i < batteryHomes.Length; i++)
         {
             int home = batteryHomes[i];
 
@@ -708,15 +750,19 @@ public sealed class ReferenceEngine
             BatterySpec spec = (BatterySpec)_deviceSpecs[batteryTable][i]!;
             double storedKwh = charge[i] * spec.CapacityKwh;
 
-            BatteryResult result = Devices.Battery.Step(
-                spec,
-                storedKwh,
-                BatteryMode.SelfConsumption,
-                netBeforeBattery[home - homes.Start],
-                dispatchKw: 0f,
-                _stepSeconds);
+            float request = Devices.Battery.Request(spec, storedKwh, BatteryMode.SelfConsumption,
+                netBeforeBattery[home - homes.Start], dispatchKw: 0f);
+            if (batteries.Enrolled[i] && _broadcasts is not null)
+            {
+                double target = (_gridInput.BatteryTargetKw ?? request)
+                    + ((double)_broadcasts.FrequencyGainKw * _gridInput.FrequencyDeviation);
+                request = (float)Math.Clamp(target, -spec.MaxDischargeKw, spec.MaxChargeKw);
+            }
 
-            batteryPower[i] = result.PowerKw;
+            batteryPower[i] = _deviceCalendar is not null
+                && _deviceCalendar.IsBatteryInsideLimits(batteryTable, i, spec, charge[i])
+                ? request == 0f ? 0f : Math.Clamp(request, -spec.MaxDischargeKw, spec.MaxChargeKw)
+                : Devices.Battery.Apply(spec, storedKwh, request, _stepSeconds).PowerKw;
         }
     }
 
@@ -740,7 +786,7 @@ public sealed class ReferenceEngine
 
             ReadOnlySpan<int> batteryHomes = table.HomeIndices;
             float[] power = _state.DevicesWritable[tableIndex].PowerKwWritable;
-            for (int row = 0; row < batteryHomes.Length; row++)
+            for (int row = LowerBound(batteryHomes, homes.Start); row < batteryHomes.Length; row++)
             {
                 int home = batteryHomes[row];
                 if (home >= homes.End)
@@ -787,6 +833,15 @@ public sealed class ReferenceEngine
         {
             HomeArchetype archetype = archetypes[archetypeIndex[home]];
 
+            if (_deviceCalendar is not null)
+            {
+                DeviceEventCalendar.ThermalInterval interval = _deviceCalendar.ThermalAt(
+                    home, ThermostatAt(home, archetype, simTime), _internalGainKw[home]);
+                indoorC[home] = ThermalModel.AdvanceWithConstantInputs(indoorC[home], interval.SteadyC, interval.Decay);
+                modes[home] = interval.Mode;
+                continue;
+            }
+
             // The SAME internal gain control saw. Passing zero here while step 3 passed the real
             // figure would make the two disagree about the home - decision 0039's rule that inputs
             // are fixed across a step, broken in the one place it is easiest to break, and the
@@ -824,7 +879,7 @@ public sealed class ReferenceEngine
             ReadOnlySpan<int> homeIndices = table.HomeIndices;
             DeviceState state = states[t];
 
-            for (int i = 0; i < homeIndices.Length; i++)
+            for (int i = LowerBound(homeIndices, homes.Start); i < homeIndices.Length; i++)
             {
                 int home = homeIndices[i];
 
@@ -944,11 +999,8 @@ public sealed class ReferenceEngine
             ReadOnlySpan<int> homeIndices = table.HomeIndices;
             ReadOnlySpan<float> power = states[t].PowerKw;
 
-            // Home indices ascend (asserted by 1.1's property tests), so this region's devices are
-            // a contiguous slice. Found by scanning from the start: a binary search would be faster
-            // but this engine is the one that has to be obviously right, and 1.14's event-driven
-            // engine is where speed is earned.
-            for (int i = 0; i < homeIndices.Length; i++)
+            // Home indices ascend, so only the device rows in this home range contribute.
+            for (int i = LowerBound(homeIndices, homes.Start); i < homeIndices.Length; i++)
             {
                 int home = homeIndices[i];
 
@@ -974,7 +1026,7 @@ public sealed class ReferenceEngine
     /// contiguous home range, in index order, so the result does not depend on the partition.
     /// </para>
     /// </summary>
-    private void AggregateTransformers(RegionRange transformers)
+    internal void AggregateTransformers(RegionRange transformers)
     {
         double[] transformerNetKw = _state.TransformerNetKwWritable;
         ReadOnlySpan<float> homeNetKw = _state.HomeNetKw;
@@ -1030,6 +1082,25 @@ public sealed class ReferenceEngine
         }
     }
 
+    private static int LowerBound(ReadOnlySpan<int> homeIndices, int start)
+    {
+        int lower = 0;
+        int upper = homeIndices.Length;
+        while (lower < upper)
+        {
+            int middle = lower + ((upper - lower) / 2);
+            if (homeIndices[middle] < start)
+            {
+                lower = middle + 1;
+            }
+            else
+            {
+                upper = middle;
+            }
+        }
+
+        return lower;
+    }
 }
 
 /// <summary>

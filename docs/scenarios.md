@@ -41,9 +41,10 @@ This example creates a synthetic city with an enrolled battery at every home.
   example, 23:00 UTC with the summer offset starts the household clock at 16:00. A run uses one
   offset throughout.
 - speed controls pacing. Use 0 for as fast as the host can publish, 1 for real time, or a multiplier
-  between 0.001 and 1,000. Publication backpressure can make the achieved speed slower. The engine
-  always uses one-second steps. atSeconds is the start of a simulated interval. A dispatch is
-  submitted to the device link then, so simulated link delay or loss can affect delivery.
+  between 0.001 and 1,000. Publication backpressure can make the achieved speed slower. The host
+  publishes the completed clock on one-second simulation boundaries. atSeconds is the start of a
+  simulated interval. A dispatch is submitted to the device link then, so simulated link delay or
+  loss can affect delivery.
   Scripted commands reserve their IDs for the run. Use distinct IDs for live MQTT dispatch.
 - Select cityPath for a saved city, spokaneCity for generation from normalized Spokane inputs, or
   syntheticCity for seeded synthetic generation. With none selected, the standard small synthetic
@@ -79,3 +80,37 @@ IDs in its live command queue or device link.
 
 See [the checkpoint decision](decisions/0049-scenarios-and-checkpoints.md) for the binary format
 and publication boundary.
+
+
+## Select an engine and schedule grid broadcasts
+
+Sim.Host uses `eventDriven` when the scenario omits `engine` or the city is loaded through
+`SIM_CITY_PATH`. Set `"engine": "reference"` in a scenario to use the one-second reference
+engine for comparison. Grid signals work with either engine.
+
+~~~json
+{
+  "startUtc": "2024-01-14T00:50:00Z",
+  "durationSeconds": 900,
+  "cityPath": "data/cache/spokane-city/spokane.city",
+  "frequencyGainKw": 100,
+  "gridSignals": [
+    { "atSeconds": 180, "batteryTargetKw": -1.25 },
+    { "atSeconds": 300, "batteryTargetKw": -1.25, "frequencyDeviation": 0.004 },
+    { "atSeconds": 540 }
+  ]
+}
+~~~
+
+Each signal replaces the previous grid inputs at the start of its second. Times must be
+unique and within the run. `batteryTargetKw` is signed power per enrolled battery. Omitting
+it selects self-consumption as the baseline. `frequencyDeviation` defaults to zero and is
+relative to nominal frequency. A gain of 100 kW and deviation of 0.004 add 0.4 kW to each
+enrolled battery's request before its limits. Live device commands keep their existing
+precedence and ramp. Checkpoint branches can change future broadcasts.
+
+Generate the pinned Spokane package as documented in the [data guide](../data/README.md),
+then run `bash scripts/check-spokane-equivalence.sh` from the repository root. It compares
+complete checkpoints and writes controller counts to
+`artifacts/event-driven/full-city/spokane-equivalence.json`. GitHub's nightly job runs the
+same comparison.

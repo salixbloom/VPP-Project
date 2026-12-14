@@ -70,7 +70,15 @@ public static class HomeThermalStep
         double stepSeconds)
     {
         HvacMode nextMode = Thermostat.Next(mode, indoorC, setpoints, archetype.DeadbandC);
+        HvacOutput hvac = ChooseOutput(archetype, indoorC, nextMode, outdoorC, internalGainKw, setpoints);
+        float nextIndoorC = ThermalModel.Step(indoorC, outdoorC, hvac.ThermalKw + internalGainKw,
+            archetype.ResistanceCPerKw, archetype.CapacityKwhPerC, stepSeconds);
+        return new HomeThermalResult(nextIndoorC, nextMode, hvac);
+    }
 
+    internal static HvacOutput ChooseOutput(HomeArchetype archetype, float indoorC, HvacMode nextMode,
+        float outdoorC, float internalGainKw, SetpointWindow setpoints)
+    {
         // What the HVAC would have to supply, on top of internal gains, to hold the setpoint it is
         // working towards. Subtracting the gains is the whole reason a well-occupied home needs
         // less heat than an empty one - and in summer it is why cooling demand exists at outdoor
@@ -93,20 +101,6 @@ public static class HomeThermalStep
             }
         }
 
-        HvacOutput hvac = archetype.Equipment.Run(nextMode, outdoorC, requiredThermalKw, droopC);
-
-        // Internal gains apply whether or not the HVAC is running, which is why they are added
-        // here rather than folded into the requirement above.
-        float netHeatKw = hvac.ThermalKw + internalGainKw;
-
-        float nextIndoorC = ThermalModel.Step(
-            indoorC,
-            outdoorC,
-            netHeatKw,
-            archetype.ResistanceCPerKw,
-            archetype.CapacityKwhPerC,
-            stepSeconds);
-
-        return new HomeThermalResult(nextIndoorC, nextMode, hvac);
+        return archetype.Equipment.Run(nextMode, outdoorC, requiredThermalKw, droopC);
     }
 }
