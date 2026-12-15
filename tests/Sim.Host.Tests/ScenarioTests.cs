@@ -276,9 +276,11 @@ public sealed class ScenarioTests
             .Message.ShouldContain("command ID 1");
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
     [Trait("Category", "Determinism")]
-    public async Task Snapshot_preserves_queues_dispatch_grid_and_partial_meter_totals_through_replay()
+    public async Task Snapshot_preserves_queues_dispatch_grid_and_partial_meter_totals_through_replay(int workers)
     {
         using ScenarioFixture fixture = new();
         DispatchInput[] commands = [fixture.Command(145, 80, 2f)];
@@ -289,7 +291,7 @@ public sealed class ScenarioTests
         link.ConfigureDevice(fixture.BatteryId, new DeviceLinkProfile(2, 2, AcknowledgementDelaySeconds: 10,
             RampKwPerSecond: 0.5f), [new DeviceOutage(170, 176)]);
         GridMonitor grid = new(scenario.Ratings!);
-        CityRun original = new(new ReferenceEngine(state, seed: scenario.File.Seed, weather: scenario.BuildWeather(),
+        CityRun original = new(new ReferenceEngine(state, maxDegreeOfParallelism: workers, seed: scenario.File.Seed, weather: scenario.BuildWeather(),
             utcOffsetSeconds: scenario.ScheduleOffsetSeconds, communications: link, gridObserver: grid),
             link, NewLag(), grid, scenario);
 

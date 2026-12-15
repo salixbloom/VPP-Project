@@ -6,3 +6,4 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Sim.Host.Tests")]
 [assembly: InternalsVisibleTo("Integration.Tests")]
 [assembly: InternalsVisibleTo("Sim.Benchmarks")]
+[assembly: InternalsVisibleTo("Sim.Validation.Tests")]

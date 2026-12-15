@@ -96,6 +96,14 @@ jobs:
       # No --ignore-exit-code here on purpose: this tier has real tests, so a
       # "zero tests ran" result (MTP exit code 8) SHOULD fail the build.
       # THIS is the test gate. The coverage step below is not - see its comment.
+      #
+      # Category=Performance currently matches NO test: performance is enforced by
+      # Sim.Benchmarks, scripts/check-benchmark-allocations.sh and the stored-baseline
+      # comparison, not by a trait-tagged test. The exclusion is kept as a guard so that
+      # if one is ever added it cannot land in the push tier unnoticed. Do not move this
+      # note into the run: block below - that is a folded scalar, where a '#' is not a
+      # YAML comment but text folded into the shell command, which would comment out
+      # every argument after it.
       - name: Test (push-tier categories)
         run: >
           dotnet test SpokaneVpp.sln
