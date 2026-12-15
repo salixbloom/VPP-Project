@@ -29,6 +29,7 @@ public sealed class MosquittoFixture : IAsyncDisposable
         listener 1883 0.0.0.0
         allow_anonymous true
         persistence false
+        set_tcp_nodelay true
         log_dest stdout
         """;
 

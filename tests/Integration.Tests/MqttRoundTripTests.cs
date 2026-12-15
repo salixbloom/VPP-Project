@@ -34,6 +34,28 @@ namespace Integration.Tests;
 [Collection(MosquittoCollectionDefinition.Name)]
 public sealed class MqttRoundTripTests
 {
+    /// <summary>
+    /// How long a drain loop may go <b>without receiving anything</b> before it is declared hung.
+    /// <para>
+    /// <b>An idle budget, not a total one, and that distinction is the whole point.</b> These loops
+    /// previously shared one <c>CancelAfter</c> covering an entire drain - 45 s for 10,000
+    /// acknowledgements. That is a wall-clock throughput assertion wearing a liveness guard's
+    /// clothing, and it bit: the dispatch-burst test passed alone in 27 s and failed at 45 s
+    /// whenever the Aspire <c>EndToEnd</c> suite ran in the same invocation and competed for
+    /// Docker, which is exactly the combination CI's <c>docker-tests</c> job runs. Nothing about
+    /// the behaviour under test had changed - only the machine's load - which is precisely what
+    /// <c>AGENTS.md</c>'s "no wall-clock time in tests" rule exists to prevent.
+    /// </para>
+    /// <para>
+    /// Re-arming after every message instead means a drain may take as long as the host needs,
+    /// while a genuine stall - a message that never arrives, a deadlocked publisher - still fails
+    /// within one budget rather than hanging the suite. The assertions that carry the test's
+    /// meaning are unchanged: every acknowledgement arrives, in order, with the right contents,
+    /// and the outbox reaches zero.
+    /// </para>
+    /// </summary>
+    private static readonly TimeSpan IdleBudget = TimeSpan.FromSeconds(30);
+
     private readonly MosquittoContainer _broker;
 
     public MqttRoundTripTests(MosquittoContainer broker) => _broker = broker;
@@ -166,10 +188,11 @@ public sealed class MqttRoundTripTests
         Dictionary<uint, List<ulong>> sequences = new() { [1] = [], [2] = [] };
         List<MeterBatch> meters = [];
         using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        deadline.CancelAfter(IdleBudget);
         while (true)
         {
             MqttApplicationMessage message = await received.Reader.ReadAsync(deadline.Token);
+            deadline.CancelAfter(IdleBudget);   // Progress resets the clock: see IdleBudget.
             if (message.Topic == Topics.Clock)
             {
                 break;
@@ -226,7 +249,7 @@ public sealed class MqttRoundTripTests
         using IMqttClient publisher = await ConnectAsync("dispatch-burst-publisher");
         using IMqttClient subscriber = await ConnectAsync("dispatch-burst-subscriber");
         using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(45));
+        deadline.CancelAfter(IdleBudget);
         CancellationToken ct = deadline.Token;
         Channel<(uint Circuit, DispatchAck Ack)> received = Channel.CreateUnbounded<(uint, DispatchAck)>();
         subscriber.ApplicationMessageReceivedAsync += args =>
@@ -288,9 +311,20 @@ public sealed class MqttRoundTripTests
         }
 
         await burst;
+
+        // Re-arm before the drain so the loop starts with a full budget however long the burst
+        // itself took. Without this the prefix - subscribe, queue 10,000 commands, release, await
+        // the burst - would eat into the first read's allowance.
+        deadline.CancelAfter(IdleBudget);
+
         for (uint id = 1; id <= Homes; id++)
         {
             (uint circuit, DispatchAck ack) = await received.Reader.ReadAsync(ct);
+
+            // Progress resets the clock: see IdleBudget. Draining 10,000 acks is allowed to take
+            // as long as it takes, provided it never STALLS for a whole budget.
+            deadline.CancelAfter(IdleBudget);
+
             circuit.ShouldBe(((id - 1) / HomesPerCircuit) + 1);
             ack.CommandId.ShouldBe(id);
             ack.DeviceId.ShouldBe(id);

@@ -47,6 +47,12 @@ This applies to the **entire project**, not just Phases 0 and 1.
 
 Every test is tagged with `[Trait("Category", "...")]` so CI can run the categories separately.
 
+The last two rows are **not** traits and no test carries them: performance is enforced by
+`Sim.Benchmarks` under BenchmarkDotNet, the allocation gate (`scripts/check-benchmark-allocations.sh`)
+and the stored-baseline regression comparison, and mutation by `scripts/mutation.sh`. `ci.yml` still
+excludes `Category=Performance` from the push tier as a guard for the day a trait-tagged performance
+test is added - it currently matches nothing.
+
 | Category | What it proves | When it runs |
 |---|---|---|
 | `Unit` | A single function or model behaves correctly | Every push |
@@ -63,7 +69,7 @@ Every test is tagged with `[Trait("Category", "...")]` so CI can run the categor
 | `Architecture` | Project dependency rules are respected | Every push |
 | `Contract` | Messages round-trip, stay backward compatible, survive malformed input | Every push |
 | `Validation` | Simulated city matches real-world load shapes and sanity ranges | Nightly |
-| `Performance` | Throughput and allocation targets hold; no regressions | Smoke on every PR, full nightly |
+| Performance (BenchmarkDotNet) | Throughput and allocation targets hold; no regressions | Smoke on every PR, full nightly |
 | Mutation (Stryker) | The tests actually catch bugs | Nightly on core model projects |
 
 ### Rules
@@ -143,11 +149,11 @@ SpokaneVpp.sln
 
 ### 0.2 CI pipeline
 
-- [ ] GitHub Actions workflow on push / PR: restore → build → format check → unit, property, analytical, golden, determinism, contract and architecture tests → coverage report.
-- [ ] PR workflow adds: integration tests (Testcontainers), end-to-end tests (Aspire testing), benchmark smoke run.
-- [ ] Nightly workflow: full benchmarks with regression comparison, Stryker mutation testing, large equivalence, statistical and validation suites.
-- [ ] Publish coverage, mutation and benchmark reports as build artifacts.
-- [ ] `buf breaking` against `main` for every change to `.proto` files.
+- [x] GitHub Actions workflow on push / PR: restore → build → format check → unit, property, analytical, golden, determinism, contract and architecture tests → coverage report. (`ci.yml`: `--locked-mode` restore, `dotnet format --verify-no-changes`, the push tier as four `--filter-not-trait` exclusions, then `coverage.sh … Release`. The exclusion form is deliberate - `Category` alone cannot express "small on push, large nightly", see the step comment.)
+- [x] PR workflow adds: integration tests (Testcontainers), end-to-end tests (Aspire testing), benchmark smoke run. (`ci.yml` jobs `docker-tests` and `benchmark-smoke`; both also run on pushes to `develop`/`main`, and both paths are confirmed on real runners - see `AGENTS.md`.)
+- [x] Nightly workflow: full benchmarks with regression comparison, Stryker mutation testing, large equivalence, statistical and validation suites. (`nightly.yml`: all-category suite, Spokane city validation, Avista demand comparison, full-city engine equivalence, and a `mutation` job gating both model assemblies at the 75% break threshold.)
+- [x] Publish coverage, mutation and benchmark reports as build artifacts. (Four uploads: `coverage`, `mutation-report`, `benchmarks-nightly`, `benchmark-smoke`, plus the plotted `spokane-demand-validation` and `spokane-engine-equivalence` reports.)
+- [x] `buf breaking` for every change to `.proto` files. **Baseline deliberately differs from this line's original wording ("against `main`"):** `proto.yml` compares a pull request against its base branch and a push against the pushed branch's previous commit, because naming a branch on a push would compare that branch against itself and never fail. Feature work merges into `develop`, so a fixed `main` baseline would also be the wrong question - consistent with `AGENTS.md`'s develop-centric flow.
 
 ### 0.3 Conventions (write as decision records)
 
@@ -208,7 +214,7 @@ SpokaneVpp.sln
 
 ### 0.7 Test infrastructure
 
-- [~] `Tests.Shared` with `TestCityBuilder`, CsCheck generators, tolerance assertions, golden-file helpers and container fixtures (see [Shared test infrastructure](#shared-test-infrastructure-testsshared)). **Partial:** tolerance assertions, golden-file helpers, container fixtures and message generators are done. `TestCityBuilder` and the home/device/weather/scenario generators need the city model that 1.1 defines - deferred, see [0036](docs/decisions/0036-test-city-builder-deferred.md).
+- [x] `Tests.Shared` with `TestCityBuilder`, CsCheck generators, tolerance assertions, golden-file helpers and container fixtures (see [Shared test infrastructure](#shared-test-infrastructure-testsshared)). The deferrals [0036](docs/decisions/0036-test-city-builder-deferred.md) recorded are closed: `TestCityBuilder.cs` and `CityGenerators.cs` landed with 1.1, and `WeatherGenerators.cs` with 1.8. **The scenario generator is deliberately cut, not deferred:** `ScenarioDefinition` lives in `Sim.Host`, which *consumes* `Tests.Shared`, so generating it here would invert the layering. `Sim.Host.Tests` owns scenario coverage instead, with `Unit`, `Equivalence` and `Determinism` tests over real scenario files - which is where a scenario generator's value was, and it is already collected.
 - [x] `Sim.Benchmarks` project with a placeholder benchmark wired into CI and a stored baseline.
 - [x] Stryker.NET config for `Sim.Core` and `Sim.Grid`, with a 75% break threshold for both. `Sim.Core` previously measured 79.85% across three test projects ([0037](docs/decisions/0037-mutation-and-coverage-gates.md)). Phase 1.9 activated the `Sim.Grid` gate and measured 94.74% ([0046](docs/decisions/0046-rated-grid-loading.md)).
 - [x] Coverage thresholds configured.
@@ -257,7 +263,7 @@ Workstreams are listed in rough dependency order.
   8. Grid checks
   9. Publisher decides what to report
 - [x] `Parallel.For` over regions; each region writes only its own ranges. (Region boundaries must align with transformers, validated; circuit and substation roll-up is serial and in index order, which is what makes results thread-count independent - see [0039](docs/decisions/0039-step-order-and-determinism.md).)
-- [~] Zero allocations inside the step loop. **Partial, measured:** the step kernel allocates **0 B**; `Parallel.For` allocates **2,483 B per call**, so the parallel path is not allocation-free. A fork-join with pre-allocated workers would fix it and is deferred to 1.15, which owns performance. See [0039](docs/decisions/0039-step-order-and-determinism.md).
+- [~] Zero allocations inside the step loop. **Partial, measured, and now an accepted exception rather than a deferral.** The step kernel allocates **0 B**; `Parallel.For` allocates **2,483 B per call**, so the parallel path is not allocation-free. This was deferred to 1.15, and **1.15 closed without taking it** - recorded here rather than quietly dropped. Accepted because the cost is *per call, not per home*: it does not grow with the city (0.025 B per home at 100,000), the single-region and single-thread paths skip `Parallel.For` entirely, and the event engine - now the default - takes far fewer steps than one per second. The fix is persistent fork-join workers with barriers in both engines, which rewrites the parallel path that the bit-identical-across-thread-counts guarantee rests on; that is not a change to make for gen0 garbage. `scripts/check-benchmark-allocations.sh` names `ParallelStep` as an explicit exception, so the gate states the fact rather than hiding it. See [0039](docs/decisions/0039-step-order-and-determinism.md).
 
 **Tests:**
 - [x] Unit: a home with no devices has net load equal to its base load.
@@ -331,7 +337,7 @@ The reference engine drives all device models. The battery and water heater inte
 - [x] Unit: tank recovers to setpoint after a draw within the expected time for its element size. (Expected time is derived from element and tank size, and bounded from **both** sides - heat cannot arrive faster than the element delivers it.)
 
 #### Base load
-- [~] Non-flexible appliance load from ResStock profiles plus noise. **Partial: the model is complete, the ResStock data is not.** ResStock is NREL's published dataset and nothing in this repository downloads it (`AGENTS.md` forbids fetching external data as a build step), so `BaseLoadProfile.TypicalResidential` is a documented **synthetic stand-in** shaped like a published residential curve, not a ResStock extract. Supplying real profiles is a data change, not a code change. **1.13** owns validating load shapes against actual Spokane data and is entitled to replace these numbers.
+- [~] Non-flexible appliance load, validated against real demand, plus noise. **Requirement changed: "from ResStock profiles" is no longer the acceptance test, measured demand is.** `BaseLoadProfile.TypicalResidential` remains a documented synthetic stand-in shaped like a published residential curve, **not** a ResStock extract - `data/resstock.py` reads Spokane's ResStock *thermostat setpoints*, not appliance timeseries, so 1.7's ResStock work did not supply this and no appliance profile was ever ingested. What changed is that 1.13 now validates the resulting load shape directly against Avista's EIA-930 demand (January 2024 correlation 0.906, median daily peak error 1 hour, 16,767.84 kWh per home per year), which is stronger evidence of realism than provenance would be. **Left `[~]`, not ticked**, because the provenance the line originally asked for is genuinely absent: real ResStock hourly appliance profiles are still a data change anyone may make, and would supersede these numbers.
 
 **Tests:**
 - [x] Statistical: daily energy over many homes matches the profile mean within tolerance. (Plus a noiseless single-home integration check, which is the one with teeth - a mean over many homes converges neatly on the wrong number if the shape is scaled by a wrong constant, and that is exactly the bug it caught.)
@@ -369,7 +375,7 @@ Phase 3. See [0044](docs/decisions/0044-household-occupancy.md) for model limits
 - [x] Ingest Census ACS tract data for units in structure, year built, heating fuel and tenure. See [Spokane source data](data/README.md) for the city-boundary weighting.
 - [x] Sample NREL ResStock archetypes for Spokane's PUMAs, weighted to match ACS tract totals. The four assigned household margins match in each tract. The audit recomputes proxy flags and reports the donor distributions at comparable source detail.
 - [x] Ingest NOAA Global Hourly weather for Spokane International (KGEG) and NREL NSRDB solar irradiance. The 2021 outputs contain UTC temperature observations and hourly mean GHI.
-- [ ] Optional: OpenStreetMap building footprints for home locations.
+- **Cut: OpenStreetMap building footprints for home locations.** Was optional, and nothing consumes a home's coordinates: the hierarchy ([0006](docs/decisions/0006-hierarchy.md)) places a home by transformer, not by position, and 1.9's loading checks are topological. Footprints would be presentation for a map this project does not have. Revisit only if geographic output is added.
 - [x] Size synthetic substations, circuits and transformers to the assigned design peaks. The Spokane package contains the version 4 binary city with synthetic occupancy schedules, donor thermostat profiles, household data, and ratings.
 - [x] Source download and normalization scripts in `data/`. Inputs are cached and git-ignored, and normalized outputs rebuild offline.
 
@@ -400,13 +406,13 @@ See [0045](docs/decisions/0045-weather-sampling.md) for source interpretation, t
 - [x] Load ratings for transformers, circuits and substations from the Phase 1.7 sidecar and validate them against the city topology.
 - [x] Track loading percent and cumulative overload-minutes for both import and export at all three levels.
 - [x] Publish `GridConstraint` when a circuit exceeds its own rating or clears it. See [0046](docs/decisions/0046-rated-grid-loading.md).
-- [ ] Optional: detailed OpenDSS power flow on a few sample circuits for voltage checks.
+- **Cut: detailed OpenDSS power flow on sample circuits for voltage checks.** Was optional. The grid layer answers *thermal* loading - overload-minutes against ratings - which is what a VPP dispatch is constrained by and what 1.9 shipped and gated. Voltage is a different question needing per-phase impedances and conductor geometry the synthetic topology does not carry, so an OpenDSS run would compute precise voltages from invented line data. See [0046](docs/decisions/0046-rated-grid-loading.md).
 
 **Tests:**
 - [x] Unit: loading percent and overload-minute counters are correct for hand-built load traces.
 - [x] Property: overload-minutes never decrease over a run and only increase while over the rating.
 - [x] Unit and Mosquitto integration: constraint messages are published on entering and leaving the constrained state, with no repeated messages while it persists.
-- [ ] Integration (if OpenDSS used): voltages on a sample circuit stay within expected bounds for a known load.
+- **Cut with it: the conditional OpenDSS voltage integration test.** Its "if OpenDSS used" condition is now settled as no.
 
 ### 1.10 Communications and faults
 
@@ -505,13 +511,15 @@ Sim.Host defaults to the event engine and accepts an explicit reference engine i
 
 ### Phase 1 done when
 
-- [ ] The reference engine runs Spokane (~100,000 homes) through a heat-dome week and publishes valid batches end to end.
-- [ ] Every model has analytical, property and conservation tests, all green.
-- [ ] Determinism, golden and snapshot tests pass across thread counts.
-- [ ] The event-driven engine passes the full equivalence suite against the reference engine.
-- [ ] Validation suite shows the simulated load shape lines up with EIA-930 for the validation periods.
-- [ ] A 1,000,000-home run completes with publish lag under control.
-- [ ] Coverage and mutation-score gates are met on `Sim.Core` and `Sim.Grid`.
+[Acceptance scenarios and verification commands](docs/phase-one-acceptance.md)
+
+- [x] The reference engine runs Spokane (~100,000 homes) through a heat-dome week and publishes valid batches end to end.
+- [x] Every model has analytical, property and conservation tests, all green.
+- [x] Determinism, golden and snapshot tests pass across thread counts.
+- [x] The event-driven engine passes the full equivalence suite against the reference engine.
+- [x] Validation suite shows the simulated load shape lines up with EIA-930 for the validation periods.
+- [x] A 1,000,000-home run completes with publish lag under control.
+- [x] Coverage and mutation-score gates are met on `Sim.Core` and `Sim.Grid`.
 
 ---
 
@@ -520,4 +528,4 @@ Sim.Host defaults to the event engine and accepts an explicit reference engine i
 - Market framing for later phases: counterfactual "Spokane in an RTO" with imported RTO prices, or the utility running its own VPP? (Doesn't block Phase 0/1.)
 - Whether smart thermostats count as qualifying devices under BAAJA-style rules: build it as a config toggle.
 - How many real home batteries clear the 5 kW per-device threshold: research before setting adoption defaults.
-- OpenDSS through .NET bindings or a Python pandapower sidecar for detailed power flow.
+- ~~OpenDSS through .NET bindings or a Python pandapower sidecar for detailed power flow.~~ **Resolved: neither.** Phase 1.9 scoped the grid layer to thermal loading, and both OpenDSS line items are cut above. Reopen only if voltage regulation becomes a question a later phase must answer, which would need real conductor data first.
