@@ -126,24 +126,44 @@ public sealed class MarketRuleTests
     }
 
     /// <summary>
-    /// Section 2108, utility duties: interconnect in a timely way. The statute names no number, so
-    /// the deadline is this project's assumption - the test pins the <i>duty</i>, and that the
-    /// no-duty profile genuinely has none.
+    /// <b>Section 2108 imposes no interconnection deadline</b>, so neither shipped profile models
+    /// one. The section's duty is qualitative - it bars a utility from blocking or unreasonably
+    /// conditioning participation - and interconnection timing is left to state law and state
+    /// regulation. This test pins the <i>absence</i> of a federal deadline, which is the part a
+    /// future edit is most likely to get wrong by "restoring" a plausible number.
     /// </summary>
     [Theory]
-    [InlineData(0, true, "within the deadline, refusal is still permitted")]
-    [InlineData(89, true, "the day before the deadline")]
-    [InlineData(90, false, "at the deadline the duty bites")]
-    [InlineData(400, false, "and it does not lapse")]
-    public void Interconnection_becomes_mandatory_at_the_deadline(
-        int daysWaiting, bool mayRefuse, string rule)
+    [InlineData(0)]
+    [InlineData(90)]
+    [InlineData(400)]
+    [InlineData(100_000)]
+    public void Neither_profile_models_a_federal_interconnection_deadline(int daysWaiting)
     {
-        MarketParticipationRules.MayRefuseInterconnection(RulesProfile.RtoBaaja2108, daysWaiting)
-            .ShouldBe(mayRefuse, rule);
+        foreach (RulesProfile profile in RulesProfile.All)
+        {
+            profile.InterconnectionDeadlineDays.ShouldBeNull(
+                $"{profile.Name} must not assert a deadline Section 2108 does not impose");
 
-        // Spokane as it is has no interconnection duty at all, however long the wait.
-        MarketParticipationRules.MayRefuseInterconnection(RulesProfile.SpokaneToday, daysWaiting)
-            .ShouldBeTrue("SpokaneToday imposes no interconnection duty");
+            MarketParticipationRules.MayRefuseInterconnection(profile, daysWaiting)
+                .ShouldBeTrue($"{profile.Name} models no interconnection deadline");
+        }
+    }
+
+    /// <summary>
+    /// The field still works, because a Washington-specific study may want a WUTC-derived timeline.
+    /// Anything set there is a <b>state-regulation assumption</b>, never Section 2108.
+    /// </summary>
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(29, true)]
+    [InlineData(30, false)]
+    [InlineData(400, false)]
+    public void A_state_derived_deadline_can_be_modelled_when_one_is_set(int daysWaiting, bool mayRefuse)
+    {
+        RulesProfile stateRule = RulesProfile.RtoBaaja2108 with { InterconnectionDeadlineDays = 30 };
+
+        MarketParticipationRules.MayRefuseInterconnection(stateRule, daysWaiting)
+            .ShouldBe(mayRefuse, $"a modelled 30-day state deadline at {daysWaiting} days");
     }
 
     /// <summary>
@@ -247,7 +267,7 @@ public sealed class ProfileValidationTests
         profile.UtilityMayBlockBeyondSafetyAndReliability.ShouldBeFalse();
         profile.MustAllowExports.ShouldBeTrue();
         profile.MustAcceptMarketTelemetry.ShouldBeTrue();
-        profile.InterconnectionDeadlineDays.ShouldNotBeNull();
+        profile.InterconnectionDeadlineDays.ShouldBeNull("Section 2108 imposes no interconnection deadline");
     }
 
     /// <summary>Each invalid profile fails, and the message names what is wrong.</summary>

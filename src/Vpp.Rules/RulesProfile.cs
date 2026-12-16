@@ -118,10 +118,22 @@ public sealed record RulesProfile
     public required bool UtilityMayBlockBeyondSafetyAndReliability { get; init; }
 
     /// <summary>
-    /// Whether the distribution utility must interconnect a wholesale-eligible facility, and within
-    /// how long. Null means no duty - the <c>SpokaneToday</c> case, where interconnection is at the
-    /// utility's discretion. The enacted text requires it "in a timely way" without naming a number,
-    /// so the figure here is this project's assumption and 5.4 may sweep it.
+    /// A modelled interconnection deadline in days, or <c>null</c> for none.
+    /// <para>
+    /// <b>This is NOT a Section 2108 figure, and defaults to null under both profiles.</b> An
+    /// earlier version of this field defaulted to 90 days on the strength of law-firm summaries
+    /// paraphrasing the duty as interconnecting "in a timely way". Checking further: the section
+    /// imposes <b>no interconnection deadline at all</b> - no number and no timeframe. Its duty is
+    /// qualitative, barring a utility from <i>blocking</i> or <i>unreasonably conditioning</i>
+    /// market participation, and interconnection timing is left to <b>state law and state
+    /// regulation</b> rather than FERC. A 90-day default therefore had the model enforcing a
+    /// federal rule that does not exist.
+    /// </para>
+    /// <para>
+    /// The field survives because a Washington-specific study may want a WUTC-derived timeline, and
+    /// 5.4 can sweep it. Anything set here is a <b>state-regulation assumption</b> and must be
+    /// labelled as such in any result that depends on it - never as Section 2108.
+    /// </para>
     /// </summary>
     public int? InterconnectionDeadlineDays { get; init; }
 
@@ -202,7 +214,7 @@ public sealed record RulesProfile
         CapacityMayRequireEnergyParticipation = false,
         DoubleCompensationAllowed = false,
         UtilityMayBlockBeyondSafetyAndReliability = false,
-        InterconnectionDeadlineDays = 90,
+        InterconnectionDeadlineDays = null,
         MustAllowExports = true,
         MustAcceptMarketTelemetry = true,
         MarketAccessEffectiveDate = null,

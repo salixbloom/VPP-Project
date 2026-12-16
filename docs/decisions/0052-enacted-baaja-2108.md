@@ -82,6 +82,29 @@ So the profile carries a `MarketAccessEffectiveDate`, defaulting to unset (alway
 counterfactual studies, and settable to 2028-06-03 for a future rollout-timing study. The real
 date is thereby preserved in configuration instead of lost.
 
+## Addendum, 2026-12-15: the interconnection duty has no deadline, and state law can condition it
+
+Two corrections found while answering "what does the timely interconnection duty mean exactly".
+
+**Section 2108 imposes no interconnection deadline.** No number, no timeframe. The duty is
+qualitative - it bars a utility from *blocking* or *unreasonably conditioning* market participation -
+and the phrase "in a timely way" comes from law-firm paraphrase, not from a quantified clause.
+Interconnection timing is left to **state law and state regulation**, not FERC. `RulesProfile`
+briefly carried a 90-day default on the strength of that paraphrase, which had the model enforcing a
+federal rule that does not exist; it is now null under both profiles, with a `Regulatory` test
+pinning the *absence* of a federal deadline, since the likeliest future error is "restoring" a
+plausible number. The field survives for a WUTC-derived study, labelled a state-regulation
+assumption.
+
+**`UNCONFIRMED` and material for this project: state law may override the utility duties.** One
+analysis renders the duty as preventing utilities from blocking participation "unless barred by
+state law or state regulation provides otherwise". If that carve-out is in the enacted text, then
+`MustAllowExports`, `MustAcceptMarketTelemetry` and the veto limit are **not** federal absolutes for
+a Washington fleet - Washington law or a WUTC rule could condition them, and `RtoBaaja2108` would be
+assuming a preemption it does not have. That is a live question for the headline comparison, not a
+detail. Resolving it needs the section text or Washington-specific analysis; until then the profile
+models the duties as absolute and this record says it may be wrong.
+
 ## Consequences
 
 The eligibility engine needs a deliverability test against live device state, not just a
