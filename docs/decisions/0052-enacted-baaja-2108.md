@@ -86,10 +86,21 @@ date is thereby preserved in configuration instead of lost.
 
 Two corrections found while answering "what does the timely interconnection duty mean exactly".
 
-**Section 2108 imposes no interconnection deadline.** No number, no timeframe. The duty is
-qualitative - it bars a utility from *blocking* or *unreasonably conditioning* market participation -
-and the phrase "in a timely way" comes from law-firm paraphrase, not from a quantified clause.
-Interconnection timing is left to **state law and state regulation**, not FERC. `RulesProfile`
+**Section 2108 quantifies no interconnection deadline, and the sources disagree about how strong
+the duty is.** What every source agrees on: no number and no timeframe appears. Beyond that they
+diverge, and an earlier version of this addendum picked a side without saying so.
+
+- Several summaries - including one of the **enacted** law - render an **affirmative** duty:
+  utilities "must interconnect wholesale-eligible behind-the-meter resources **in a timely way**,
+  allow them to export, accept the same metering and telemetry data the wholesale market uses".
+- One firm renders it as **non-blocking only**: "prevent distribution utilities from blocking DER
+  participation", with no deadline specified and timing left to **state law and state regulation**
+  rather than FERC.
+
+These differ in force, not just wording. An unquantified affirmative "timely" duty is an obligation
+a regulator could enforce case by case; a non-blocking duty is weaker. **Which it is remains
+`UNCONFIRMED`** and needs the section text. What follows for the model is the same under either
+reading, because neither supplies a number to encode. `RulesProfile`
 briefly carried a 90-day default on the strength of that paraphrase, which had the model enforcing a
 federal rule that does not exist; it is now null under both profiles, with a `Regulatory` test
 pinning the *absence* of a federal deadline, since the likeliest future error is "restoring" a
