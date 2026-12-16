@@ -125,7 +125,9 @@ Goal: a VPP server that operates the simulated fleet in a closed loop: tracking 
 - [x] Unit: profiles load and validate; an invalid profile fails with a clear error. (Seven invalid profiles, each asserting the message fragment that names the fault.)
 - [x] Unit: toggling the thermostat flag changes eligibility for thermostats and nothing else. (Both halves; same isolation test for the solar flag, since a flag with collateral effects would make 5.4's sweep uninterpretable.)
 
-**Verified by probe, not just by passing:** removing the 5 MW ceiling fails 2 tests, removing the staleness guard fails 2, and collapsing the strict delivery reading into the permissive one fails 1 - so these tests discriminate rather than merely agree with the code. 56 tests (47 `Regulatory`, 9 `Unit`), all green; `Regulatory` runs in the push tier, which is exclusion-based, so no CI change was needed.
+**Verified by probe, not just by passing:** removing the 5 MW ceiling fails 2 tests, removing the staleness guard fails 2, collapsing the strict delivery reading into the permissive one fails 1, and disabling the interconnection duty fails 2 - so these tests discriminate rather than merely agree with the code. 65 tests (56 `Regulatory`, 9 `Unit`), all green; `Regulatory` runs in the push tier, which is exclusion-based, so no CI change was needed.
+
+**One modelling gap, stated rather than hidden:** the statute's "fuel cell" and "generator" categories have no representation, because `Contracts.V1.DeviceKind` carries no such kinds - the Phase 1 fleet is residential and has none. Adding either device means adding a registry kind *and* a row in `FacilityEligibility`; until then an eligibility answer for a fuel cell is unrepresentable rather than wrong.
 
 ### 2.1 Ingest
 

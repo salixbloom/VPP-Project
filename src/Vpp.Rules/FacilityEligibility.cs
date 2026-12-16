@@ -38,6 +38,13 @@ public static class FacilityEligibility
     /// A heat pump and a water heater are <i>not</i> here: they qualify only as "other resource",
     /// which is what <see cref="RulesProfile.ThermostatsAreEligibleResources"/> decides.
     /// </para>
+    /// <para>
+    /// <b>The statute's "fuel cell" and "generator" categories have no representation here, and
+    /// that is a modelling gap rather than a judgement.</b> <c>Contracts.V1.DeviceKind</c> carries
+    /// no such kinds, because the Phase 1 fleet is a residential one that has none. Adding either
+    /// device to the simulation means adding a kind to the registry contract <i>and</i> a row here;
+    /// until then an eligibility answer for a fuel cell is unrepresentable, not wrong.
+    /// </para>
     /// </summary>
     private static readonly HashSet<DeviceKind> NamedEligibleKinds =
     [

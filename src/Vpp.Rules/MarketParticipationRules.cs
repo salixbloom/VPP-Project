@@ -148,6 +148,70 @@ public static class MarketParticipationRules
     }
 
     /// <summary>
+    /// Whether a utility's refusal to interconnect is permitted, given how long it has taken.
+    /// <para>
+    /// The enacted text requires interconnection "in a timely way" and names no number, so
+    /// <see cref="RulesProfile.InterconnectionDeadlineDays"/> is this project's assumption rather
+    /// than a quoted threshold - stated here so nobody reads 90 days as statutory.
+    /// </para>
+    /// </summary>
+    /// <param name="profile">The active profile.</param>
+    /// <param name="daysWaiting">How long the facility has been waiting.</param>
+    /// <returns><c>true</c> if continuing to refuse is permitted.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="profile"/> is null.</exception>
+    public static bool MayRefuseInterconnection(RulesProfile profile, int daysWaiting)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        // No deadline means no duty: the utility may refuse indefinitely, which is the
+        // SpokaneToday case.
+        return profile.InterconnectionDeadlineDays is not { } deadline || daysWaiting < deadline;
+    }
+
+    /// <summary>
+    /// Whether a utility's refusal to let a facility export is permitted.
+    /// <para>
+    /// Separate from the dispatch veto because it bites earlier and harder: a battery confined to
+    /// self-consumption keeps its nameplate and loses most of its wholesale energy value, so a
+    /// profile that allowed this would quietly gut the counterfactual rather than fail a test.
+    /// </para>
+    /// </summary>
+    /// <param name="profile">The active profile.</param>
+    /// <returns><c>true</c> if refusing export is permitted.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="profile"/> is null.</exception>
+    public static bool MayRefuseExport(RulesProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        return !profile.MustAllowExports;
+    }
+
+    /// <summary>
+    /// Whether a utility may refuse the aggregation's market telemetry. The enacted text bars
+    /// metering requirements "beyond the statutory definitions", so a facility meeting the
+    /// definition cannot be turned away on telemetry grounds.
+    /// </summary>
+    /// <param name="profile">The active profile.</param>
+    /// <param name="meetsStatutoryMetering">
+    /// Whether the facility's metering meets the eligible-facility definition.
+    /// </param>
+    /// <returns><c>true</c> if refusing the telemetry is permitted.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="profile"/> is null.</exception>
+    public static bool MayRefuseMarketTelemetry(RulesProfile profile, bool meetsStatutoryMetering)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        if (!profile.MustAcceptMarketTelemetry)
+        {
+            return true;
+        }
+
+        // The duty only protects a facility that actually meets the definition. One that does not
+        // is refused for failing the definition, not for the utility's own added requirements.
+        return !meetsStatutoryMetering;
+    }
+
+    /// <summary>
     /// Whether market access is in effect on a given date.
     /// <para>
     /// Decision 0052: <see cref="RulesProfile.MarketAccessEffectiveDate"/> is unset by default, so

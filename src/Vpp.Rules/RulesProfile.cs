@@ -118,6 +118,29 @@ public sealed record RulesProfile
     public required bool UtilityMayBlockBeyondSafetyAndReliability { get; init; }
 
     /// <summary>
+    /// Whether the distribution utility must interconnect a wholesale-eligible facility, and within
+    /// how long. Null means no duty - the <c>SpokaneToday</c> case, where interconnection is at the
+    /// utility's discretion. The enacted text requires it "in a timely way" without naming a number,
+    /// so the figure here is this project's assumption and 5.4 may sweep it.
+    /// </summary>
+    public int? InterconnectionDeadlineDays { get; init; }
+
+    /// <summary>
+    /// Whether the utility must allow a qualifying facility to export. False lets a utility confine
+    /// a battery to self-consumption, which removes most of its wholesale energy value - so this is
+    /// one of the levers that makes the two profiles differ.
+    /// </summary>
+    public required bool MustAllowExports { get; init; }
+
+    /// <summary>
+    /// Whether the utility must accept market telemetry from the aggregation. The enacted text bars
+    /// a utility from imposing metering requirements "beyond the statutory definitions", so under
+    /// <see cref="RtoBaaja2108"/> a facility that meets the definition cannot be refused for its
+    /// telemetry.
+    /// </summary>
+    public required bool MustAcceptMarketTelemetry { get; init; }
+
+    /// <summary>
     /// The date market access becomes available, or <c>null</c> for "available throughout".
     /// <para>
     /// <b>Decision 0052, recorded as an assumption.</b> The enacted prohibitions take effect 18
@@ -152,6 +175,9 @@ public sealed record RulesProfile
         CapacityMayRequireEnergyParticipation = false,
         DoubleCompensationAllowed = false,
         UtilityMayBlockBeyondSafetyAndReliability = true,
+        InterconnectionDeadlineDays = null,
+        MustAllowExports = false,
+        MustAcceptMarketTelemetry = false,
         MarketAccessEffectiveDate = null,
     };
 
@@ -176,6 +202,9 @@ public sealed record RulesProfile
         CapacityMayRequireEnergyParticipation = false,
         DoubleCompensationAllowed = false,
         UtilityMayBlockBeyondSafetyAndReliability = false,
+        InterconnectionDeadlineDays = 90,
+        MustAllowExports = true,
+        MustAcceptMarketTelemetry = true,
         MarketAccessEffectiveDate = null,
     };
 
@@ -226,6 +255,21 @@ public sealed record RulesProfile
             throw new InvalidOperationException(
                 $"{Name}: the delivery deadline must be positive. Zero would make every facility " +
                 "ineligible rather than disabling the test.");
+        }
+
+        if (InterconnectionDeadlineDays is { } days && days <= 0)
+        {
+            throw new InvalidOperationException(
+                $"{Name}: an interconnection deadline of {days} days is not a deadline. Use null to " +
+                "express that the utility has no interconnection duty at all.");
+        }
+
+        if (WholesaleMarketAccess && !MustAllowExports)
+        {
+            throw new InvalidOperationException(
+                $"{Name}: wholesale market access without an export duty describes a facility that " +
+                "may bid energy it is not permitted to deliver. The enacted text requires utilities " +
+                "to allow exports, so the combination cannot occur under Section 2108.");
         }
 
         // A profile that grants no market access but bars double compensation is coherent - the

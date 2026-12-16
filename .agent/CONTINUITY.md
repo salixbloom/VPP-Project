@@ -3,7 +3,7 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** **PLAN.md Phase 0 and Phase 1 are COMPLETE on `develop`** at `24dcde4` (PR #29): all seven "Phase 1 done when" criteria ticked, zero unchecked boxes. **Phase 2 step 2.0 is COMPLETE** on `feature/phase-2-rules`, with one bullet marked `[~]`: decision [0052](../docs/decisions/0052-enacted-baaja-2108.md) records three differences between enacted BAAJA §2108 and the September 30 draft, but the statute text itself was not read (see the UNCONFIRMED entry). `src/Vpp.Rules` holds the versioned `RulesProfile`, both profiles, facility and aggregation eligibility, and the market/compensation/veto rules; `tests/Vpp.Rules.Tests` has **56 tests (47 `Regulatory`, 9 `Unit`), all green**, and the solution-wide Docker-free suite is **605 passing, 1 skipped**. **2.1 (ingest) is the next unstarted item.** Two partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance, whose requirement was re-anchored on measured demand rather than met). `PLAN-phase2.md` is committed as `4de96ac` on `feature/phase-2-rules`, cut from `24dcde4`; **that branch is not merged**, so the plan is not on `develop` yet. **This file has a gap: PRs #25-#29 (scenarios, ResStock validation, event engine, performance, acceptance) were done in other worktrees and never recorded here**; the entries below stop at #24. History retained:
+**Current state:** **PLAN.md Phase 0 and Phase 1 are COMPLETE on `develop`** at `24dcde4` (PR #29): all seven "Phase 1 done when" criteria ticked, zero unchecked boxes. **Phase 2 step 2.0 is COMPLETE** on `feature/phase-2-rules`, with one bullet marked `[~]`: decision [0052](../docs/decisions/0052-enacted-baaja-2108.md) records three differences between enacted BAAJA §2108 and the September 30 draft, but the statute text itself was not read (see the UNCONFIRMED entry). `src/Vpp.Rules` holds the versioned `RulesProfile`, both profiles, facility and aggregation eligibility, and the market/compensation/veto rules; `tests/Vpp.Rules.Tests` has **65 tests (56 `Regulatory`, 9 `Unit`), all green**, and the solution-wide Docker-free suite is **605 passing, 1 skipped**. **2.1 (ingest) is the next unstarted item.** Two partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance, whose requirement was re-anchored on measured demand rather than met). `PLAN-phase2.md` is committed as `4de96ac` on `feature/phase-2-rules`, cut from `24dcde4`; **that branch is not merged**, so the plan is not on `develop` yet. **This file has a gap: PRs #25-#29 (scenarios, ResStock validation, event engine, performance, acceptance) were done in other worktrees and never recorded here**; the entries below stop at #24. History retained:
 
 ~~**Phase 0 and reference-engine Phases 1.1–1.12 are on develop** (1.4's
 base-load data item remains partial). Phase 1.9–1.11 merged through PR #23 as `f79a800`.
@@ -138,7 +138,10 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
   Following the 1.3 lesson that a test named after a condition is not evidence it exercises that
   condition: removing the enacted 5 MW ceiling fails 2 tests, removing the staleness short-circuit
   fails 2, and collapsing the strict delivery reading into the permissive one fails 1. All three
-  probes were reverted and the suite re-verified at 56/56.
+  probes were reverted and the suite re-verified. A fourth probe - disabling the interconnection
+  duty - fails 2. **Self-audit caught an incomplete claim:** 2.0's utility-duties bullet names
+  four duties and the first pass encoded only the veto limit; interconnection, exports and
+  telemetry acceptance were added after, taking the suite 56 -> 65.
 - `2026-12-15T17:05Z` [CODE] **`Vpp.Rules` is held to a stricter architecture bar than
   `Vpp.Ingest`:** it may reference **nothing in the solution but `Contracts`** - not even
   `ServiceDefaults`. Rules are pure functions of a snapshot and a profile, so an infrastructure

@@ -126,6 +126,61 @@ public sealed class MarketRuleTests
     }
 
     /// <summary>
+    /// Section 2108, utility duties: interconnect in a timely way. The statute names no number, so
+    /// the deadline is this project's assumption - the test pins the <i>duty</i>, and that the
+    /// no-duty profile genuinely has none.
+    /// </summary>
+    [Theory]
+    [InlineData(0, true, "within the deadline, refusal is still permitted")]
+    [InlineData(89, true, "the day before the deadline")]
+    [InlineData(90, false, "at the deadline the duty bites")]
+    [InlineData(400, false, "and it does not lapse")]
+    public void Interconnection_becomes_mandatory_at_the_deadline(
+        int daysWaiting, bool mayRefuse, string rule)
+    {
+        MarketParticipationRules.MayRefuseInterconnection(RulesProfile.RtoBaaja2108, daysWaiting)
+            .ShouldBe(mayRefuse, rule);
+
+        // Spokane as it is has no interconnection duty at all, however long the wait.
+        MarketParticipationRules.MayRefuseInterconnection(RulesProfile.SpokaneToday, daysWaiting)
+            .ShouldBeTrue("SpokaneToday imposes no interconnection duty");
+    }
+
+    /// <summary>
+    /// Section 2108, utility duties: allow exports. A battery confined to self-consumption keeps its
+    /// nameplate and loses most of its wholesale energy value, so this one quietly guts the
+    /// counterfactual if it is wrong rather than failing loudly.
+    /// </summary>
+    [Fact]
+    public void Exports_must_be_allowed_under_market_access()
+    {
+        MarketParticipationRules.MayRefuseExport(RulesProfile.RtoBaaja2108)
+            .ShouldBeFalse("the enacted text requires utilities to allow exports");
+        MarketParticipationRules.MayRefuseExport(RulesProfile.SpokaneToday)
+            .ShouldBeTrue("Spokane as it is imposes no export duty");
+    }
+
+    /// <summary>
+    /// Section 2108, utility duties: accept market telemetry. The enacted text bars metering
+    /// requirements "beyond the statutory definitions", so the duty protects a facility that meets
+    /// the definition - and only such a facility.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false, "a facility meeting the definition cannot be refused")]
+    [InlineData(false, true, "one that does not is refused for the definition, not for extra requirements")]
+    public void Market_telemetry_must_be_accepted_when_it_meets_the_definition(
+        bool meetsStatutoryMetering, bool mayRefuse, string rule)
+    {
+        MarketParticipationRules
+            .MayRefuseMarketTelemetry(RulesProfile.RtoBaaja2108, meetsStatutoryMetering)
+            .ShouldBe(mayRefuse, rule);
+
+        MarketParticipationRules
+            .MayRefuseMarketTelemetry(RulesProfile.SpokaneToday, meetsStatutoryMetering)
+            .ShouldBeTrue("Spokane as it is imposes no telemetry-acceptance duty");
+    }
+
+    /// <summary>
     /// Decision 0052, recorded as an assumption: market access is modelled as available throughout
     /// the study period by default, so the headline studies of June 2021 and January 2024 are not
     /// zeroed by an effective date in 2028. Setting the date restores the real phase-in.
@@ -190,6 +245,9 @@ public sealed class ProfileValidationTests
         profile.CapacityMayRequireEnergyParticipation.ShouldBeFalse();
         profile.DoubleCompensationAllowed.ShouldBeFalse();
         profile.UtilityMayBlockBeyondSafetyAndReliability.ShouldBeFalse();
+        profile.MustAllowExports.ShouldBeTrue();
+        profile.MustAcceptMarketTelemetry.ShouldBeTrue();
+        profile.InterconnectionDeadlineDays.ShouldNotBeNull();
     }
 
     /// <summary>Each invalid profile fails, and the message names what is wrong.</summary>
@@ -201,6 +259,8 @@ public sealed class ProfileValidationTests
     [InlineData("zero-facilities", "at least one facility")]
     [InlineData("zero-deadline", "deadline must be positive")]
     [InlineData("incoherent-double-compensation", "cannot occur")]
+    [InlineData("zero-interconnection-deadline", "not a deadline")]
+    [InlineData("access-without-exports", "not permitted to deliver")]
     public void Invalid_profiles_fail_with_a_clear_error(string mutation, string expectedFragment)
     {
         RulesProfile profile = mutation switch
@@ -215,6 +275,11 @@ public sealed class ProfileValidationTests
             {
                 DoubleCompensationAllowed = true,
             },
+            "zero-interconnection-deadline" => RulesProfile.RtoBaaja2108 with
+            {
+                InterconnectionDeadlineDays = 0,
+            },
+            "access-without-exports" => RulesProfile.RtoBaaja2108 with { MustAllowExports = false },
             _ => throw new InvalidOperationException($"No mutation named {mutation}"),
         };
 
