@@ -3,7 +3,7 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** **PLAN.md Phase 0 and Phase 1 are COMPLETE on `develop`** at `24dcde4` (PR #29): all seven "Phase 1 done when" criteria ticked, zero unchecked boxes. **Phase 2 has started; step 2.0 is NOT done.** Only its statute comparison is: decision [0052](../docs/decisions/0052-enacted-baaja-2108.md) records three differences between enacted BAAJA §2108 and the September 30 draft that `PLAN-phase2.md` encodes, and even that bullet asks to *read the enacted text*, which was not done (see the UNCONFIRMED entry). **Still unstarted in 2.0: the versioned `RulesProfile` type, both profiles, the `RtoBaaja2108` rule encoding, the config flags for open interpretations, and all four `Regulatory` test bullets. No Phase 2 code exists.** Two partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance, whose requirement was re-anchored on measured demand rather than met). `PLAN-phase2.md` is committed as `4de96ac` on `feature/phase-2-rules`, cut from `24dcde4`; **that branch is not merged**, so the plan is not on `develop` yet. **This file has a gap: PRs #25-#29 (scenarios, ResStock validation, event engine, performance, acceptance) were done in other worktrees and never recorded here**; the entries below stop at #24. History retained:
+**Current state:** **PLAN.md Phase 0 and Phase 1 are COMPLETE on `develop`** at `24dcde4` (PR #29): all seven "Phase 1 done when" criteria ticked, zero unchecked boxes. **Phase 2 step 2.0 is COMPLETE** on `feature/phase-2-rules`, with one bullet marked `[~]`: decision [0052](../docs/decisions/0052-enacted-baaja-2108.md) records three differences between enacted BAAJA §2108 and the September 30 draft, but the statute text itself was not read (see the UNCONFIRMED entry). `src/Vpp.Rules` holds the versioned `RulesProfile`, both profiles, facility and aggregation eligibility, and the market/compensation/veto rules; `tests/Vpp.Rules.Tests` has **56 tests (47 `Regulatory`, 9 `Unit`), all green**, and the solution-wide Docker-free suite is **605 passing, 1 skipped**. **2.1 (ingest) is the next unstarted item.** Two partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance, whose requirement was re-anchored on measured demand rather than met). `PLAN-phase2.md` is committed as `4de96ac` on `feature/phase-2-rules`, cut from `24dcde4`; **that branch is not merged**, so the plan is not on `develop` yet. **This file has a gap: PRs #25-#29 (scenarios, ResStock validation, event engine, performance, acceptance) were done in other worktrees and never recorded here**; the entries below stop at #24. History retained:
 
 ~~**Phase 0 and reference-engine Phases 1.1–1.12 are on develop** (1.4's
 base-load data item remains partial). Phase 1.9–1.11 merged through PR #23 as `f79a800`.
@@ -122,6 +122,29 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
   a `.proto` and `buf.yaml` exist.
 
 ## [DECISIONS]
+
+- `2026-12-15T17:05Z` [TOOL] **`dotnet sln add` silently did not persist, and would have hidden 47
+  tests from CI.** It printed "added to the solution" for both Phase 2 projects while leaving
+  `SpokaneVpp.sln` byte-unchanged; the solution-wide suite then rose by only **1** test (the new
+  architecture rule) instead of 57, which is how it was caught. Re-adding one at a time revealed the
+  cause: the tool created a **solution folder** named `src` (GUID `2150E333-...`) and nested the
+  project inside it, where this solution is flat (legacy format), and the folder then collided with
+  the test project's add - "Solution folder 'src' already contains a project with the filename
+  'Vpp.Rules.csproj'". **`dotnet sln add --in-root` is the fix** and must be used for every future
+  project here. CI runs `dotnet test SpokaneVpp.sln`, so an unpersisted add means the tests exist,
+  pass locally, and never run in CI - the exact shape of the "zero tests ran" hazard 0024 worries
+  about, but silent. Verified after the fix: 549 -> **605** tests.
+- `2026-12-15T17:05Z` [CODE] **2.0's eligibility rules are probe-verified, not merely green.**
+  Following the 1.3 lesson that a test named after a condition is not evidence it exercises that
+  condition: removing the enacted 5 MW ceiling fails 2 tests, removing the staleness short-circuit
+  fails 2, and collapsing the strict delivery reading into the permissive one fails 1. All three
+  probes were reverted and the suite re-verified at 56/56.
+- `2026-12-15T17:05Z` [CODE] **`Vpp.Rules` is held to a stricter architecture bar than
+  `Vpp.Ingest`:** it may reference **nothing in the solution but `Contracts`** - not even
+  `ServiceDefaults`. Rules are pure functions of a snapshot and a profile, so an infrastructure
+  dependency would let a regulatory decision vary with process configuration, which is what makes a
+  rule unauditable. Enforced by `VppRules_references_nothing_but_contracts`; Architecture.Tests is
+  now 12.
 
 - `2026-12-15T16:22Z` [TOOL] **Phase 1 closed; PR #29 squash-merged as `24dcde4`.** Post-merge CI on
   `develop` green across all three jobs, checked job-by-job rather than by top-level conclusion.

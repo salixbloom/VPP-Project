@@ -107,21 +107,25 @@ Goal: a VPP server that operates the simulated fleet in a closed loop: tracking 
 
 ### 2.0 Rules: verify and encode
 
-- [ ] Read the enacted text of Section 2108 and compare it with the draft-based rules below. Record any differences in a decision record.
-- [ ] `RulesProfile` configuration type, versioned, with profiles `SpokaneToday` and `RtoBaaja2108`.
-- [ ] `RtoBaaja2108` encodes (subject to the check above):
+- [~] Read the enacted text of Section 2108 and compare it with the draft-based rules below. Record any differences in a decision record. **Comparison done and recorded in [0052](docs/decisions/0052-enacted-baaja-2108.md); the statute text itself was NOT read.** `congress.gov` returned HTTP 403 and the bill exceeds 1,400 pages, so the three differences rest on two independent law-firm analyses of the enacted law that agree - a cross-check, not the primary source `AGENTS.md` prefers. **Three differences found:** a 5 MW facility ceiling was added; "brought *online* within 15 minutes" became "*deliver electricity* within 15 minutes"; the market-practice prohibitions take effect 18 months after enactment. The middle one is a change in what the rule tests, not a constant.
+- [x] `RulesProfile` configuration type, versioned, with profiles `SpokaneToday` and `RtoBaaja2108`. (`src/Vpp.Rules`. Every threshold is a field, so no evaluator hard-codes 5 kW or 100 kW; `Version` is part of the audit trail 3.7 requires.)
+- [x] `RtoBaaja2108` encodes (subject to the check above):
   - Eligible facility: storage, fuel cell, generator or "other resource"; behind a retail meter; online within 15 minutes; dispatchable on signal; rated at 5 kW or more; metering and telemetry sufficient to dispatch and settle it.
   - Eligible aggregation: two or more eligible facilities totalling 100 kW or more.
   - Markets: energy, capacity, ancillary services; capacity participation can't be conditioned on energy participation.
   - No double compensation: no payment from both a wholesale market and a state program for the same service in the same interval.
   - Utility duties: interconnect, allow exports, accept market telemetry; may only block dispatch for safety or reliability.
-- [ ] Config flags for open interpretations: whether smart thermostats count as an "other resource"; whether standalone solar counts.
+- [x] Config flags for open interpretations: whether smart thermostats count as an "other resource"; whether standalone solar counts. (Plus a third the enacted text forced: `DeliveryTest`, the permissive-or-strict reading of "deliver electricity", chosen permissive per 0052. All three are swept by 5.4.)
+
+**Eligibility is now state-dependent, which the draft's test was not.** Under "brought online" it was a property of a device's nameplate; under "deliver electricity" it depends on what the device can do right now, so a device can be eligible at 14:00 and ineligible at 14:05 unchanged. 2.4's reason codes therefore separate `BelowMinimumRating` (permanent for that device) from `NothingDeliverableRightNow` (this instant only), and a stale snapshot is never read as deliverable. See [0052](docs/decisions/0052-enacted-baaja-2108.md).
 
 **Tests (`Regulatory`):**
-- [ ] Table-driven tests for every eligibility rule, at, just below and just above each threshold (4.99 kW, 5 kW, 5.01 kW; 99.9 kW, 100 kW aggregations; 14:59 and 15:00 response times).
-- [ ] Each test names the rule section it encodes.
-- [ ] Unit: profiles load and validate; an invalid profile fails with a clear error.
-- [ ] Unit: toggling the thermostat flag changes eligibility for thermostats and nothing else.
+- [x] Table-driven tests for every eligibility rule, at, just below and just above each threshold (4.99 kW, 5 kW, 5.01 kW; 99.9 kW, 100 kW aggregations; 14:59 and 15:00 response times). (Plus 4,999.99 / 5,000 / 5,000.01 kW for the enacted ceiling, and the 1-vs-2 facility count separately from the 100 kW total so neither masks the other.)
+- [x] Each test names the rule section it encodes. (Carried in the theory data, so a failure reads as the rule that broke rather than a number that moved.)
+- [x] Unit: profiles load and validate; an invalid profile fails with a clear error. (Seven invalid profiles, each asserting the message fragment that names the fault.)
+- [x] Unit: toggling the thermostat flag changes eligibility for thermostats and nothing else. (Both halves; same isolation test for the solar flag, since a flag with collateral effects would make 5.4's sweep uninterpretable.)
+
+**Verified by probe, not just by passing:** removing the 5 MW ceiling fails 2 tests, removing the staleness guard fails 2, and collapsing the strict delivery reading into the permissive one fails 1 - so these tests discriminate rather than merely agree with the code. 56 tests (47 `Regulatory`, 9 `Unit`), all green; `Regulatory` runs in the push tier, which is exclusion-based, so no CI change was needed.
 
 ### 2.1 Ingest
 
