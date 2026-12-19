@@ -23,6 +23,7 @@ public sealed class DependencyRuleTests
     private static readonly Assembly SimCityBuilder = typeof(global::Sim.CityBuilder.AssemblyMarker).Assembly;
     private static readonly Assembly SimHost = typeof(global::Sim.Host.AssemblyMarker).Assembly;
     private static readonly Assembly VppIngest = typeof(global::Vpp.Ingest.AssemblyMarker).Assembly;
+    private static readonly Assembly VppFleet = typeof(global::Vpp.Fleet.AssemblyMarker).Assembly;
     private static readonly Assembly MarketSim = typeof(global::Market.Sim.AssemblyMarker).Assembly;
     private static readonly Assembly Dashboard = typeof(global::Dashboard.AssemblyMarker).Assembly;
     private static readonly Assembly ServiceDefaults = typeof(global::ServiceDefaults.AssemblyMarker).Assembly;
@@ -45,7 +46,7 @@ public sealed class DependencyRuleTests
         Assembly[] all =
         [
             Contracts, SimCore, SimGrid, SimWeather, SimCityBuilder,
-            SimHost, VppIngest, MarketSim, Dashboard, ServiceDefaults,
+            SimHost, VppIngest, VppFleet, MarketSim, Dashboard, ServiceDefaults,
         ];
 
         foreach (Assembly assembly in all)
@@ -77,7 +78,7 @@ public sealed class DependencyRuleTests
         {
             TestResult result = Types.InAssembly(assembly)
                 .ShouldNot()
-                .HaveDependencyOnAny("Vpp.Ingest", "Market.Sim", "Dashboard")
+                .HaveDependencyOnAny("Vpp.Ingest", "Vpp.Fleet", "Market.Sim", "Dashboard")
                 .GetResult();
 
             result.IsSuccessful.ShouldBeTrue(
@@ -114,6 +115,25 @@ public sealed class DependencyRuleTests
     }
 
     /// <summary>
+    /// Decision 0054: <c>Vpp.Fleet</c> is held to the same strict bar as <c>Vpp.Rules</c> - nothing
+    /// in the solution but <c>Contracts</c>, not even <c>ServiceDefaults</c>. Fleet state is a pure
+    /// function of (recorded readings, query time); an infrastructure dependency would be the first
+    /// step toward it no longer being one.
+    /// </summary>
+    [Fact]
+    public void VppFleet_references_nothing_but_contracts()
+    {
+        TestResult result = Types.InAssembly(VppFleet)
+            .ShouldNot()
+            .HaveDependencyOnAny(
+                "Sim.Core", "Sim.Grid", "Sim.Weather", "Sim.CityBuilder", "Sim.Host",
+                "Vpp.Ingest", "Market.Sim", "Dashboard", "ServiceDefaults")
+            .GetResult();
+
+        result.IsSuccessful.ShouldBeTrue(Explain(result));
+    }
+
+    /// <summary>
     /// Record 0033 permits <c>Vpp.Ingest</c> to reference <c>ServiceDefaults</c>. That carve-out
     /// is only sound while <c>ServiceDefaults</c> stays pure infrastructure: if it ever referenced
     /// <c>Sim.Core</c>, the VPP side would depend on the simulation transitively and
@@ -136,7 +156,7 @@ public sealed class DependencyRuleTests
             .HaveDependencyOnAny(
                 "Contracts",
                 "Sim.Core", "Sim.Grid", "Sim.Weather", "Sim.CityBuilder", "Sim.Host",
-                "Vpp.Ingest", "Market.Sim", "Dashboard")
+                "Vpp.Ingest", "Vpp.Fleet", "Market.Sim", "Dashboard")
             .GetResult();
 
         result.IsSuccessful.ShouldBeTrue(Explain(result));

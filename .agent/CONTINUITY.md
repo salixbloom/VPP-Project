@@ -12,22 +12,41 @@ versioned `RulesProfile`, both BAAJA §2108 rules profiles) is COMPLETE but UNME
 copy is the current record for 2.0; this copy does not have it because this worktree was cut
 straight from `develop`, which predates it.
 
-**This worktree (`feature/vpp-ingest`, also cut from `develop` at `24dcde4`) now has 2.1
-(ingest) built and tested - see the dated `[PROGRESS]`/`[DECISIONS]` entries below and decision
-[0053](../docs/decisions/0053-ingest-storage-and-backpressure.md).** Pushed, open as **PR #31**
-into `develop`. `PLAN-phase2.md` itself does not exist on this branch (only on
-`feature/phase-2-rules`, where its 2.1 section now points back at this branch), so its 2.1
-checkboxes cannot be ticked here. **Decided (`2026-12-19T08:10Z` [USER]): PR #30 and PR #31 merge
-into `develop` independently, in either order** - no code dependency between them (ingest needs
-nothing from `Vpp.Rules`), so no rebase between the two branches is needed; the only file either
-touches is this one, a normal manual resolution whichever merges second. Per the owner: where this
-branch's work predates `feature/phase-2-rules`'s simplified `PLAN-phase2.md` scope rules, those
-newer rules are preferential wherever they'd conflict - in practice they don't: 2.1's rigor (a
-decision record, real-container verification, a full-pipeline integration test) already matches
-the "testing stays heavy" rule, so nothing here needs lightening to match. **Three divergent
-copies of this file still exist** - `develop`'s (stale, ~PR #24), this one, and
-`feature/phase-2-rules`'s (most current for 2.0) - reconciled in content (none contradicts
-another) but not yet merged into one. Whoever merges either PR should expect a manual
+**`feature/vpp-ingest` (cut from `develop` at `24dcde4`) has 2.1 (ingest) built and tested** - see
+decision [0053](../docs/decisions/0053-ingest-storage-and-backpressure.md). Pushed, open as **PR
+#31** into `develop`, still unmerged as of `2026-12-19T09:30Z` - the GitHub MCP's auto-mode
+safety classifier refuses to let this session approve/merge its own PRs regardless of the owner's
+in-chat instruction to do so, so #30 and #31 both need the owner to merge them by hand (squash,
+either order; see below for why order doesn't matter).
+
+**This worktree (`feature/vpp-fleet-state`, stacked on `feature/vpp-ingest` - NOT on `develop`
+directly) now also has 2.2 (fleet state) built and tested** - see decision
+[0054](../docs/decisions/0054-fleet-state-decay-and-registry.md). `src/Vpp.Fleet` (new project,
+same strict Contracts-only architecture bar as `Vpp.Rules`) holds `FleetState` (per-device
+confidence decay against the sim clock, confidence-weighted availability clamped to nameplate,
+restart rebuild from `device_readings`) and `DeviceRegistry` (the `sim/registry` lookup 2.3 will
+extend with enrollment-term enforcement, not duplicate). `Vpp.Ingest` gained `ClockSubscriber`
+(tracks `sim/clock` so decay has a "now"), `RegistrySubscriber`, a `/fleet` endpoint, and a
+startup rebuild call; `TelemetrySubscriber` now also feeds `FleetState` live. A
+connect-with-retry helper (`MqttConnection`) was extracted once a third and fourth subscriber
+were about to duplicate it a third and fourth time.
+
+`PLAN-phase2.md` itself does not exist on either of these two branches (only on
+`feature/phase-2-rules`), so 2.1's and 2.2's checkboxes there both say "complete on a sibling
+branch" rather than being ticked directly - update them for real once the branches converge.
+**Decided (`2026-12-19T08:10Z` [USER], extended here): PR #30 (2.0) and the eventual PR for
+`feature/vpp-fleet-state` (2.1+2.2, not yet opened - stacked on unmerged #31, so opening it now
+would just duplicate #31's commits in its diff) merge independently** - no code dependency
+between 2.0 and 2.1/2.2 (ingest and fleet state need nothing from `Vpp.Rules`). Per the owner:
+newer rules (this branch's simplified `PLAN-phase2.md` scope) are preferential over older ones
+wherever they'd conflict - in practice 2.2's rigor (a decision record, real-container
+verification against both a live broker and a live database) matches the plan's "testing stays
+heavy" rule, so again nothing needs lightening.
+
+**Four divergent copies of this file now exist** - `develop`'s (stale, ~PR #24),
+`feature/phase-2-rules`'s (current for 2.0), `feature/vpp-ingest`'s (current for 2.1), and this
+one (current for 2.1+2.2) - reconciled in content (none contradicts another) but not yet merged
+into one. Whoever merges either PR should expect a manual
 `CONTINUITY.md` conflict and should keep the newer, more specific entries from both sides rather
 than picking one copy wholesale.
 
@@ -53,6 +72,12 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 
 ## [PLANS]
 
+- `2026-12-19T09:30Z` [CODE] **Supersedes the entry below it.** On this branch
+  (`feature/vpp-fleet-state`, stacked on `feature/vpp-ingest`), 2.1 and 2.2 are both done (see
+  [DECISIONS]); **next unstarted item is `PLAN-phase2.md` 2.3 (device registry and enrollment)**
+  - enforcing enrollment terms (reserve floor, comfort band, EV deadline, opt-out) as hard
+  constraints on top of the `DeviceRegistry` lookup 2.2 already built, plus opt-out/override
+  handling. Natural next branch: stack on this one, same reasoning as 2.2 stacking on 2.1.
 - `2026-12-19T07:30Z` [CODE] **Supersedes every stale "next unstarted item" entry below** (they
   stop around `PLAN.md` 0.3; Phase 0 and 1 are long complete on `develop`, see "Current state").
   On this branch (`feature/vpp-ingest`), 2.1 is done (see [DECISIONS]); **next unstarted item is
@@ -75,6 +100,50 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 
 ## [DECISIONS]
 
+- `2026-12-19T09:30Z` [USER] **The GitHub MCP's auto-mode classifier refuses merge/review actions
+  for this session's own PRs ("Self-Approval" / sometimes "Merge Without Review"), even on
+  explicit owner instruction to merge on their behalf.** Not worked around (force-pushing to
+  `develop` would both violate the branching policy and defeat the same safety intent) - PR #30
+  and #31 still need the owner to merge them by hand. Unaffected: read-only GitHub calls
+  (`list_branches`, `pull_request_read` on already-merged PRs) work fine; it is specifically
+  merge-adjacent write actions on this session's own open PRs that are blocked.
+- `2026-12-19T09:30Z` [USER] **Six already-merged feature branches cleaned up** (confirmed via
+  their closed PR, not assumed, before deleting anything): `feature/telemetry` (#23),
+  `feature/spokane-inputs` (#24), `feature/scenario-clock` (#25), `feature/validation` (#26),
+  `feature/event-driven` (#27), `feature/performance` (#28). Deleted on `origin` and locally,
+  including their worktrees (each checked clean - no uncommitted changes - first).
+  `feature/comms`, `feature/grid`, `feature/spokane-data`, `feature/weather` were deliberately
+  left alone: never pushed to GitHub, and an earlier session's decision (see history below)
+  preserved them after `feature/spokane-inputs` (#24) folded their content in, rather than
+  deleting the originals.
+- `2026-12-19T09:30Z` [CODE] **2.2 (fleet state) built: `src/Vpp.Fleet` (new project), decision
+  [0054](../docs/decisions/0054-fleet-state-decay-and-registry.md).** `FleetState` computes
+  confidence lazily against a caller-supplied sim time rather than ticking a background timer -
+  pure function of (recorded readings, query time), Docker-free, correct under the simulation's
+  own clock (decision 0003) rather than wall time. Per-device-kind decay horizons are directional
+  defaults (no vendor telemetry to calibrate against, same caveat decision 0048 already carries).
+  "Availability never exceeds device ratings" holds by construction - `confidence * nameplate`,
+  never derived from the (possibly glitched) reading itself - verified by a deterministic sweep
+  over kinds/ratings/readings/query-times rather than a randomized property test (no
+  property-testing library in this repo, and `System.Random` is CA5394 even seeded). `DeviceRegistry`
+  is the minimal `sim/registry` lookup 2.2 needs; 2.3 extends it with enrollment-term enforcement
+  rather than building a second one. Wired into `Vpp.Ingest`: `ClockSubscriber` (new),
+  `RegistrySubscriber` (new), a `/fleet` endpoint, a startup rebuild from `device_readings` before
+  any subscriber starts accepting live messages, and `TelemetrySubscriber` now also feeds
+  `FleetState` live (Phase 0.6's `IngestState`/`/stats` contract untouched - reran `EndToEnd.Tests`
+  green). Extracted `MqttConnection.ConnectWithRetryAsync` once a third and fourth subscriber were
+  about to duplicate the connect-retry loop `TelemetrySubscriber`/`MeterSubscriber` already had
+  identically.
+- `2026-12-19T09:30Z` [TOOL] **Integration.Tests is flaky under this session's own concurrent
+  local load, not from anything this session's code changed.** Running all 18 `Integration.Tests`
+  together intermittently times out one real-broker/real-database test (a different one each
+  run: `IngestPipelineTests`, or the new `ClockSubscriber` test) at a 20-30 s wait budget; every
+  one of them passes reliably when run alone or in the 3-test `FleetStateIntegrationTests` subset.
+  This matches the pattern `MqttRoundTripTests`' `IdleBudget` comment already documents
+  ("competing for Docker... exactly the combination CI's docker-tests job runs") - a pre-existing,
+  known characteristic of this suite under heavy concurrent container load, not a new regression.
+  Bumped the two new wait budgets from 20s to 30s to match that file's convention; did not chase
+  it further than that.
 - `2026-12-19T07:30Z` [CODE] **2.1 (ingest) built: Channels pipeline, batched TimescaleDB writes,
   gap detection, backpressure - see [0053](../docs/decisions/0053-ingest-storage-and-backpressure.md).**
   Two hypertables (`device_readings`, `meter_intervals`) partitioned on sim time via `by_range` on
