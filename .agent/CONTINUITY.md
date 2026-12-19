@@ -12,6 +12,23 @@ safety classifier refuses to let this session approve/merge its own PRs regardle
 in-chat instruction to do so, so #30 and #31 both need the owner to merge them by hand (squash,
 either order; see below for why order doesn't matter).
 
+**`[TOOL] CORRECTION` `2026-12-19T12:40Z`: the paragraph above is stale.** #30 and #31 did merge
+(squashed into `develop`), and so did #32 (2.2) and #33 (2.3/2.6) - but into their *stacked
+parent* branches, not into `develop` directly, so `develop` itself stayed at the #30+#31 squash
+commit even after the owner said "everything should be caught up and merged." Checked via
+`git log --oneline origin/develop` and `list_pull_requests(state=all)` rather than taken on
+trust, and the owner's premise was corrected before proceeding. Opened **PR #34**
+(`feature/vpp-ingest` → `develop`) to actually land 2.2/2.3/2.6 on `develop`; it hit the same
+squash-merge-divergence conflicts as #32/#33 before it (`.agent/CONTINUITY.md`,
+`SpokaneVpp.sln`, five `packages.lock.json` files, `Program.cs`, `TelemetrySubscriber.cs`) -
+resolved the same way (direct diff against `develop`'s side, confirmed a strict subset,
+`--ours`), verified (32 projects, 627 tests, format clean, 3 `EndToEnd` green), pushed as
+`888642a`. **#34 is open, not yet merged** - merging remains blocked on the owner for the same
+self-approval-classifier reason as #30/#31. Rather than wait, **2.4 (eligibility engine) was
+built directly on this worktree's current tip** (`feature/vpp-ingest`, which already has
+2.2/2.3/2.6 merged in via `888642a`) - see decision
+[0056](../docs/decisions/0056-eligibility-engine.md) and the new [PROGRESS] entry below.
+
 **This worktree (`feature/vpp-fleet-state`, stacked on `feature/vpp-ingest` - NOT on `develop`
 directly) now also has 2.2 (fleet state) built and tested** - see decision
 [0054](../docs/decisions/0054-fleet-state-decay-and-registry.md). `src/Vpp.Fleet` (new project,
@@ -223,6 +240,30 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
   a `.proto` and `buf.yaml` exist.
 
 ## [DECISIONS]
+
+- `2026-12-19T12:40Z` [TOOL] **`FacilitySnapshot`'s seven fields with no direct `Contracts`
+  counterpart were mapped by checking `Sim.Core`, not assumed** - see decision
+  [0056](../docs/decisions/0056-eligibility-engine.md). The one that mattered: grepped
+  `Sim.Core.Communications.DeviceCommunications` and found it allocates a dispatch-command table
+  only for `DeviceKind.Battery` (`table.Kind == DeviceKind.Battery ? new BatteryDispatch[...] :
+  []`) - every other kind has no control path in the simulation at all today. So
+  `DispatchableOnSignal` is `true` only for `Battery`, even though `FacilityEligibility`'s
+  resource-type rules would admit an `EvCharger` or a thermostat-flagged `HeatPump`/`WaterHeater`
+  as an eligible resource *type*. Same "modelling gap, not a judgement" pattern as 2.0's
+  fuel-cell/generator gap - flagged in both the decision record and `PLAN-phase2.md`, not left
+  implicit. `SecondsToDeliver` is `0` always for the same reason (no ramp-time telemetry exists to
+  measure it from); `RatedKw`/`DeliverableKw` read `MaxDischargeKw`/`AvailableDischargeKw` (the
+  export direction decision 0052 already read "deliver electricity" as); `BehindRetailMeter` and
+  `HasSettlementGradeMetering` are `true` always (nothing in this fleet varies either yet);
+  `Enrolled` reads `DeviceInfo.Enrolled` only, deliberately NOT combined with decision 0055's
+  reactive `KnownOptedOut` tracking - eligibility (does it qualify for the program) and dispatch
+  admission (should we send this command right now) are kept separate on purpose.
+- `2026-12-19T12:40Z` [TOOL] **`Vpp.Rules` cannot build its own `FacilitySnapshot`** -
+  `Architecture.Tests`'s `VppRules_references_nothing_but_contracts` forbids it from referencing
+  `Vpp.Fleet`. New project `Vpp.Eligibility` (Contracts + `Vpp.Fleet` + `Vpp.Rules` only, same bar
+  as `Vpp.Dispatch`) holds the builder and the engine instead, exactly where
+  `FacilitySnapshot`'s own doc comment already said it belonged ("2.2 and 2.3 own populating
+  this").
 
 - `2026-12-19T10:30Z` [USER] **2.3's real scoping finding, surfaced before building rather than
   guessed past: occupant override/opt-out is only discoverable via a `DispatchAck` rejection, so
@@ -740,6 +781,24 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
   not asked for one.
 
 ## [PROGRESS]
+
+- `2026-12-19T12:40Z` [TOOL] **Built Phase 2.4 (eligibility engine) directly on `feature/vpp-ingest`'s
+  tip** (`888642a`, after the #34 reconciliation - see the [DECISIONS] correction above), rather
+  than wait for the owner to merge #34. New project `src/Vpp.Eligibility`
+  (`FacilitySnapshotBuilder`, `EligibilityEngine`) plus `tests/Vpp.Eligibility.Tests` (19 tests:
+  `Unit` on the builder's field mappings, `Regulatory` on the engine - staleness losing/regaining
+  eligibility exactly at decision 0054's decay horizon, determinism, every ineligible device in a
+  mixed fleet carrying a reason). `Vpp.Ingest` wired `EligibilityEngine` as a singleton, added a
+  config-driven active profile (`RULES_PROFILE`, default `SpokaneToday`), and a `GET /eligibility`
+  endpoint. See decision [0056](../docs/decisions/0056-eligibility-engine.md).
+  **Verified:** solution-wide Docker-free 710 tests (709 passed, 1 skipped, the same pre-existing
+  `Regenerate_the_stored_trace` skip); `dotnet format --verify-no-changes` clean after one
+  auto-fix pass; 3 `EndToEnd` tests green against real Docker (Aspire-orchestrated Mosquitto +
+  TimescaleDB); `Integration` 18/19 green with one `FleetStateIntegrationTests` timeout that
+  passed on its own re-run in isolation - the same pre-existing concurrent-Docker-load flakiness
+  this session has seen before, not a regression. `PLAN-phase2.md`'s 2.4 section updated to
+  ✅ complete, with the `DispatchableOnSignal`/`SecondsToDeliver` modelling gaps stated inline
+  rather than left implicit.
 
 - `2026-12-14T08:18Z` [TOOL] Phase 1 acceptance: native Ubuntu-24.04 WSL .NET 11.0.100 against
   Docker Mosquitto avoided Windows socket forwarding. The same complete Spokane broker

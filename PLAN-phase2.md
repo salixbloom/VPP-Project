@@ -100,15 +100,17 @@ See decision [0054](docs/decisions/0054-fleet-state-decay-and-registry.md). `src
 
 **Tests:** property test — no dispatch ever violates an enrollment term, via a deterministic sweep independently re-deriving each bound (no property-testing library here); opt-out from a real ack excludes the device from the next dispatch (real-broker integration test). **Not done:** the `Chaos` variant (needs 2.5's pools) and "registry updates propagate to eligibility and pools" (2.4/2.5 don't exist yet).
 
-### 2.4 Eligibility engine — not started
+### 2.4 Eligibility engine ✅ complete, with two flagged modelling gaps
 
-`Vpp.Rules`/`RulesProfile` (2.0) is now available on this branch (merged in via `feature/vpp-ingest`'s
-post-#30 state) - the earlier "blocked on that branch merging" note no longer applies. Still unstarted.
+- [x] Evaluates every device against the active `RulesProfile`, continuously, as state and freshness change — `Vpp.Eligibility`'s `EligibilityEngine`, a pure function of (registry, recorded readings, query time, profile), same shape as `FleetState` (2.2): nothing cached, nothing ticked.
+- [x] Reason codes for why a device is or isn't eligible — 2.0's `FacilityEligibility`/`EligibilityReason`, now wired to live state via `FacilitySnapshotBuilder`.
+- [x] `GET /eligibility` evaluates the whole fleet against the configured profile (`RULES_PROFILE`, default `SpokaneToday`) at the current sim time.
 
-- [ ] Evaluates every device against the active `RulesProfile`, continuously, as state and freshness change.
-- [ ] Reason codes for why a device is or isn't eligible.
+**Flagged, not hidden — two `FacilitySnapshot` fields reflect a modelling gap rather than a rule (decision 0056):** `DispatchableOnSignal` is true only for `DeviceKind.Battery`, because `Sim.Core`'s `DeviceCommunications` has no dispatch-command table for any other kind yet — an `EvCharger` or thermostat-flagged `HeatPump`/`WaterHeater` can be statutorily eligible and still report not-dispatchable. `SecondsToDeliver` is always 0: ingest has no ramp-time telemetry, so `TooSlowToDeliver` is reachable in `Vpp.Rules.Tests` (hand-built snapshots) but not yet through this engine.
 
-**Tests:** `Regulatory` — every rule exercised through the engine, not just the config; eligibility is a pure function of (state, freshness, profile); staleness loses and regains eligibility at the configured point; every ineligible device has a reason code.
+**Tests:** `Regulatory` — every rule exercised through the engine, not just the config; eligibility is a pure function of (state, freshness, profile) (asked twice, answered the same); staleness loses and regains eligibility at the configured point (the decay horizon, exercised end to end rather than against a hand-built snapshot); every ineligible device has a reason code, across a mixed fleet, through `EvaluateAll`.
+
+See decision [0056](docs/decisions/0056-eligibility-engine.md). `src/Vpp.Eligibility` is a new project held to the same bar as `Vpp.Dispatch`: `Contracts`, `Vpp.Fleet` and `Vpp.Rules` only.
 
 ### 2.5 Pooling — not started
 

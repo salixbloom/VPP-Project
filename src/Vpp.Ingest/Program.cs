@@ -6,14 +6,17 @@
 using System.Diagnostics.Metrics;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using ServiceDefaults;
 using Vpp.Dispatch;
+using Vpp.Eligibility;
 using Vpp.Fleet;
 using Vpp.Ingest;
 using Vpp.Ingest.Pipeline;
 using Vpp.Ingest.Storage;
+using Vpp.Rules;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults("vpp-ingest");
@@ -49,6 +52,17 @@ builder.Services.AddSingleton<FleetState>();
 builder.Services.AddSingleton<EventHistory>();
 builder.Services.AddSingleton<Dispatcher>();
 
+// PLAN-phase2.md 2.4 (decision 0056): continuous eligibility against the active rules profile.
+// The real-world baseline, not the RtoBaaja2108 counterfactual, is the default - configurable the
+// same way MQTT_BROKER_HOST is, for when a study needs the counterfactual live rather than only
+// in Vpp.Rules.Tests.
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IConfiguration>()["RULES_PROFILE"] switch
+{
+    nameof(RulesProfile.RtoBaaja2108) => RulesProfile.RtoBaaja2108,
+    _ => RulesProfile.SpokaneToday,
+});
+builder.Services.AddSingleton<EligibilityEngine>();
+
 builder.Services.AddHostedService<TelemetrySubscriber>();
 builder.Services.AddHostedService<MeterSubscriber>();
 builder.Services.AddHostedService<ClockSubscriber>();
@@ -75,6 +89,12 @@ app.MapGet("/stats", (IngestState state) => Results.Json(state.Snapshot()));
 // What fleet state believes right now, at the latest sim time the clock subscriber has seen.
 app.MapGet("/fleet", (FleetState fleet, ClockTracker clock) =>
     Results.Json(fleet.AllSnapshots(clock.SimTimeSeconds)));
+
+// PLAN-phase2.md 2.4: every device against the active rules profile, right now.
+app.MapGet("/eligibility", (EligibilityEngine engine, ClockTracker clock, RulesProfile profile) =>
+    Results.Json(engine.EvaluateAll(clock.SimTimeSeconds, profile)
+        .Select(EligibilityResultResponse.From)
+        .ToArray()));
 
 // Decision 0055's scripted-test-driver surface: "deliver X kW" from outside the process, since
 // there is no market (Phase 3) or dashboard (Phase 4) driver yet.

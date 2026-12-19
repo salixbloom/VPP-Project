@@ -53,7 +53,21 @@
           "Vpp.Fleet": "[1.0.0, )"
         }
       },
+      "vpp.eligibility": {
+        "type": "Project",
+        "dependencies": {
+          "Contracts": "[1.0.0, )",
+          "Vpp.Fleet": "[1.0.0, )",
+          "Vpp.Rules": "[1.0.0, )"
+        }
+      },
       "vpp.fleet": {
+        "type": "Project",
+        "dependencies": {
+          "Contracts": "[1.0.0, )"
+        }
+      },
+      "vpp.rules": {
         "type": "Project",
         "dependencies": {
           "Contracts": "[1.0.0, )"

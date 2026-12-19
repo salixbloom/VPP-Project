@@ -618,6 +618,14 @@
           "Vpp.Fleet": "[1.0.0, )"
         }
       },
+      "vpp.eligibility": {
+        "type": "Project",
+        "dependencies": {
+          "Contracts": "[1.0.0, )",
+          "Vpp.Fleet": "[1.0.0, )",
+          "Vpp.Rules": "[1.0.0, )"
+        }
+      },
       "vpp.fleet": {
         "type": "Project",
         "dependencies": {
@@ -632,7 +640,15 @@
           "Npgsql": "[11.0.0, )",
           "ServiceDefaults": "[1.0.0, )",
           "Vpp.Dispatch": "[1.0.0, )",
-          "Vpp.Fleet": "[1.0.0, )"
+          "Vpp.Eligibility": "[1.0.0, )",
+          "Vpp.Fleet": "[1.0.0, )",
+          "Vpp.Rules": "[1.0.0, )"
+        }
+      },
+      "vpp.rules": {
+        "type": "Project",
+        "dependencies": {
+          "Contracts": "[1.0.0, )"
         }
       },
       "Google.Protobuf": {
