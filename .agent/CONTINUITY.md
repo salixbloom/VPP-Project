@@ -3,7 +3,7 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** **PLAN.md Phase 0 and Phase 1 are COMPLETE on `develop`** at `24dcde4` (PR #29): all seven "Phase 1 done when" criteria ticked, zero unchecked boxes. **Phase 2 step 2.0 is COMPLETE** on `feature/phase-2-rules`, with one bullet marked `[~]`: decision [0052](../docs/decisions/0052-enacted-baaja-2108.md) records three differences between enacted BAAJA §2108 and the September 30 draft, but the statute text itself was not read (see the UNCONFIRMED entry). `src/Vpp.Rules` holds the versioned `RulesProfile`, both profiles, facility and aggregation eligibility, and the market/compensation/veto rules; `tests/Vpp.Rules.Tests` has **65 tests (56 `Regulatory`, 9 `Unit`), all green**, and the solution-wide Docker-free suite is **605 passing, 1 skipped**. **2.1 (ingest) is the next unstarted item.** Two partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance, whose requirement was re-anchored on measured demand rather than met). `PLAN-phase2.md` is committed as `4de96ac` on `feature/phase-2-rules`, cut from `24dcde4`; **that branch is not merged**, so the plan is not on `develop` yet. **This file has a gap: PRs #25-#29 (scenarios, ResStock validation, event engine, performance, acceptance) were done in other worktrees and never recorded here**; the entries below stop at #24. History retained:
+**Current state:** **PLAN.md Phase 0 and Phase 1 are COMPLETE on `develop`** at `24dcde4` (PR #29): all seven "Phase 1 done when" criteria ticked, zero unchecked boxes. **Phase 2 step 2.0 is COMPLETE** on `feature/phase-2-rules` (head `5f31deb`, open as **PR #30** into `develop`, no comments/reviews yet), with one bullet marked `[~]`: decision [0052](../docs/decisions/0052-enacted-baaja-2108.md) records three differences between enacted BAAJA §2108 and the September 30 draft, but the statute text itself was not read (see the UNCONFIRMED entry). `src/Vpp.Rules` holds the versioned `RulesProfile`, both profiles, facility and aggregation eligibility, and the market/compensation/utility-duty rules; **`tests/Vpp.Rules.Tests` is now 69 tests, solution-wide Docker-free 618 passing, 1 skipped** (grew from 65/605 after two follow-up commits — see the new [DECISIONS] entry on the interconnection duty). **2.1 (ingest) is the next unstarted item** — confirmed by reading source: `src/Vpp.Ingest` holds only a stub `IngestState.cs` and `src/Market.Sim` only `AssemblyMarker.cs`; none of 2.1–2.8 exist. Two partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance, whose requirement was re-anchored on measured demand rather than met). `PLAN-phase2.md` is **modified but uncommitted** on `feature/phase-2-rules` — see the new [DECISIONS] entry below; it no longer falsely claims 2.1–2.8 are done. **This file has a gap: PRs #25-#29 (scenarios, ResStock validation, event engine, performance, acceptance) were done in other worktrees and never recorded here**; the entries below stop at #24. History retained:
 
 ~~**Phase 0 and reference-engine Phases 1.1–1.12 are on develop** (1.4's
 base-load data item remains partial). Phase 1.9–1.11 merged through PR #23 as `f79a800`.
@@ -122,6 +122,39 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
   a `.proto` and `buf.yaml` exist.
 
 ## [DECISIONS]
+
+- `2026-12-19T05:14Z` [CODE] **`PLAN-phase2.md`'s uncommitted working-tree rewrite falsely claimed
+  Phase 2 (2.1–2.8) was complete; corrected, user chose "keep the simplified scope, fix the false
+  claims."** The owner (or a prior session) had rewritten the file to say "Phases 0, 1 and 2 are
+  complete... the hard part is done," descoping Phase 3–5 along the way. Checked against source and
+  this file: only 2.0 is done. `src/Vpp.Ingest` is a stub (`IngestState.cs` only) and `src/Market.Sim`
+  is a stub (`AssemblyMarker.cs` only) - no ingest, fleet state, registry, eligibility wiring,
+  pooling, dispatcher or closed loop exist. The rewrite also added "BAAJA is inspiration, not a
+  spec - do not research statute text," which directly contradicted the five commits immediately
+  before it (0052's statute/legal-analysis work) and `AGENTS.md`'s sourcing rule naming "Washington
+  BAAJA statute text" as a primary source to prefer. Fixed in place: status line now says 2.0 done,
+  2.1-2.8 not started; restored a Phase 2.1-2.8 checklist (kept in the new file's lighter style, not
+  the old exhaustive one); reworded scope rule 1 to mean "don't reopen 2.0's settled research," not
+  "never consult the statute"; restored `Regulatory` to the testing-additions table since it is
+  already live (47 tests) and 2.1-2.8 extend it. The Phase 3-5 descoping itself (fewer price engines,
+  fewer test categories, lighter dashboard) was left as the owner's call - not a factual error, just a
+  scope choice. File remains uncommitted; not yet decided whether it lands in the PR #30 branch or a
+  separate one.
+- `2026-12-19T05:14Z` [TOOL] **PR #30 is open** (`feature/phase-2-rules` → `develop`, head `5f31deb`,
+  created 2026-12-16T01:00Z), titled "Complete Phase 2.0: encode Section 2108 as enacted." Zero
+  comments, zero reviews. Its body predates the two interconnection-duty commits below (65/605
+  numbers), which are already on the branch but not reflected in the PR description.
+- `2026-12-19T05:14Z` [CODE] **Suite grew 65→69 / 605→618 after this file's last update, in two
+  commits this file had not recorded.** `4de80c4`: removed `InterconnectionDeadlineDays`'s invented
+  90-day default - **§2108 imposes no interconnection deadline at all**; the field now defaults to
+  `null` under both profiles, inverted the Regulatory test to pin that absence, and flagged a bigger
+  open question in 0052: one analysis renders the utility's duty as "non-blocking only, unless barred
+  by state law" rather than a federal absolute, which would undercut `MustAllowExports` /
+  `MustAcceptMarketTelemetry` / the veto limit as currently modeled. `5f31deb`: corrected 0052 again -
+  sources disagree on whether the duty is affirmative or merely non-blocking; **UNCONFIRMED pending
+  the section text**, no code change since neither reading supplies a number. Net: the
+  state-preemption question for `RtoBaaja2108`'s utility duties is now an open, recorded risk to the
+  headline market-access comparison, not a settled assumption.
 
 - `2026-12-15T17:05Z` [TOOL] **`dotnet sln add` silently did not persist, and would have hidden 47
   tests from CI.** It printed "added to the solution" for both Phase 2 projects while leaving
