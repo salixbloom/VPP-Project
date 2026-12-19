@@ -82,7 +82,7 @@ Goal: a VPP server that operates the simulated fleet in a closed loop: tracking 
 
 Built on `feature/vpp-ingest` (merged into this branch via PR #31's post-merge state) because it needed none of 2.0's rules and the two were developed in parallel. See decision [0053](docs/decisions/0053-ingest-storage-and-backpressure.md).
 
-### 2.2 Fleet state ✅ complete (on `feature/vpp-fleet-state`, open as PR #32)
+### 2.2 Fleet state ✅ complete (merged to `develop` via #34)
 
 - [x] Per-device state: last reading, timestamp, freshness, confidence.
 - [x] Confidence decays as readings age (per-device-type rate); never frozen at a stale value.
@@ -126,7 +126,7 @@ See decision [0056](docs/decisions/0056-eligibility-engine.md). `src/Vpp.Eligibi
 - [ ] Split the target by availability, state of charge, comfort headroom, response time — not done; there's no pool to split across yet.
 - [x] Track acks; a rejection due to occupant override is recorded and excludes the device from future dispatch. **Not done:** backfill shortfalls from reserve devices, release at event end, ramp coordination.
 
-Built out of plan order: reading `dispatch.proto` while starting 2.3 found that occupant override is only ever discoverable via a `DispatchAck` rejection, so 2.3's opt-out handling had nothing to react to without this. See decision [0055](docs/decisions/0055-dispatcher-and-enrollment-enforcement.md) on `feature/vpp-dispatcher`.
+Built out of plan order: reading `dispatch.proto` while starting 2.3 found that occupant override is only ever discoverable via a `DispatchAck` rejection, so 2.3's opt-out handling had nothing to react to without this. See decision [0055](docs/decisions/0055-dispatcher-and-enrollment-enforcement.md), merged to `develop` via #34.
 
 **Tests:** commanded power never exceeds a device's nameplate or reserve floor (property, deterministic sweep); real-broker integration test confirms a published command reaches the right circuit topic. **Not done:** allocation-sums-to-target, backfill-on-rejection, `Oracle`/`Chaos` variants — all need a pool or a real target split, neither of which exist yet.
 
