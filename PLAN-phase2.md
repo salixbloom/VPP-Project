@@ -82,13 +82,15 @@ Goal: a VPP server that operates the simulated fleet in a closed loop: tracking 
 
 Built on a separate branch (`feature/vpp-ingest`, cut from `develop` before this branch's 2.0 work existed, head `4969ebd`) because it needed none of 2.0's rules and the two were developed in parallel. See decision [0053](docs/decisions/0053-ingest-storage-and-backpressure.md) on that branch and its own `CONTINUITY.md`. The two branches are reconciled in documentation (neither contradicts the other) but not yet in git history; both are open for merge into `develop` independently. This file does not exist on `feature/vpp-ingest`, so it will need to arrive there via the normal merge from `develop` once this branch lands.
 
-### 2.2 Fleet state — not started
+### 2.2 Fleet state ✅ complete (on `feature/vpp-fleet-state`, unmerged)
 
-- [ ] Per-device state: last reading, timestamp, freshness, confidence.
-- [ ] Confidence decays as readings age (per-device-type rate); never frozen at a stale value.
-- [ ] Rebuild from TimescaleDB on restart.
+- [x] Per-device state: last reading, timestamp, freshness, confidence.
+- [x] Confidence decays as readings age (per-device-type rate); never frozen at a stale value.
+- [x] Rebuild from TimescaleDB on restart.
 
-**Tests:** decay on schedule, reset on fresh reading; availability never exceeds device rating; restart rebuilds identical state; `Oracle` — estimated available kW per pool within tolerance of the sim's truth, including during comms outages.
+**Tests:** decay on schedule, reset on fresh reading; availability never exceeds device rating (a deterministic sweep, not a randomized property test — no property-testing library here, and `System.Random` is CA5394 even seeded); restart rebuilds state from a real database. **Not done:** the `Oracle` test (estimated available kW per pool within tolerance of the sim's truth) — there are no pools yet; that's 2.5's job, and the Oracle check belongs there once pools exist.
+
+Built on `feature/vpp-fleet-state`, stacked on `feature/vpp-ingest` (PR #31, unmerged — fleet state needs 2.1's ingest and schema). See decision [0054](docs/decisions/0054-fleet-state-decay-and-registry.md) on that branch and its own `CONTINUITY.md`. `src/Vpp.Fleet` is a new project held to the same Contracts-only architecture bar as `Vpp.Rules`.
 
 ### 2.3 Device registry and enrollment — not started
 
