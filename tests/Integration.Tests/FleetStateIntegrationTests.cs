@@ -75,10 +75,18 @@ public sealed class FleetStateIntegrationTests
                 payload = pooled.Span.ToArray();
             }
 
-            await publisher.PublishAsync(
-                new MqttApplicationMessageBuilder().WithTopic(Topics.Registry).WithPayload(payload).Build(), ct);
-
-            await WaitUntilAsync(() => registry.Find(11) is not null, TimeSpan.FromSeconds(30));
+            // PublishUntilAsync, not a single publish then wait: BackgroundService.StartAsync
+            // returns once ExecuteAsync has been launched, not once its connect-and-subscribe
+            // handshake has actually completed. A publish sent before the subscription is live
+            // is simply lost (this topic is not retained) - a race this test can lose on an
+            // environment slow or fast enough to tip it, observed consistently failing in CI
+            // (GitHub Actions) while passing locally. Retrying the publish until the condition
+            // is observed removes the race without weakening what the test actually checks.
+            await PublishUntilAsync(
+                () => publisher.PublishAsync(
+                    new MqttApplicationMessageBuilder().WithTopic(Topics.Registry).WithPayload(payload).Build(), ct),
+                () => registry.Find(11) is not null,
+                TimeSpan.FromSeconds(30));
 
             registry.RunId.ShouldBe(3u);
             registry.Find(11)!.Kind.ShouldBe(DeviceKind.Battery);
@@ -123,8 +131,14 @@ public sealed class FleetStateIntegrationTests
                     new MqttApplicationMessageBuilder().WithTopic(Topics.Clock).WithPayload(payload).Build(), ct);
             }
 
-            await PublishClock(100);
-            await WaitUntilAsync(() => clock.SimTimeSeconds == 100, TimeSpan.FromSeconds(30));
+            // PublishUntilAsync for this first publish only: BackgroundService.StartAsync
+            // returns once ExecuteAsync has been launched, not once its connect-and-subscribe
+            // handshake has actually completed, so a publish sent immediately after StartAsync
+            // can race ahead of the subscription (sim/clock is not a retained topic, so a lost
+            // message never arrives). Later publishes in this test are safe as plain
+            // publish-then-wait: by then the subscription is long since established.
+            await PublishUntilAsync(
+                () => PublishClock(100), () => clock.SimTimeSeconds == 100, TimeSpan.FromSeconds(30));
 
             // An out-of-order, older broadcast must not move reported progress backwards.
             await PublishClock(50);
@@ -184,6 +198,28 @@ public sealed class FleetStateIntegrationTests
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(100), CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// Republishes until <paramref name="condition"/> is observed or <paramref name="timeout"/>
+    /// elapses. For a publish that can race a subscriber's still-in-flight subscribe handshake
+    /// (see call sites): a single lost, non-retained message would otherwise fail the test even
+    /// though the subscriber is perfectly correct and the message would have arrived on any
+    /// later broadcast.
+    /// </summary>
+    private static async Task PublishUntilAsync(Func<Task> publish, Func<bool> condition, TimeSpan timeout)
+    {
+        using CancellationTokenSource deadline = new(timeout);
+        while (!condition())
+        {
+            if (deadline.IsCancellationRequested)
+            {
+                throw new TimeoutException($"Condition not met within {timeout}.");
+            }
+
+            await publish();
+            await Task.Delay(TimeSpan.FromMilliseconds(200), CancellationToken.None);
         }
     }
 }

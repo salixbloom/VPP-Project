@@ -288,10 +288,42 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
   the ubiquitous `Xunit` one every test file already uses. Verified locally: all 19
   `Integration` tests pass serialized (48s vs ~11s parallel - an accepted cost, not a regression,
   since these tests are already understood to be slow), `dotnet format --verify-no-changes`
-  clean. **Confirmed on the next CI run (commit `61e159f`): all three jobs green** (Build/format/
-  Docker-free tests, Integration and end-to-end tests, Benchmark smoke) - `mergeable_state`
-  returned to `clean`. PR #34 is fully ready to merge, still blocked only on the owner (self-
-  approval classifier).
+  clean. The CI run on commit `61e159f` itself did come back all-green (Build/format/Docker-free
+  tests, Integration and end-to-end tests, Benchmark smoke; `mergeable_state` returned to
+  `clean`), and this entry originally called PR #34 fully ready to merge on that strength.
+
+  **`[TOOL] CORRECTION` `2026-12-19T20:10Z`: that was premature - a doc-only follow-up commit
+  (`0c0a333`, touching only this file) re-triggered CI and it failed again**, same test, even
+  with parallelization disabled and nothing else running concurrently (confirmed from the job
+  log: the broker container was ready within 2 seconds and the log is silent for the entire 30 s
+  the test then spent failing - no other Docker activity in that window at all). One green run
+  was not enough evidence; a CI-level fix only reduces *one* contributing factor's odds, and this
+  failure mode turned out to have a second, independent cause entirely unrelated to scheduling -
+  see the next entry. Lesson: a flaky-looking test going green once is not confirmation,
+  especially when the diagnosis for *why* it was failing has already been wrong once already in
+  the same investigation.
+- `2026-12-19T20:10Z` [TOOL] **The actual root cause, found only after the "fixed" CI run
+  re-failed on an unrelated doc commit: a genuine startup race in the TEST, not CI resource
+  contention at all.** `ClockSubscriber`/`RegistrySubscriber` are `BackgroundService`s;
+  `BackgroundService.StartAsync()` returns once `ExecuteAsync` has been *launched*, not once its
+  internal `await ConnectWithRetryAsync(...)` + `await SubscribeAsync(...)` has actually
+  completed. Both failing tests do `await subscriber.StartAsync(ct);` then immediately connect
+  their own publisher and publish - on `sim/clock` and the registry topic, neither of which is
+  retained, so a publish sent before the subscription is actually live is lost forever, and the
+  test then waits the full 30 s for a message that can never arrive. The race's outcome depends
+  on relative timing between two independent async handshakes (subscriber's SUBACK vs.
+  publisher's CONNACK-then-PUBLISH), which a local machine's Docker networking happens to
+  resolve one way almost every time and GitHub Actions' happens to resolve the other way nearly
+  every time - explaining both "passes reliably locally" and "fails reliably in CI" without any
+  contradiction. Fixed in `tests/Integration.Tests/FleetStateIntegrationTests.cs`: a new
+  `PublishUntilAsync` helper republishes on an interval until the awaited condition is observed,
+  for the one publish in each of the two tests that immediately follows `StartAsync` (later
+  publishes in `ClockSubscriber`'s test are left as plain publish-then-wait, since by then the
+  subscription is long since established and retrying would test nothing new). Not a production
+  bug: in production, the simulator publishes continuously, so a missed message during a
+  subscriber's startup window is invisible - this race is purely an artifact of the tests'
+  one-shot publish-then-assert shape. Verified locally: 19/19 `Integration` tests pass,
+  `dotnet format --verify-no-changes` clean.
 - `2026-12-19T12:40Z` [TOOL] **`FacilitySnapshot`'s seven fields with no direct `Contracts`
   counterpart were mapped by checking `Sim.Core`, not assumed** - see decision
   [0056](../docs/decisions/0056-eligibility-engine.md). The one that mattered: grepped
