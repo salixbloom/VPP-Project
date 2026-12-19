@@ -92,13 +92,13 @@ Built on a separate branch (`feature/vpp-ingest`, cut from `develop` before this
 
 Built on `feature/vpp-fleet-state`, stacked on `feature/vpp-ingest` (PR #31, unmerged — fleet state needs 2.1's ingest and schema). See decision [0054](docs/decisions/0054-fleet-state-decay-and-registry.md) on that branch and its own `CONTINUITY.md`. `src/Vpp.Fleet` is a new project held to the same Contracts-only architecture bar as `Vpp.Rules`.
 
-### 2.3 Device registry and enrollment — not started
+### 2.3 Device registry and enrollment ✅ partial, complete for what's representable (on `feature/vpp-dispatcher`, unmerged)
 
-- [ ] Registry from `DeviceInfo`: type, ratings, grid location, enrollment terms.
-- [ ] Enrollment terms as hard constraints: reserve floor, comfort band, EV deadline, opt-out.
-- [ ] Opt-out/override removes the device immediately and records the event.
+- [x] Registry from `DeviceInfo`: type, ratings, grid location (2.2's `DeviceRegistry`, extended with home→circuit resolution).
+- [~] Enrollment terms as hard constraints: reserve floor and event-count/duration limits are enforced; **comfort band and EV deadline are not — `DeviceInfo` carries no such fields at all**, so neither is representable yet, not merely unenforced.
+- [x] Opt-out/override removes the device immediately and records the event — but only discoverable reactively via a `DispatchAck` rejection, which needed a dispatcher to exist first (see 2.6 below).
 
-**Tests:** property test — no dispatch ever violates enrollment terms, across thousands of generated scenarios (`Chaos` variant too); opt-out mid-event removes the device from active and future dispatches; registry updates propagate to eligibility and pools.
+**Tests:** property test — no dispatch ever violates an enrollment term, via a deterministic sweep independently re-deriving each bound (no property-testing library here); opt-out from a real ack excludes the device from the next dispatch (real-broker integration test). **Not done:** the `Chaos` variant (needs 2.5's pools) and "registry updates propagate to eligibility and pools" (2.4/2.5 don't exist yet).
 
 ### 2.4 Eligibility engine — not started
 
@@ -115,13 +115,15 @@ Built on `feature/vpp-fleet-state`, stacked on `feature/vpp-ingest` (PR #31, unm
 
 **Tests:** every pool meets the minimum, no device in two pools; no pool's capacity exceeds its circuit's headroom; losing devices triggers rebalance or at-risk flag; adding devices never reduces pooled capacity (metamorphic); pools stay valid under heavy dropout (`Chaos`).
 
-### 2.6 Dispatcher (rule-based) — not started
+### 2.6 Dispatcher (rule-based) ✅ minimal, built early to unblock 2.3 (on `feature/vpp-dispatcher`, unmerged)
 
-- [ ] Input: "deliver X kW from pool P for T minutes" (scripted driver now; market in Phase 3).
-- [ ] Split the target by availability, state of charge, comfort headroom, response time.
-- [ ] Track acks and telemetry; backfill shortfalls from reserve devices; release at event end.
+- [x] Input: "deliver X kW" via `POST /dispatch` (the scripted driver; market in Phase 3). No pool (2.5 doesn't exist) — the caller names devices directly.
+- [ ] Split the target by availability, state of charge, comfort headroom, response time — not done; there's no pool to split across yet.
+- [x] Track acks; a rejection due to occupant override is recorded and excludes the device from future dispatch. **Not done:** backfill shortfalls from reserve devices, release at event end, ramp coordination.
 
-**Tests:** allocations sum to target and respect device limits; backfill on rejection/partial acceptance; commanded power never exceeds pool capacity or circuit headroom (property); `Oracle` — delivered power matches target within tolerance; `Chaos` — shortfall stays bounded under vendor quirks and dropouts.
+Built out of plan order: reading `dispatch.proto` while starting 2.3 found that occupant override is only ever discoverable via a `DispatchAck` rejection, so 2.3's opt-out handling had nothing to react to without this. See decision [0055](docs/decisions/0055-dispatcher-and-enrollment-enforcement.md) on `feature/vpp-dispatcher`.
+
+**Tests:** commanded power never exceeds a device's nameplate or reserve floor (property, deterministic sweep); real-broker integration test confirms a published command reaches the right circuit topic. **Not done:** allocation-sums-to-target, backfill-on-rejection, `Oracle`/`Chaos` variants — all need a pool or a real target split, neither of which exist yet.
 
 ### 2.7 Utility constraints — not started
 
