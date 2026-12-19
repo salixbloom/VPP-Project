@@ -3,7 +3,7 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** **PLAN.md Phase 0 and Phase 1 are COMPLETE on `develop`** at `24dcde4` (PR #29): all seven "Phase 1 done when" criteria ticked, zero unchecked boxes. **Phase 2 step 2.0 is COMPLETE** on `feature/phase-2-rules` (head `5f31deb`, open as **PR #30** into `develop`, no comments/reviews yet), with one bullet marked `[~]`: decision [0052](../docs/decisions/0052-enacted-baaja-2108.md) records three differences between enacted BAAJA §2108 and the September 30 draft, but the statute text itself was not read (see the UNCONFIRMED entry). `src/Vpp.Rules` holds the versioned `RulesProfile`, both profiles, facility and aggregation eligibility, and the market/compensation/utility-duty rules; **`tests/Vpp.Rules.Tests` is now 69 tests, solution-wide Docker-free 618 passing, 1 skipped** (grew from 65/605 after two follow-up commits — see the new [DECISIONS] entry on the interconnection duty). **2.1 (ingest) is the next unstarted item** — confirmed by reading source: `src/Vpp.Ingest` holds only a stub `IngestState.cs` and `src/Market.Sim` only `AssemblyMarker.cs`; none of 2.1–2.8 exist. Two partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance, whose requirement was re-anchored on measured demand rather than met). `PLAN-phase2.md` is **modified but uncommitted** on `feature/phase-2-rules` — see the new [DECISIONS] entry below; it no longer falsely claims 2.1–2.8 are done. **This file has a gap: PRs #25-#29 (scenarios, ResStock validation, event engine, performance, acceptance) were done in other worktrees and never recorded here**; the entries below stop at #24. History retained:
+**Current state:** **PLAN.md Phase 0 and Phase 1 are COMPLETE on `develop`** at `24dcde4` (PR #29): all seven "Phase 1 done when" criteria ticked, zero unchecked boxes. **Phase 2 step 2.0 is COMPLETE** on `feature/phase-2-rules` (head `5f31deb`, open as **PR #30** into `develop`, no comments/reviews yet), with one bullet marked `[~]`: decision [0052](../docs/decisions/0052-enacted-baaja-2108.md) records three differences between enacted BAAJA §2108 and the September 30 draft, but the statute text itself was not read (see the UNCONFIRMED entry). `src/Vpp.Rules` holds the versioned `RulesProfile`, both profiles, facility and aggregation eligibility, and the market/compensation/utility-duty rules; **`tests/Vpp.Rules.Tests` is now 69 tests, solution-wide Docker-free 618 passing, 1 skipped** (grew from 65/605 after two follow-up commits — see the new [DECISIONS] entry on the interconnection duty). **2.1 (ingest) is COMPLETE, but on a sibling branch: `feature/vpp-ingest`** (cut from `develop` at `24dcde4`, head `4969ebd`, pushed — not yet a PR, and not yet merged with this branch). It does NOT include this branch's 2.0 rules work, nor does it have `PLAN-phase2.md` at all (that file only exists here). See that branch's own `.agent/CONTINUITY.md` and decision [0053](../docs/decisions/0053-ingest-storage-and-backpressure.md) for what it built: a Channels pipeline, batched TimescaleDB writes (verified against a real container), gap detection, backpressure. **Two unmerged Phase-2 branches now exist off the same `develop` commit and must be reconciled before either reaches `develop`** — reconciliation order not yet decided (rebase one onto the other, or merge both independently and resolve `PLAN-phase2.md`/`CONTINUITY.md` conflicts at merge time). `src/Market.Sim` is still a bare stub (`AssemblyMarker.cs` only) on both branches. 2.2–2.8 are unstarted. Two partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance, whose requirement was re-anchored on measured demand rather than met). `PLAN-phase2.md` is **modified but uncommitted** on `feature/phase-2-rules` — see the new [DECISIONS] entry below; it no longer falsely claims 2.1–2.8 are done. **This file has a gap: PRs #25-#29 (scenarios, ResStock validation, event engine, performance, acceptance) were done in other worktrees and never recorded here**; the entries below stop at #24. History retained:
 
 ~~**Phase 0 and reference-engine Phases 1.1–1.12 are on develop** (1.4's
 base-load data item remains partial). Phase 1.9–1.11 merged through PR #23 as `f79a800`.
@@ -123,23 +123,51 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [DECISIONS]
 
+- `2026-12-19T08:10Z` [USER] **Two unmerged Phase-2 branches reconciled in documentation; "newer
+  rules/changes are preferential over older ones" when anything conflicts.** `feature/phase-2-rules`
+  (2.0, PR #30) and `feature/vpp-ingest` (2.1, pushed, no PR yet - opened as part of this
+  reconciliation) both branch from `develop` at `24dcde4` and share no code dependency (ingest
+  needs nothing from `Vpp.Rules`), so there is no forced merge order. Decided: **leave them as two
+  independent open PRs into `develop`**, rather than rebasing one onto the other - no git history
+  entanglement, and the only shared file either touches is this one (`CONTINUITY.md`), which gets
+  a normal manual conflict resolution whichever merges second, same as any other divergent branch
+  pair. `PLAN-phase2.md` now describes 2.1 as complete-on-a-sibling-branch rather than contradicting
+  it, and that branch's `CONTINUITY.md` points back here. Per the owner's "preferential" framing:
+  where this branch's simplified `PLAN-phase2.md` scope rules (lighter testing, "simplest version
+  first", BAAJA-research-closed) differ from `PLAN.md`'s original heavier Phase 2 framing, the
+  simplified rules win for anything written after they existed - 2.1's actual rigor (a decision
+  record, real-container verification, a full-pipeline integration test) does not need to be
+  retroactively lightened to match, the same way rule 7 already protects 2.0's code from being
+  stripped down to match the lighter style.
 - `2026-12-19T05:14Z` [CODE] **`PLAN-phase2.md`'s uncommitted working-tree rewrite falsely claimed
   Phase 2 (2.1–2.8) was complete; corrected, user chose "keep the simplified scope, fix the false
-  claims."** The owner (or a prior session) had rewritten the file to say "Phases 0, 1 and 2 are
-  complete... the hard part is done," descoping Phase 3–5 along the way. Checked against source and
-  this file: only 2.0 is done. `src/Vpp.Ingest` is a stub (`IngestState.cs` only) and `src/Market.Sim`
-  is a stub (`AssemblyMarker.cs` only) - no ingest, fleet state, registry, eligibility wiring,
-  pooling, dispatcher or closed loop exist. The rewrite also added "BAAJA is inspiration, not a
-  spec - do not research statute text," which directly contradicted the five commits immediately
-  before it (0052's statute/legal-analysis work) and `AGENTS.md`'s sourcing rule naming "Washington
-  BAAJA statute text" as a primary source to prefer. Fixed in place: status line now says 2.0 done,
-  2.1-2.8 not started; restored a Phase 2.1-2.8 checklist (kept in the new file's lighter style, not
-  the old exhaustive one); reworded scope rule 1 to mean "don't reopen 2.0's settled research," not
-  "never consult the statute"; restored `Regulatory` to the testing-additions table since it is
-  already live (47 tests) and 2.1-2.8 extend it. The Phase 3-5 descoping itself (fewer price engines,
-  fewer test categories, lighter dashboard) was left as the owner's call - not a factual error, just a
-  scope choice. File remains uncommitted; not yet decided whether it lands in the PR #30 branch or a
-  separate one.
+  claims," committed as `afdc5b4` and pushed to `feature/phase-2-rules` (PR #30).** The file had been
+  rewritten to say "Phases 0, 1 and 2 are complete... the hard part is done," descoping Phase 3-5
+  along the way. Checked against source and this file: only 2.0 is done; none of 2.1-2.8's actual
+  requirements exist (see the correction below on exactly what `src/Vpp.Ingest` does have). The
+  rewrite also added "BAAJA is inspiration, not a spec - do not research statute text," which
+  directly contradicted the five commits immediately before it (0052's statute/legal-analysis work)
+  and `AGENTS.md`'s sourcing rule naming "Washington BAAJA statute text" as a primary source to
+  prefer. Fixed in place: status line now says 2.0 done, 2.1-2.8 not started; restored a Phase
+  2.1-2.8 checklist (kept in the new file's lighter style, not the old exhaustive one); reworded
+  scope rule 1 to mean "don't reopen 2.0's settled research," not "never consult the statute";
+  restored `Regulatory` to the testing-additions table since it is already live (47 tests) and
+  2.1-2.8 extend it. The Phase 3-5 descoping itself (fewer price engines, fewer test categories,
+  lighter dashboard) was left as the owner's call - not a factual error, just a scope choice.
+- `2026-12-19T05:14Z` [TOOL] **CORRECTION to the entry above and to the `src/Vpp.Ingest` claim in the
+  Current-state header: it is not "only a stub `IngestState.cs`."** An earlier `find ... | head -50`
+  truncated before reaching `Program.cs` and `TelemetrySubscriber.cs` alphabetically, which is how
+  this got missed. Read directly: `Vpp.Ingest` already has a real (if minimal) MQTT subscriber from
+  Phase 0.6 - `TelemetrySubscriber.cs` connects, subscribes `sim/+/telemetry`, parses `TelemetryBatch`
+  protobuf, propagates the W3C trace context from MQTT 5 user properties, and records counts/last-
+  sequence into `IngestState`, served at `/stats`. Its own header comment says exactly what it is:
+  "At 0.6 this is the stub that receives and logs what the sim publishes... 2.x" replaces it. What is
+  still genuinely absent, confirmed by reading every `.cs` file in the project: no
+  `System.Threading.Channels` pipeline, no TimescaleDB writes, no subscription to `sim/+/meters`
+  (`Contracts.V1.MeterBatch`), no gap detection exposed as metrics (today's code keeps only the
+  highest sequence seen, not a count of gaps), no backpressure/lag reporting. 2.1 builds on top of
+  this subscriber rather than from nothing - the MQTT connect/retry/trace-propagation plumbing does
+  not need to be re-done.
 - `2026-12-19T05:14Z` [TOOL] **PR #30 is open** (`feature/phase-2-rules` → `develop`, head `5f31deb`,
   created 2026-12-16T01:00Z), titled "Complete Phase 2.0: encode Section 2108 as enacted." Zero
   comments, zero reviews. Its body predates the two interconnection-duty commits below (65/605

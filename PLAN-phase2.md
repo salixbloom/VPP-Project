@@ -71,14 +71,16 @@ Goal: a VPP server that operates the simulated fleet in a closed loop: tracking 
 
 `RulesProfile` (`src/Vpp.Rules`), both profiles, facility/aggregation eligibility, market/compensation/utility-duty rules. Verified against the enacted §2108 text (cross-checked via two law-firm analyses, not the primary source — see [0052](docs/decisions/0052-enacted-baaja-2108.md)). Probe-verified: removing the 5 MW ceiling, the staleness guard or the interconnection duty each breaks tests, not just coincidentally passes them. 69 tests, all green.
 
-### 2.1 Ingest — not started
+### 2.1 Ingest ✅ complete (on `feature/vpp-ingest`, unmerged)
 
-- [ ] MQTT subscriber → `System.Threading.Channels` → TimescaleDB, batched writes.
-- [ ] Sequence-gap detection per region, exposed as metrics.
-- [ ] Separate paths for operational telemetry (`TelemetryBatch`) and settlement data (`MeterInterval`).
-- [ ] Backpressure: bounded channels report lag rather than drop data.
+- [x] MQTT subscriber → `System.Threading.Channels` → TimescaleDB, batched writes.
+- [x] Sequence-gap detection per region, exposed as metrics.
+- [x] Separate paths for operational telemetry (`TelemetryBatch`) and settlement data (`MeterInterval`).
+- [x] Backpressure: bounded channels report lag rather than drop data.
 
-**Tests:** gap detection on missing/duplicate/out-of-order sequence numbers; every reading stored exactly once under any batch interleaving; real Mosquitto/TimescaleDB integration; `Load` at 100,000 and 1,000,000 homes.
+**Tests:** gap detection on missing/duplicate/out-of-order sequence numbers (pure, table-driven); every reading stored exactly once under any batch interleaving (a concurrency test against a real channel); real Mosquitto/TimescaleDB integration, including the full subscriber-to-database wiring, not just the store layer. **Not done:** `Load` at 100,000 and 1,000,000 homes — NBomber isn't wired into this project yet.
+
+Built on a separate branch (`feature/vpp-ingest`, cut from `develop` before this branch's 2.0 work existed, head `4969ebd`) because it needed none of 2.0's rules and the two were developed in parallel. See decision [0053](docs/decisions/0053-ingest-storage-and-backpressure.md) on that branch and its own `CONTINUITY.md`. The two branches are reconciled in documentation (neither contradicts the other) but not yet in git history; both are open for merge into `develop` independently. This file does not exist on `feature/vpp-ingest`, so it will need to arrive there via the normal merge from `develop` once this branch lands.
 
 ### 2.2 Fleet state — not started
 
