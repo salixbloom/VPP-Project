@@ -14,14 +14,22 @@ straight from `develop`, which predates it.
 
 **This worktree (`feature/vpp-ingest`, also cut from `develop` at `24dcde4`) now has 2.1
 (ingest) built and tested - see the dated `[PROGRESS]`/`[DECISIONS]` entries below and decision
-[0053](../docs/decisions/0053-ingest-storage-and-backpressure.md).** `PLAN-phase2.md` itself does
-not exist on this branch (only on `feature/phase-2-rules`), so its 2.1 checkboxes cannot be ticked
-here - that has to happen once the two branches converge (either order: `feature/phase-2-rules`
-merges first and this branch rebases onto it, or vice versa). **Flag for whoever reconciles this:
-three divergent copies of this file exist right now** - `develop`'s (stale, ~PR #24), this one, and
-`feature/phase-2-rules`'s (most current, includes 2.0 and a `PLAN-phase2.md` correction) - and none
-has been merged into another. Do not trust any single copy's "Current state" paragraph as the
-whole truth until that reconciliation happens.
+[0053](../docs/decisions/0053-ingest-storage-and-backpressure.md).** Pushed, open as **PR #31**
+into `develop`. `PLAN-phase2.md` itself does not exist on this branch (only on
+`feature/phase-2-rules`, where its 2.1 section now points back at this branch), so its 2.1
+checkboxes cannot be ticked here. **Decided (`2026-12-19T08:10Z` [USER]): PR #30 and PR #31 merge
+into `develop` independently, in either order** - no code dependency between them (ingest needs
+nothing from `Vpp.Rules`), so no rebase between the two branches is needed; the only file either
+touches is this one, a normal manual resolution whichever merges second. Per the owner: where this
+branch's work predates `feature/phase-2-rules`'s simplified `PLAN-phase2.md` scope rules, those
+newer rules are preferential wherever they'd conflict - in practice they don't: 2.1's rigor (a
+decision record, real-container verification, a full-pipeline integration test) already matches
+the "testing stays heavy" rule, so nothing here needs lightening to match. **Three divergent
+copies of this file still exist** - `develop`'s (stale, ~PR #24), this one, and
+`feature/phase-2-rules`'s (most current for 2.0) - reconciled in content (none contradicts
+another) but not yet merged into one. Whoever merges either PR should expect a manual
+`CONTINUITY.md` conflict and should keep the newer, more specific entries from both sides rather
+than picking one copy wholesale.
 
 **No unrelated regression from the above**: Phase 0/1's prior content (1.1-1.5 engine wiring,
 occupants, etc.) is unchanged by any of this and is omitted here only because it is superseded by
