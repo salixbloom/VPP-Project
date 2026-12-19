@@ -34,10 +34,16 @@ were about to duplicate it a third and fourth time.
 `PLAN-phase2.md` itself does not exist on either of these two branches (only on
 `feature/phase-2-rules`), so 2.1's and 2.2's checkboxes there both say "complete on a sibling
 branch" rather than being ticked directly - update them for real once the branches converge.
-**Decided (`2026-12-19T08:10Z` [USER], extended here): PR #30 (2.0) and the eventual PR for
-`feature/vpp-fleet-state` (2.1+2.2, not yet opened - stacked on unmerged #31, so opening it now
-would just duplicate #31's commits in its diff) merge independently** - no code dependency
-between 2.0 and 2.1/2.2 (ingest and fleet state need nothing from `Vpp.Rules`). Per the owner:
+**Decided (`2026-12-19T08:10Z` [USER], extended here): PR #30 (2.0) and PR #32 (2.1+2.2, this
+branch) merge independently** - no code dependency between 2.0 and 2.1/2.2 (ingest and fleet
+state need nothing from `Vpp.Rules`). PR #32 targets `feature/vpp-ingest` (PR #31), not
+`develop` - stacked, so targeting `develop` directly would duplicate #31's commits in the diff
+until that merges; GitHub should auto-retarget it to `develop` once #31 merges and its branch is
+deleted. **Side effect worth knowing: because #32's base isn't `main`/`develop`, GitHub's
+`pull_request` CI trigger never fires for it** (that trigger is scoped to PRs targeting
+`main`/`develop` per `AGENTS.md`), so only the Docker-free Build/Test job runs there
+automatically via the `push` trigger - `Integration.Tests`/`EndToEnd.Tests` were verified locally
+instead (green) and get their normal automatic run once retargeted to `develop`. Per the owner:
 newer rules (this branch's simplified `PLAN-phase2.md` scope) are preferential over older ones
 wherever they'd conflict - in practice 2.2's rigor (a decision record, real-container
 verification against both a live broker and a live database) matches the plan's "testing stays
