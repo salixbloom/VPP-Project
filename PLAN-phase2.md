@@ -98,7 +98,7 @@ See decision [0054](docs/decisions/0054-fleet-state-decay-and-registry.md). `src
 - [~] Enrollment terms as hard constraints: reserve floor and event-count/duration limits are enforced; **comfort band and EV deadline are not — `DeviceInfo` carries no such fields at all**, so neither is representable yet, not merely unenforced.
 - [x] Opt-out/override removes the device immediately and records the event — but only discoverable reactively via a `DispatchAck` rejection, which needed a dispatcher to exist first (see 2.6 below).
 
-**Tests:** property test — no dispatch ever violates an enrollment term, via a deterministic sweep independently re-deriving each bound (no property-testing library here); opt-out from a real ack excludes the device from the next dispatch (real-broker integration test). **Not done:** the `Chaos` variant (needs 2.5's pools) and "registry updates propagate to eligibility and pools" (2.4/2.5 don't exist yet).
+**Tests:** property test — no dispatch ever violates an enrollment term, via a deterministic sweep independently re-deriving each bound (no property-testing library here); opt-out from a real ack excludes the device from the next dispatch (real-broker integration test). **Not done:** the `Chaos` variant for dispatch/enrollment itself (2.5's own pooling `Chaos` test now exists, but this is a separate one, over dispatch rather than pooling) and "registry updates propagate to eligibility and pools" as an explicit test - 2.4 and 2.5 exist now and both are pure functions of the registry each call, so the propagation already holds by construction, but nothing exercises it directly yet.
 
 ### 2.4 Eligibility engine ✅ complete, with two flagged modelling gaps
 
@@ -112,13 +112,17 @@ See decision [0054](docs/decisions/0054-fleet-state-decay-and-registry.md). `src
 
 See decision [0056](docs/decisions/0056-eligibility-engine.md). `src/Vpp.Eligibility` is a new project held to the same bar as `Vpp.Dispatch`: `Contracts`, `Vpp.Fleet` and `Vpp.Rules` only.
 
-### 2.5 Pooling — not started
+### 2.5 Pooling ✅ complete, with "circuit limits" read the only way `Contracts` allows
 
-- [ ] Group eligible devices into pools ≥ 100 kW, respecting circuit limits and `GridConstraint`.
-- [ ] Rebalance on join/drop/stale; keep pools stable when possible.
-- [ ] Flag pools at risk of falling below 100 kW.
+- [x] Group eligible devices into pools ≥ 100 kW, respecting circuit limits and `GridConstraint` — `Vpp.Pooling`'s `PoolingEngine`, one pool per circuit (devices can't be commanded as a cross-circuit group anyway - decision 0055's `vpp/dispatch/{circuit}`), built from every device `Vpp.Eligibility` currently finds eligible.
+- [x] Rebalance on join/drop/stale; keep pools stable when possible — free of charge from being a pure function of (registry, fleet state, constraints, profile, now), same shape as `FleetState`/`EligibilityEngine`: a device going stale drops out through its own staleness check on the very next call, which *is* the rebalance, and the same inputs always produce the same pools.
+- [x] Flag pools at risk of falling below 100 kW — `AtRisk`: true when a pool is eligible but would drop below the minimum if its single largest contributor left.
 
-**Tests:** every pool meets the minimum, no device in two pools; no pool's capacity exceeds its circuit's headroom; losing devices triggers rebalance or at-risk flag; adding devices never reduces pooled capacity (metamorphic); pools stay valid under heavy dropout (`Chaos`).
+**"Respecting circuit limits" is a binary exclusion, not a kW comparison — flagged, not hidden (decision 0057):** `Contracts` carries no absolute circuit rating and no continuously-published loading figure, only a `loading_fraction` on `GridConstraint`, itself published only on a transition. A circuit currently known `Constrained` (`CircuitConstraintTracker`, fed by a new `ConstraintSubscriber`) makes its pool not poolable regardless of its aggregation capacity; there is no finer "headroom in kW" to check against, so none is fabricated.
+
+**Tests:** every poolable pool meets the minimum facility count and capacity; no device in two pools; a constrained circuit is never poolable even with ample capacity, and is poolable again once the constraint clears; losing the largest member triggers an at-risk flag when (and only when) it would actually break the minimum; adding an eligible device never reduces pooled capacity (metamorphic); pools stay internally consistent under heavy sequential dropout (`Chaos` — the first test in this solution tagged with that category). Real-broker integration test confirms a published `GridConstraint` transition reaches the tracker.
+
+See decision [0057](docs/decisions/0057-pooling-engine.md). `src/Vpp.Pooling` is a new project held to the same bar as `Vpp.Dispatch`/`Vpp.Eligibility`: `Contracts`, `Vpp.Fleet`, `Vpp.Rules` and `Vpp.Eligibility` only. (In passing: `Vpp.Eligibility` itself had never been given its own `Architecture.Tests` dependency-bar rule since 2.4 landed — added together with `Vpp.Pooling`'s.)
 
 ### 2.6 Dispatcher (rule-based) ✅ minimal, built early to unblock 2.3
 

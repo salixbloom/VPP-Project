@@ -26,6 +26,8 @@ public sealed class DependencyRuleTests
     private static readonly Assembly VppFleet = typeof(global::Vpp.Fleet.AssemblyMarker).Assembly;
     private static readonly Assembly VppDispatch = typeof(global::Vpp.Dispatch.AssemblyMarker).Assembly;
     private static readonly Assembly VppRules = typeof(global::Vpp.Rules.AssemblyMarker).Assembly;
+    private static readonly Assembly VppEligibility = typeof(global::Vpp.Eligibility.AssemblyMarker).Assembly;
+    private static readonly Assembly VppPooling = typeof(global::Vpp.Pooling.AssemblyMarker).Assembly;
     private static readonly Assembly MarketSim = typeof(global::Market.Sim.AssemblyMarker).Assembly;
     private static readonly Assembly Dashboard = typeof(global::Dashboard.AssemblyMarker).Assembly;
     private static readonly Assembly ServiceDefaults = typeof(global::ServiceDefaults.AssemblyMarker).Assembly;
@@ -48,7 +50,8 @@ public sealed class DependencyRuleTests
         Assembly[] all =
         [
             Contracts, SimCore, SimGrid, SimWeather, SimCityBuilder,
-            SimHost, VppIngest, VppFleet, VppDispatch, VppRules, MarketSim, Dashboard, ServiceDefaults,
+            SimHost, VppIngest, VppFleet, VppDispatch, VppRules, VppEligibility, VppPooling,
+            MarketSim, Dashboard, ServiceDefaults,
         ];
 
         foreach (Assembly assembly in all)
@@ -184,6 +187,49 @@ public sealed class DependencyRuleTests
     }
 
     /// <summary>
+    /// Decision 0056: <c>Vpp.Eligibility</c> may reference <c>Vpp.Fleet</c> and <c>Vpp.Rules</c>
+    /// (it builds a <c>FacilitySnapshot</c> from the registry and fleet state, then hands it to
+    /// <c>Vpp.Rules</c>'s pure evaluators) and <c>Contracts</c>, and nothing else - no
+    /// infrastructure, no <c>Vpp.Ingest</c>. Same reasoning as <c>Vpp.Fleet</c>'s and
+    /// <c>Vpp.Dispatch</c>'s bars: an eligibility answer is a pure function of (registry, fleet
+    /// state, profile), and an infrastructure dependency would be the first step toward it no
+    /// longer being one.
+    /// </summary>
+    [Fact]
+    public void VppEligibility_references_nothing_but_contracts_fleet_and_rules()
+    {
+        TestResult result = Types.InAssembly(VppEligibility)
+            .ShouldNot()
+            .HaveDependencyOnAny(
+                "Sim.Core", "Sim.Grid", "Sim.Weather", "Sim.CityBuilder", "Sim.Host",
+                "Vpp.Ingest", "Vpp.Dispatch", "Market.Sim", "Dashboard", "ServiceDefaults")
+            .GetResult();
+
+        result.IsSuccessful.ShouldBeTrue(Explain(result));
+    }
+
+    /// <summary>
+    /// Decision 0057: <c>Vpp.Pooling</c> may reference <c>Vpp.Fleet</c>, <c>Vpp.Rules</c> and
+    /// <c>Vpp.Eligibility</c> (it groups devices <c>Vpp.Eligibility</c> finds eligible into
+    /// per-circuit pools, then hands each candidate pool to <c>Vpp.Rules</c>'s
+    /// <c>AggregationEligibility</c>) and <c>Contracts</c>, and nothing else - no infrastructure,
+    /// no <c>Vpp.Ingest</c>, no <c>Vpp.Dispatch</c> (pooling does not place commands). Same
+    /// pure-function reasoning as every other bar here.
+    /// </summary>
+    [Fact]
+    public void VppPooling_references_nothing_but_contracts_fleet_rules_and_eligibility()
+    {
+        TestResult result = Types.InAssembly(VppPooling)
+            .ShouldNot()
+            .HaveDependencyOnAny(
+                "Sim.Core", "Sim.Grid", "Sim.Weather", "Sim.CityBuilder", "Sim.Host",
+                "Vpp.Ingest", "Vpp.Dispatch", "Market.Sim", "Dashboard", "ServiceDefaults")
+            .GetResult();
+
+        result.IsSuccessful.ShouldBeTrue(Explain(result));
+    }
+
+    /// <summary>
     /// Record 0033 permits <c>Vpp.Ingest</c> to reference <c>ServiceDefaults</c>. That carve-out
     /// is only sound while <c>ServiceDefaults</c> stays pure infrastructure: if it ever referenced
     /// <c>Sim.Core</c>, the VPP side would depend on the simulation transitively and
@@ -206,7 +252,8 @@ public sealed class DependencyRuleTests
             .HaveDependencyOnAny(
                 "Contracts",
                 "Sim.Core", "Sim.Grid", "Sim.Weather", "Sim.CityBuilder", "Sim.Host",
-                "Vpp.Ingest", "Vpp.Fleet", "Vpp.Dispatch", "Market.Sim", "Dashboard")
+                "Vpp.Ingest", "Vpp.Fleet", "Vpp.Dispatch", "Vpp.Eligibility", "Vpp.Pooling",
+                "Market.Sim", "Dashboard")
             .GetResult();
 
         result.IsSuccessful.ShouldBeTrue(Explain(result));
