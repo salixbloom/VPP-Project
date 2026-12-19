@@ -288,7 +288,10 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
   the ubiquitous `Xunit` one every test file already uses. Verified locally: all 19
   `Integration` tests pass serialized (48s vs ~11s parallel - an accepted cost, not a regression,
   since these tests are already understood to be slow), `dotnet format --verify-no-changes`
-  clean. Awaiting the next CI run on PR #34 to confirm.
+  clean. **Confirmed on the next CI run (commit `61e159f`): all three jobs green** (Build/format/
+  Docker-free tests, Integration and end-to-end tests, Benchmark smoke) - `mergeable_state`
+  returned to `clean`. PR #34 is fully ready to merge, still blocked only on the owner (self-
+  approval classifier).
 - `2026-12-19T12:40Z` [TOOL] **`FacilitySnapshot`'s seven fields with no direct `Contracts`
   counterpart were mapped by checking `Sim.Core`, not assumed** - see decision
   [0056](../docs/decisions/0056-eligibility-engine.md). The one that mattered: grepped
