@@ -14,6 +14,7 @@
     <ProjectReference Include="..\..\src\Vpp.Ingest\Vpp.Ingest.csproj" />
     <ProjectReference Include="..\..\src\Vpp.Fleet\Vpp.Fleet.csproj" />
     <ProjectReference Include="..\..\src\Vpp.Dispatch\Vpp.Dispatch.csproj" />
+    <ProjectReference Include="..\..\src\Vpp.Rules\Vpp.Rules.csproj" />
     <ProjectReference Include="..\..\src\Market.Sim\Market.Sim.csproj" />
     <ProjectReference Include="..\..\src\Dashboard\Dashboard.csproj" />
     <ProjectReference Include="..\..\src\ServiceDefaults\ServiceDefaults.csproj" />
