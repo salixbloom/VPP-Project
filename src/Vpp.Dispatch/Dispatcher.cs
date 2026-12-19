@@ -12,10 +12,27 @@ namespace Vpp.Dispatch;
 public sealed record DispatchOutcome(uint DeviceId, DispatchCommand? Command, DenialReason Denial);
 
 /// <summary>
-/// Decision 0055: the thinnest possible "deliver X kW" surface - no pool selection (2.5), no ramp
-/// coordination or backfill (full 2.6). Given a target device list, filters every one through
-/// <see cref="EnrollmentValidator"/> before building anything, so a command that violates an
-/// enrollment term is never constructed, let alone published.
+/// The outcome of an aggregate "deliver X kW" request against a candidate pool - decision 0058.
+/// </summary>
+/// <param name="Outcomes">Every candidate actually attempted, in the order it was tried - a
+/// device present in the pool but never needed to meet the target does not appear here at
+/// all.</param>
+/// <param name="TargetKw">The requested magnitude.</param>
+/// <param name="AchievedKw">How much was actually committed, magnitude - never exceeds
+/// <see cref="TargetKw"/>.</param>
+public readonly record struct DispatchTargetResult(
+    IReadOnlyList<DispatchOutcome> Outcomes, float TargetKw, float AchievedKw)
+{
+    /// <summary>How much of the target could not be committed to any candidate.</summary>
+    public float ShortfallKw => TargetKw - AchievedKw;
+}
+
+/// <summary>
+/// Decision 0055's "deliver X kW" surface, extended by decision 0058 (2.6) to split an aggregate
+/// target across a pool's members by availability and state of charge, backfilling a denied
+/// member's share from whichever candidates were not already tried. Given a target device list,
+/// filters every one through <see cref="EnrollmentValidator"/> before building anything, so a
+/// command that violates an enrollment term is never constructed, let alone published.
 /// </summary>
 public sealed class Dispatcher(DeviceRegistry registry, FleetState fleetState, EventHistory history)
 {
@@ -65,4 +82,99 @@ public sealed class Dispatcher(DeviceRegistry registry, FleetState fleetState, E
     /// <summary>The circuit to publish a device's command to, or null if unknown (decision 0055 -
     /// the caller, not this class, decides what to do with an unaddressable command).</summary>
     public uint? CircuitFor(uint deviceId) => registry.CircuitFor(deviceId);
+
+    /// <summary>
+    /// Splits <paramref name="targetKw"/> (a discharge magnitude) across
+    /// <paramref name="candidateDeviceIds"/> by effective capacity, dispatching each allocated
+    /// share through <see cref="Dispatch"/> - so every rule <see cref="EnrollmentValidator"/>
+    /// enforces still applies to each individual share - and backfilling any denied share from
+    /// whichever candidates were not already tried, repeating until the target is met or every
+    /// candidate has been tried once. Decision 0058: PLAN-phase2.md 2.6's "split the target by
+    /// availability, state of charge" and "backfill shortfalls from reserve devices".
+    /// </summary>
+    public DispatchTargetResult DispatchTarget(
+        IReadOnlyList<uint> candidateDeviceIds, float targetKw, long startTimeSeconds, uint durationSeconds)
+    {
+        ArgumentNullException.ThrowIfNull(candidateDeviceIds);
+
+        List<(uint DeviceId, float CapacityKw)> candidates = [];
+        foreach (uint deviceId in candidateDeviceIds)
+        {
+            DeviceInfo? device = registry.Find(deviceId);
+            DeviceSnapshot? snapshot = fleetState.Snapshot(deviceId, startTimeSeconds);
+            if (device is null || snapshot is null)
+            {
+                continue; // nothing to size an allocation against - decision 0056's "unrepresentable, not wrong".
+            }
+
+            float sustainableKw = SustainableDischargeKw(device, snapshot, durationSeconds);
+            candidates.Add((deviceId, Math.Min(snapshot.AvailableDischargeKw, sustainableKw)));
+        }
+
+        HashSet<uint> tried = [];
+        List<DispatchOutcome> outcomes = [];
+        float committed = 0f;
+
+        // Bounded by construction: every round either exhausts the reserve (the first `if` below)
+        // or tries at least one new candidate, so at most candidates.Count rounds ever run.
+        for (int round = 0; round < candidates.Count; round++)
+        {
+            float remainingTarget = targetKw - committed;
+            if (remainingTarget <= 0f)
+            {
+                break;
+            }
+
+            List<(uint DeviceId, float CapacityKw)> reserve =
+                [.. candidates.Where(c => !tried.Contains(c.DeviceId))];
+            if (reserve.Count == 0)
+            {
+                break;
+            }
+
+            IReadOnlyList<Allocation> allocations = TargetAllocator.Allocate(reserve, remainingTarget);
+            if (allocations.Count == 0)
+            {
+                break; // no remaining candidate has any capacity left to give.
+            }
+
+            foreach (Allocation allocation in allocations)
+            {
+                tried.Add(allocation.DeviceId);
+                DispatchOutcome outcome =
+                    Dispatch([allocation.DeviceId], allocation.SetpointKw, startTimeSeconds, durationSeconds)[0];
+                outcomes.Add(outcome);
+
+                // A denied share simply never joins `committed`, so the next round's
+                // remainingTarget already reflects it - the same backfill path whether the
+                // device was denied or the allocator merely ran out of capacity to offer at all.
+                if (outcome.Command is not null)
+                {
+                    committed += Math.Abs(allocation.SetpointKw);
+                }
+            }
+        }
+
+        return new DispatchTargetResult(outcomes, targetKw, committed);
+    }
+
+    /// <summary>
+    /// How much this device could discharge over <paramref name="durationSeconds"/> without
+    /// crossing its reserve floor - the same bound <see cref="EnrollmentValidator"/> enforces
+    /// reactively, computed here proactively so the allocator does not hand a low-SoC device a
+    /// share it cannot sustain for the full request. Unbounded for a device that stores nothing
+    /// (<c>CapacityKwh</c> of zero) or an instantaneous (zero-duration) request - there is no
+    /// energy budget to exhaust in either case.
+    /// </summary>
+    private static float SustainableDischargeKw(DeviceInfo device, DeviceSnapshot snapshot, uint durationSeconds)
+    {
+        if (device.CapacityKwh <= 0 || durationSeconds == 0)
+        {
+            return float.PositiveInfinity;
+        }
+
+        double durationHours = durationSeconds / 3600.0;
+        double headroomKwh = (snapshot.LastStateOfChargeFraction - device.ReserveFloorFraction) * device.CapacityKwh;
+        return headroomKwh <= 0 ? 0f : (float)(headroomKwh / durationHours);
+    }
 }
