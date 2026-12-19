@@ -52,8 +52,9 @@ explicitly **not** full 2.6: no pools (2.5 doesn't exist), no `RulesProfile`-dri
 `PLAN-phase2.md` itself does not exist on any of these three branches (only on
 `feature/phase-2-rules`), so 2.1's, 2.2's and 2.3/2.6's checkboxes there all say "complete on a
 sibling branch" rather than being ticked directly - update them for real once the branches
-converge. **Decided (`2026-12-19T08:10Z` [USER], extended twice now): PR #30 (2.0) and the PR for
-this branch (2.1+2.2+2.3/2.6, stacked on PR #32/#31) merge independently** - no code dependency
+converge. **Decided (`2026-12-19T08:10Z` [USER], extended twice now): PR #30 (2.0) and **PR #33**
+(this branch: 2.1+2.2+2.3/2.6, stacked on PR #32, itself stacked on PR #31) merge
+independently** - no code dependency
 between 2.0 and the ingest/fleet/dispatch line (none of them need anything from `Vpp.Rules`).
 Each new stacked PR targets its immediate parent branch, not `develop`, to avoid duplicating the
 parent's commits in its diff until the parent merges; GitHub should auto-retarget each to
