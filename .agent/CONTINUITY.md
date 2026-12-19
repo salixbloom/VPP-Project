@@ -3,7 +3,7 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** **PLAN.md Phase 0 and Phase 1 are COMPLETE**, and **Phase 2 steps 2.0-2.4 plus a minimal 2.6 are COMPLETE and merged to `develop`** at `db18a05` (PR #34, squash-merged by the owner on `2026-12-19T20:23:55Z`, closing out the long stacked-PR chain recorded in the paragraphs below). `develop` now has: 2.0 rules (`Vpp.Rules`, decision [0052](../docs/decisions/0052-enacted-baaja-2108.md)), 2.1 ingest (`Vpp.Ingest`, decision [0053](../docs/decisions/0053-ingest-storage-and-backpressure.md)), 2.2 fleet state (`Vpp.Fleet`, decision [0054](../docs/decisions/0054-fleet-state-decay-and-registry.md)), 2.3 partial + 2.6 minimal (`Vpp.Dispatch`, decision [0055](../docs/decisions/0055-dispatcher-and-enrollment-enforcement.md)), and 2.4 eligibility (`Vpp.Eligibility`, decision [0056](../docs/decisions/0056-eligibility-engine.md)). **All four now-redundant feature branches (`feature/phase-2-rules`, `feature/vpp-fleet-state`, `feature/vpp-dispatcher`, `feature/vpp-ingest`) were verified byte-identical-or-subset of `develop` and deleted** (`feature/vpp-fleet-state` had already been auto-deleted on an earlier merge). **PR #34's own CI run was itself an investigation worth remembering**: it was `Integration.Tests`'/`EndToEnd.Tests`' literal first execution in GitHub Actions (PRs #32/#33 had that job skipped by base-branch gating), and surfaced two real, now-fixed CI issues (EndToEnd/Integration process contention; `Integration.Tests`' own two xunit collections parallelizing and starting Docker fixtures at once) plus one genuine pre-existing test bug (a `BackgroundService.StartAsync` race against a non-retained MQTT publish in `ClockSubscriber`/`RegistrySubscriber` integration tests, fixed with a retry-publish helper) - see the dated [DECISIONS] entries for the full chase, including two premature "it's fixed" calls that turned out wrong before the real cause was found. **2.5 (pooling) is now also COMPLETE, on `feature/vpp-pooling`** (cut from `develop` at `db18a05`, not yet pushed/PR'd as of this entry): `src/Vpp.Pooling` (new project, same bar as `Vpp.Dispatch`/`Vpp.Eligibility`) groups every device `Vpp.Eligibility` finds eligible into one pool per circuit, excludes a circuit entirely while `GridConstraint` reports it constrained (the only "respecting circuit limits" reading `Contracts` supports - see decision [0057](../docs/decisions/0057-pooling-engine.md)), and flags a pool at risk when losing its largest member would break the 100 kW minimum. First use of the `Chaos` test category anywhere in this solution. **2.7 (utility constraints), 2.8 (closed loop), and the rest of 2.6 (ramp coordination, backfill) are unstarted.** `src/Market.Sim` is still a bare stub (`AssemblyMarker.cs` only). Two Phase 1 partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance). **This file has a gap: PRs #25-#29 were done in other worktrees and never recorded here**; the entries below stop at #24. History retained below this point is superseded by the above but kept for provenance:
+**Current state:** **PLAN.md Phase 0 and Phase 1 are COMPLETE**, and **Phase 2 steps 2.0-2.4 plus a minimal 2.6 are COMPLETE and merged to `develop`** at `db18a05` (PR #34, squash-merged by the owner on `2026-12-19T20:23:55Z`, closing out the long stacked-PR chain recorded in the paragraphs below). `develop` now has: 2.0 rules (`Vpp.Rules`, decision [0052](../docs/decisions/0052-enacted-baaja-2108.md)), 2.1 ingest (`Vpp.Ingest`, decision [0053](../docs/decisions/0053-ingest-storage-and-backpressure.md)), 2.2 fleet state (`Vpp.Fleet`, decision [0054](../docs/decisions/0054-fleet-state-decay-and-registry.md)), 2.3 partial + 2.6 minimal (`Vpp.Dispatch`, decision [0055](../docs/decisions/0055-dispatcher-and-enrollment-enforcement.md)), and 2.4 eligibility (`Vpp.Eligibility`, decision [0056](../docs/decisions/0056-eligibility-engine.md)). **All four now-redundant feature branches (`feature/phase-2-rules`, `feature/vpp-fleet-state`, `feature/vpp-dispatcher`, `feature/vpp-ingest`) were verified byte-identical-or-subset of `develop` and deleted** (`feature/vpp-fleet-state` had already been auto-deleted on an earlier merge). **PR #34's own CI run was itself an investigation worth remembering**: it was `Integration.Tests`'/`EndToEnd.Tests`' literal first execution in GitHub Actions (PRs #32/#33 had that job skipped by base-branch gating), and surfaced two real, now-fixed CI issues (EndToEnd/Integration process contention; `Integration.Tests`' own two xunit collections parallelizing and starting Docker fixtures at once) plus one genuine pre-existing test bug (a `BackgroundService.StartAsync` race against a non-retained MQTT publish in `ClockSubscriber`/`RegistrySubscriber` integration tests, fixed with a retry-publish helper) - see the dated [DECISIONS] entries for the full chase, including two premature "it's fixed" calls that turned out wrong before the real cause was found. **2.5 (pooling) is COMPLETE, on `feature/vpp-pooling`** (cut from `develop` at `db18a05`, pushed, open as **PR #35**, CI green, not yet merged as of this entry): `src/Vpp.Pooling` (new project, same bar as `Vpp.Dispatch`/`Vpp.Eligibility`) groups every device `Vpp.Eligibility` finds eligible into one pool per circuit, excludes a circuit entirely while `GridConstraint` reports it constrained (the only "respecting circuit limits" reading `Contracts` supports - see decision [0057](../docs/decisions/0057-pooling-engine.md)), and flags a pool at risk when losing its largest member would break the 100 kW minimum. First use of the `Chaos` test category anywhere in this solution. **The rest of 2.6 is now also COMPLETE, on the same branch** (decision [0058](../docs/decisions/0058-target-dispatch-allocation-and-backfill.md)): `Dispatcher.DispatchTarget` splits an aggregate "deliver X kW" target across a pool's members by availability and state-of-charge-aware sustainable capacity (`TargetAllocator`), backfilling a denied or capacity-exhausted share from untried reserve candidates; `Vpp.Ingest` gained `POST /dispatch/pool/{circuitId}`. "Release at event end" needed no new code at all (verified against `Sim.Core`'s `BatteryDispatch`, which already reverts automatically once `duration_seconds` elapses); "ramp coordination" is flagged as genuinely unrepresentable (`RampKwPerSecond` is `Sim.Core`-internal, no `Contracts` message carries it) rather than left looking merely undone. **2.7 (utility constraints) and 2.8 (closed loop) are unstarted.** `src/Market.Sim` is still a bare stub (`AssemblyMarker.cs` only). Two Phase 1 partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance). **This file has a gap: PRs #25-#29 were done in other worktrees and never recorded here**; the entries below stop at #24. History retained below this point is superseded by the above but kept for provenance:
 
 **`feature/vpp-ingest` (cut from `develop` at `24dcde4`) has 2.1 (ingest) built and tested** - see
 decision [0053](../docs/decisions/0053-ingest-storage-and-backpressure.md). Pushed, open as **PR
@@ -241,6 +241,27 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [DECISIONS]
 
+- `2026-12-19T22:00Z` [TOOL] **A real logic bug caught by the test suite, not by inspection:**
+  `Dispatcher.DispatchTarget`'s first draft computed `AchievedKw` as `targetKw - remaining`,
+  where `remaining` tracked only "how much backfill is still owed from a denied share" - it
+  collapsed the moment a round's allocator output was *smaller than the outstanding target
+  because capacity simply ran out*, with nothing denied at all. Two of nine hand-written
+  `DispatchTargetTests` failed immediately (`AchievedKw` reported as the full target when only a
+  fraction of it was ever actually committed). Fixed by tracking `committed` directly as a
+  running sum of successfully-dispatched shares rather than deriving achievement from a leftover
+  variable - the 50-case deterministic property sweep
+  (`DispatchTargetPropertyTests`) that followed caught nothing further, which is itself a point in
+  favor of writing the hand cases first: they found the bug cheaply before the sweep had to.
+- `2026-12-19T22:00Z` [TOOL] **"Release at event end" (2.6) needed no new code, and "ramp
+  coordination" needs data that doesn't exist - both checked against `Sim.Core` before writing
+  either into the plan as done or as a gap.** Grepped `BatteryDispatch.cs`:
+  `IsDispatched(now) = _hasControl && now < _endSeconds`, and `ChoosePower` already reverts to
+  the device's own behavior (ramping there at its own rate) the instant `now` reaches
+  `start_time_seconds + duration_seconds` - decision 0055's existing `DispatchCommand.duration_seconds`
+  already causes this, so there was nothing to build. Separately, grepped for `RampKwPerSecond`:
+  it lives on `Sim.Core`'s internal `DeviceLinkProfile` only: no `.proto` message carries it, so
+  ramp coordination is unrepresentable from the VPP side, not merely skipped - same category as
+  0056/0057's other flagged gaps.
 - `2026-12-19T21:10Z` [TOOL] **"Respecting circuit limits" (2.5) cannot mean a kW comparison at
   all - checked against `Contracts`, not assumed, before designing around it.** Grepped
   `grid.proto`: `GridConstraint` carries a `loading_fraction` (a ratio) published only on a
@@ -894,6 +915,32 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [PROGRESS]
 
+- `2026-12-19T22:00Z` [TOOL] **Finished Phase 2.6 on the same `feature/vpp-pooling` branch** (not
+  yet pushed as of this entry - PR #35 will be updated to cover both 2.5 and 2.6 rather than
+  opening a second stacked PR for closely coupled work) - see decision
+  [0058](../docs/decisions/0058-target-dispatch-allocation-and-backfill.md). New
+  `src/Vpp.Dispatch/TargetAllocator.cs` (pure greedy capacity split) and an extended
+  `Dispatcher.DispatchTarget` (SoC-aware capacity sizing + backfill loop, bounded by
+  construction). `Vpp.Ingest` gained `POST /dispatch/pool/{circuitId}`. Confirmed by reading
+  `Sim.Core` directly rather than assuming: "release at event end" needed zero new code
+  (`BatteryDispatch` already reverts automatically once `duration_seconds` elapses); "ramp
+  coordination" is a genuine representability gap (`RampKwPerSecond` never crosses into
+  `Contracts`), flagged in `PLAN-phase2.md` rather than left looking merely undone.
+  **A real bug was caught and fixed during testing, not after**: the first `DispatchTarget` draft
+  mis-derived `AchievedKw`, reporting the full target as achieved whenever nothing was *denied*
+  even if most of it was never actually committed (capacity simply ran out). Two of the nine
+  hand-written `DispatchTargetTests` failed immediately; fixed by tracking committed capacity as
+  a running sum instead of deriving it from a leftover variable.
+  New tests: `tests/Vpp.Dispatch.Tests/TargetAllocatorTests.cs` (10, `Unit`/`Property` -
+  including the literal "allocation-sums-to-target" sweep PLAN-phase2.md names),
+  `DispatchTargetTests.cs` (9, `Unit` - SoC-aware sizing, backfill-on-rejection, a
+  never-needed device never touched), `DispatchTargetPropertyTests.cs` (1 `Fact` sweeping ~200
+  deterministic combinations - the literal "backfill-on-rejection" property), plus one real-broker
+  `Integration` test confirming a target split actually reaches two devices on the right circuit
+  topic. **Verified:** solution-wide Docker-free 749 tests (748 passed, 1 pre-existing skip);
+  `dotnet format --verify-no-changes` clean (after one naming-convention fix); 21/21 `Integration`
+  and 3/3 `EndToEnd` green against real Docker. `PLAN-phase2.md`'s 2.6 section updated to
+  ✅ complete, with ramp coordination explicitly flagged rather than left to read as forgotten.
 - `2026-12-19T21:10Z` [TOOL] **Built Phase 2.5 (pooling) on `feature/vpp-pooling`, cut from
   `develop` at `db18a05`** - see decision [0057](../docs/decisions/0057-pooling-engine.md). New
   `src/Vpp.Pooling` (`CircuitConstraintTracker`, `Pool`, `PoolingEngine`) plus

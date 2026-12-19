@@ -124,15 +124,18 @@ See decision [0056](docs/decisions/0056-eligibility-engine.md). `src/Vpp.Eligibi
 
 See decision [0057](docs/decisions/0057-pooling-engine.md). `src/Vpp.Pooling` is a new project held to the same bar as `Vpp.Dispatch`/`Vpp.Eligibility`: `Contracts`, `Vpp.Fleet`, `Vpp.Rules` and `Vpp.Eligibility` only. (In passing: `Vpp.Eligibility` itself had never been given its own `Architecture.Tests` dependency-bar rule since 2.4 landed — added together with `Vpp.Pooling`'s.)
 
-### 2.6 Dispatcher (rule-based) ✅ minimal, built early to unblock 2.3
+### 2.6 Dispatcher (rule-based) ✅ complete, with ramp coordination flagged as unrepresentable
 
-- [x] Input: "deliver X kW" via `POST /dispatch` (the scripted driver; market in Phase 3). No pool (2.5 doesn't exist) — the caller names devices directly.
-- [ ] Split the target by availability, state of charge, comfort headroom, response time — not done; there's no pool to split across yet.
-- [x] Track acks; a rejection due to occupant override is recorded and excludes the device from future dispatch. **Not done:** backfill shortfalls from reserve devices, release at event end, ramp coordination.
+- [x] Input: "deliver X kW" via `POST /dispatch` (the scripted driver; market in Phase 3), naming devices directly, **and now also `POST /dispatch/pool/{circuitId}`**, naming only a circuit and a target — 2.5's pool supplies the devices.
+- [x] Split the target by availability, state of charge — `Dispatcher.DispatchTarget`'s `TargetAllocator`: greedily by effective capacity (`min(AvailableDischargeKw, SustainableDischargeKw)`, the latter the same reserve-floor math `EnrollmentValidator` enforces reactively, computed here proactively so a low-SoC device is never offered more than it can sustain for the full request). **Comfort headroom and response time remain unrepresentable**, unchanged from decisions 0055/0056: `DeviceInfo` carries no comfort-band fields, and there is still no ramp-time telemetry.
+- [x] Track acks; a rejection due to occupant override is recorded and excludes the device from future dispatch (unchanged from 2.3/2.6-minimal).
+- [x] Backfill shortfalls from reserve devices — a denied (or capacity-exhausted) share is re-allocated across whichever pool members were not already tried, repeating until the target is met or every candidate has been tried once.
+- [x] Release at event end — **needed no new code**, verified against `Sim.Core` rather than assumed: `BatteryDispatch.ChoosePower` already reverts to the device's own behavior, ramping there at its own rate, the instant `now` reaches `start_time_seconds + duration_seconds`. The `DispatchCommand.duration_seconds` decision 0055 already sends is sufficient on its own.
+- [ ] Ramp coordination — **unrepresentable, not merely undone**: `RampKwPerSecond` is entirely `Sim.Core`-internal (`DeviceLinkProfile`); no `Contracts` message carries a device's ramp rate or anything like it, so the VPP cannot coordinate what it cannot see.
 
-Built out of plan order: reading `dispatch.proto` while starting 2.3 found that occupant override is only ever discoverable via a `DispatchAck` rejection, so 2.3's opt-out handling had nothing to react to without this. See decision [0055](docs/decisions/0055-dispatcher-and-enrollment-enforcement.md), merged to `develop` via #34.
+Built out of plan order: reading `dispatch.proto` while starting 2.3 found that occupant override is only ever discoverable via a `DispatchAck` rejection, so 2.3's opt-out handling had nothing to react to without this. See decision [0055](docs/decisions/0055-dispatcher-and-enrollment-enforcement.md) for the minimal per-device dispatcher, merged to `develop` via #34, and decision [0058](docs/decisions/0058-target-dispatch-allocation-and-backfill.md) for the allocation/backfill engine and the release/ramp findings above.
 
-**Tests:** commanded power never exceeds a device's nameplate or reserve floor (property, deterministic sweep); real-broker integration test confirms a published command reaches the right circuit topic. **Not done:** allocation-sums-to-target, backfill-on-rejection, `Oracle`/`Chaos` variants — all need a pool or a real target split, neither of which exist yet.
+**Tests:** allocation-sums-to-target and backfill-on-rejection, both as a deterministic property sweep independently re-deriving nameplate bounds (no property-testing library here); commanded power never exceeds a device's nameplate or reserve floor, including a dedicated test for the state-of-charge-aware sizing itself; a device never needed to meet the target is never touched; real-broker integration tests confirm a published command (single-device and target-split) reaches the right circuit topic. **Not done:** the `Oracle`/`Chaos` variants, which the plan itself ties to a real pool/target split that only now exists - a natural next increment rather than a blocked one.
 
 ### 2.7 Utility constraints — not started
 

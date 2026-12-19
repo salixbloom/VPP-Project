@@ -120,6 +120,37 @@ app.MapPost("/dispatch", async (
     return Results.Json(outcomes.Select(DispatchOutcomeResponse.From).ToArray());
 });
 
+// PLAN-phase2.md 2.6 (decision 0058): "deliver X kW from this circuit" - the pool, not the
+// caller, names the devices. Refuses outright, without trying any device, when the circuit's
+// pool is not poolable at all (constrained, an ineligible aggregation, or no eligible device).
+app.MapPost("/dispatch/pool/{circuitId}", async (
+    uint circuitId, DispatchTargetRequest request, PoolingEngine poolingEngine, ClockTracker clock,
+    RulesProfile profile, DispatchPublisherService dispatch, CancellationToken ct) =>
+{
+    Pool? pool = poolingEngine.BuildPools(clock.SimTimeSeconds, profile)
+        .Where(p => p.CircuitId == circuitId)
+        .Select(p => (Pool?)p)
+        .FirstOrDefault();
+
+    if (pool is null)
+    {
+        return Results.Json(
+            DispatchTargetResponse.Refused(circuitId, request.TargetKw, "NoEligibleDeviceOnCircuit"));
+    }
+
+    if (!pool.Value.IsPoolable)
+    {
+        string reason = pool.Value.CircuitConstrained ? "CircuitConstrained" : "AggregationIneligible";
+        return Results.Json(DispatchTargetResponse.Refused(circuitId, request.TargetKw, reason));
+    }
+
+    DispatchTargetResult result = await dispatch.DispatchTargetAsync(
+        pool.Value.DeviceIds, request.TargetKw, request.StartTimeSeconds, request.DurationSeconds, ct)
+        .ConfigureAwait(false);
+
+    return Results.Json(DispatchTargetResponse.From(circuitId, result));
+});
+
 NpgsqlDataSource dataSource = app.Services.GetRequiredService<NpgsqlDataSource>();
 await TimescaleSchema.EnsureCreatedAsync(dataSource, CancellationToken.None).ConfigureAwait(false);
 

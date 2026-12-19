@@ -17,3 +17,34 @@ internal sealed record DispatchOutcomeResponse(uint DeviceId, ulong? CommandId, 
     public static DispatchOutcomeResponse From(DispatchOutcome outcome) => new(
         outcome.DeviceId, outcome.Command?.CommandId, outcome.Denial.ToString());
 }
+
+/// <summary>Body of <c>POST /dispatch/pool/{circuitId}</c> - decision 0058's aggregate surface.</summary>
+internal sealed record DispatchTargetRequest(float TargetKw, long StartTimeSeconds, uint DurationSeconds);
+
+/// <summary>
+/// HTTP-facing projection of <see cref="DispatchTargetResult"/>, or of a circuit's pool refusing
+/// the request outright (<see cref="Attempted"/> false) before any device was ever tried -
+/// decision 0057's <c>CircuitConstrained</c> exclusion, an ineligible aggregation, or no
+/// eligible device on the circuit at all.
+/// </summary>
+internal sealed record DispatchTargetResponse(
+    uint CircuitId,
+    bool Attempted,
+    string? RefusalReason,
+    float TargetKw,
+    float AchievedKw,
+    float ShortfallKw,
+    DispatchOutcomeResponse[] Outcomes)
+{
+    public static DispatchTargetResponse Refused(uint circuitId, float targetKw, string reason) =>
+        new(circuitId, Attempted: false, reason, targetKw, AchievedKw: 0f, ShortfallKw: targetKw, []);
+
+    public static DispatchTargetResponse From(uint circuitId, DispatchTargetResult result) => new(
+        circuitId,
+        Attempted: true,
+        RefusalReason: null,
+        result.TargetKw,
+        result.AchievedKw,
+        result.ShortfallKw,
+        [.. result.Outcomes.Select(DispatchOutcomeResponse.From)]);
+}

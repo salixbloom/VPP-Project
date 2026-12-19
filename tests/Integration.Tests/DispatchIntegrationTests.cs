@@ -157,6 +157,83 @@ public sealed class DispatchIntegrationTests
         }
     }
 
+    /// <summary>
+    /// Decision 0058 against a real broker: an aggregate "deliver X kW" request actually splits
+    /// across two devices and both resulting commands reach the circuit's topic - the one test
+    /// exercising the real publish path for <see cref="DispatchPublisherService.DispatchTargetAsync"/>
+    /// rather than <c>Vpp.Dispatch.Tests</c>' pure logic in isolation.
+    /// </summary>
+    [Fact]
+    public async Task A_target_dispatch_splits_across_two_devices_and_both_commands_reach_the_circuit()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+
+        DeviceRegistry registry = new();
+        registry.Load(new Registry
+        {
+            Homes =
+            {
+                new HomeInfo { HomeId = 1, CircuitId = 8 },
+                new HomeInfo { HomeId = 2, CircuitId = 8 },
+            },
+            Devices =
+            {
+                new DeviceInfo { DeviceId = 43, HomeId = 1, Enrolled = true, MaxChargeKw = 3f, MaxDischargeKw = 3f },
+                new DeviceInfo { DeviceId = 44, HomeId = 2, Enrolled = true, MaxChargeKw = 4f, MaxDischargeKw = 4f },
+            },
+        });
+        FleetState fleetState = new(registry);
+        fleetState.Record(new DeviceReading { DeviceId = 43, SimTimeSeconds = 0, StateOfChargeFraction = 0.8f });
+        fleetState.Record(new DeviceReading { DeviceId = 44, SimTimeSeconds = 0, StateOfChargeFraction = 0.8f });
+
+        Dispatcher dispatcher = new(registry, fleetState, new EventHistory());
+        using DispatchPublisherService publisherService = new(
+            NullLogger<DispatchPublisherService>.Instance, BrokerConfig(), dispatcher);
+
+        await publisherService.StartAsync(ct);
+        try
+        {
+            using IMqttClient circuitListener = new MqttClientFactory().CreateMqttClient();
+            await circuitListener.ConnectAsync(
+                new MqttClientOptionsBuilder()
+                    .WithTcpServer(_broker.Host, _broker.Port)
+                    .WithClientId("circuit-8-listener")
+                    .WithCleanSession()
+                    .WithProtocolVersion(MqttProtocolVersion.V500)
+                    .Build(),
+                ct);
+
+            Channel<DispatchCommand> received = Channel.CreateUnbounded<DispatchCommand>();
+            circuitListener.ApplicationMessageReceivedAsync += args =>
+            {
+                ReadOnlySequence<byte> payload = args.ApplicationMessage.Payload;
+                DispatchCommand command = MessageSerializer.Parse(
+                    DispatchCommand.Parser, BuffersExtensions.ToArray(in payload));
+                return received.Writer.WriteAsync(command, ct).AsTask();
+            };
+            await circuitListener.SubscribeAsync(
+                new MqttClientSubscribeOptionsBuilder().WithTopicFilter(f => f.WithTopic(Topics.Dispatch(8))).Build(),
+                ct);
+
+            DispatchTargetResult result = await publisherService.DispatchTargetAsync(
+                [43, 44], targetKw: 5f, startTimeSeconds: 0, durationSeconds: 300, ct);
+
+            result.AchievedKw.ShouldBe(5f);
+            result.Outcomes.Count.ShouldBe(2);
+
+            DispatchCommand first = await received.Reader.ReadAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(20), ct);
+            DispatchCommand second = await received.Reader.ReadAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(20), ct);
+            Dictionary<uint, float> byDevice = new() { [first.DeviceId] = first.SetpointKw, [second.DeviceId] = second.SetpointKw };
+
+            byDevice.ShouldContainKeyAndValue(44u, -4f, "the larger-capacity device is allocated first");
+            byDevice.ShouldContainKeyAndValue(43u, -1f, "the remaining 1 kW backfills to the smaller device");
+        }
+        finally
+        {
+            await publisherService.StopAsync(CancellationToken.None);
+        }
+    }
+
     private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
     {
         using CancellationTokenSource deadline = new(timeout);

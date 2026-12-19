@@ -95,6 +95,35 @@ internal sealed partial class DispatchPublisherService : BackgroundService
         IReadOnlyList<DispatchOutcome> outcomes =
             _dispatcher.Dispatch(deviceIds, setpointKw, startTimeSeconds, durationSeconds);
 
+        await PublishAsync(outcomes, cancellationToken).ConfigureAwait(false);
+
+        return outcomes;
+    }
+
+    /// <summary>
+    /// Decision 0058's aggregate surface: "deliver X kW from this pool" rather than naming each
+    /// device's own setpoint. <see cref="Dispatcher.DispatchTarget"/> does the splitting and
+    /// backfilling; this only publishes whatever it decided to commit to.
+    /// </summary>
+    public async Task<DispatchTargetResult> DispatchTargetAsync(
+        IReadOnlyList<uint> candidateDeviceIds,
+        float targetKw,
+        long startTimeSeconds,
+        uint durationSeconds,
+        CancellationToken cancellationToken)
+    {
+        await _connected.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        DispatchTargetResult result =
+            _dispatcher.DispatchTarget(candidateDeviceIds, targetKw, startTimeSeconds, durationSeconds);
+
+        await PublishAsync(result.Outcomes, cancellationToken).ConfigureAwait(false);
+
+        return result;
+    }
+
+    private async Task PublishAsync(IReadOnlyList<DispatchOutcome> outcomes, CancellationToken cancellationToken)
+    {
         foreach (DispatchOutcome outcome in outcomes)
         {
             if (outcome.Command is null)
@@ -124,8 +153,6 @@ internal sealed partial class DispatchPublisherService : BackgroundService
 
             LogPublished(outcome.Command.CommandId, outcome.DeviceId, circuit.Value);
         }
-
-        return outcomes;
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Connected to broker at {Host}:{Port}")]
