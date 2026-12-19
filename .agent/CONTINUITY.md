@@ -3,7 +3,36 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** **PLAN.md Phase 0 and Phase 1 are COMPLETE**, and **Phase 2 steps 2.0-2.4 plus a minimal 2.6 are COMPLETE and merged to `develop`** at `db18a05` (PR #34, squash-merged by the owner on `2026-12-19T20:23:55Z`, closing out the long stacked-PR chain recorded in the paragraphs below). `develop` now has: 2.0 rules (`Vpp.Rules`, decision [0052](../docs/decisions/0052-enacted-baaja-2108.md)), 2.1 ingest (`Vpp.Ingest`, decision [0053](../docs/decisions/0053-ingest-storage-and-backpressure.md)), 2.2 fleet state (`Vpp.Fleet`, decision [0054](../docs/decisions/0054-fleet-state-decay-and-registry.md)), 2.3 partial + 2.6 minimal (`Vpp.Dispatch`, decision [0055](../docs/decisions/0055-dispatcher-and-enrollment-enforcement.md)), and 2.4 eligibility (`Vpp.Eligibility`, decision [0056](../docs/decisions/0056-eligibility-engine.md)). **All four now-redundant feature branches (`feature/phase-2-rules`, `feature/vpp-fleet-state`, `feature/vpp-dispatcher`, `feature/vpp-ingest`) were verified byte-identical-or-subset of `develop` and deleted** (`feature/vpp-fleet-state` had already been auto-deleted on an earlier merge). **PR #34's own CI run was itself an investigation worth remembering**: it was `Integration.Tests`'/`EndToEnd.Tests`' literal first execution in GitHub Actions (PRs #32/#33 had that job skipped by base-branch gating), and surfaced two real, now-fixed CI issues (EndToEnd/Integration process contention; `Integration.Tests`' own two xunit collections parallelizing and starting Docker fixtures at once) plus one genuine pre-existing test bug (a `BackgroundService.StartAsync` race against a non-retained MQTT publish in `ClockSubscriber`/`RegistrySubscriber` integration tests, fixed with a retry-publish helper) - see the dated [DECISIONS] entries for the full chase, including two premature "it's fixed" calls that turned out wrong before the real cause was found. **2.5 (pooling) is COMPLETE, on `feature/vpp-pooling`** (cut from `develop` at `db18a05`, pushed, open as **PR #35**, CI green, not yet merged as of this entry): `src/Vpp.Pooling` (new project, same bar as `Vpp.Dispatch`/`Vpp.Eligibility`) groups every device `Vpp.Eligibility` finds eligible into one pool per circuit, excludes a circuit entirely while `GridConstraint` reports it constrained (the only "respecting circuit limits" reading `Contracts` supports - see decision [0057](../docs/decisions/0057-pooling-engine.md)), and flags a pool at risk when losing its largest member would break the 100 kW minimum. First use of the `Chaos` test category anywhere in this solution. **The rest of 2.6 is now also COMPLETE, on the same branch** (decision [0058](../docs/decisions/0058-target-dispatch-allocation-and-backfill.md)): `Dispatcher.DispatchTarget` splits an aggregate "deliver X kW" target across a pool's members by availability and state-of-charge-aware sustainable capacity (`TargetAllocator`), backfilling a denied or capacity-exhausted share from untried reserve candidates; `Vpp.Ingest` gained `POST /dispatch/pool/{circuitId}`. "Release at event end" needed no new code at all (verified against `Sim.Core`'s `BatteryDispatch`, which already reverts automatically once `duration_seconds` elapses); "ramp coordination" is flagged as genuinely unrepresentable (`RampKwPerSecond` is `Sim.Core`-internal, no `Contracts` message carries it) rather than left looking merely undone. **2.7 (utility constraints) and 2.8 (closed loop) are unstarted.** `src/Market.Sim` is still a bare stub (`AssemblyMarker.cs` only). Two Phase 1 partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance). **This file has a gap: PRs #25-#29 were done in other worktrees and never recorded here**; the entries below stop at #24. History retained below this point is superseded by the above but kept for provenance:
+**Current state:** **PLAN.md Phase 0 and Phase 1 are COMPLETE. Phase 2 steps 2.0-2.7 are COMPLETE
+and merged to `develop`**, currently at `d9d0b37` (PR #36). In order: 2.0 rules (`Vpp.Rules`,
+decision [0052](../docs/decisions/0052-enacted-baaja-2108.md)) via PR #30; 2.1 ingest
+(`Vpp.Ingest`, decision [0053](../docs/decisions/0053-ingest-storage-and-backpressure.md)) via
+PR #31; 2.2 fleet state (`Vpp.Fleet`, decision
+[0054](../docs/decisions/0054-fleet-state-decay-and-registry.md)) and 2.3 partial + 2.6 minimal
+(`Vpp.Dispatch`, decision
+[0055](../docs/decisions/0055-dispatcher-and-enrollment-enforcement.md)) and 2.4 eligibility
+(`Vpp.Eligibility`, decision [0056](../docs/decisions/0056-eligibility-engine.md)) all via PR #34
+(after a stacked-PR chain #32/#33 that never itself reached `develop` - see the dated entries
+below for that saga); 2.5 pooling (`Vpp.Pooling`, decision
+[0057](../docs/decisions/0057-pooling-engine.md)) via PR #35; the rest of 2.6 - target
+allocation and backfill (decision
+[0058](../docs/decisions/0058-target-dispatch-allocation-and-backfill.md)) - via PR #36; **2.7
+utility constraints (decision [0059](../docs/decisions/0059-utility-constraint-vetoes.md)) is
+now also COMPLETE, on `feature/vpp-utility-constraints`** (cut from `develop` at `d9d0b37`, not
+yet pushed/PR'd as of this entry): `EnrollmentValidator`/`Dispatcher` now refuse any device on a
+circuit known constrained via `GridConstraint` - closing a real gap pooling's own constraint
+check never covered, since `POST /dispatch` lets a caller name devices directly, bypassing pools
+entirely. `CircuitConstraintTracker` moved from `Vpp.Pooling` to `Vpp.Fleet` so both
+`Vpp.Dispatch` and `Vpp.Pooling` can use it without a dependency either shouldn't have. First use
+of the `Oracle` test category anywhere in this solution, comparing VPP belief against a real
+`Sim.Grid.GridMonitor`'s sim truth rather than a hand-built flag.
+**2.8 (closed loop) is unstarted.** `src/Market.Sim` is still a bare stub (`AssemblyMarker.cs`
+only). Two Phase 1 partials stand by design (1.2 parallel-path allocations; 1.4 ResStock
+provenance). **This file has a gap: PRs #25-#29 were done in other worktrees and never recorded
+here**; the entries below stop at #24. History retained below this point is superseded by the
+above but kept for provenance - it also still carries the PR #30-#36 blow-by-blow (squash-merge
+conflicts, CI investigations, the premature-merge mixup between #35 and #36) in full, not
+repeated here:
 
 **`feature/vpp-ingest` (cut from `develop` at `24dcde4`) has 2.1 (ingest) built and tested** - see
 decision [0053](../docs/decisions/0053-ingest-storage-and-backpressure.md). Pushed, open as **PR
@@ -241,6 +270,41 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [DECISIONS]
 
+- `2026-12-19T23:10Z` [TOOL] **2.5/2.6 looked like they might have already finished 2.7 as a side
+  effect - checked directly rather than assumed, and they had not.** Pooling (decision 0057) and
+  pool-target dispatch (decision 0058) both already refuse a constrained circuit, but only on the
+  *pool* path. `POST /dispatch` (decision 0055's scripted driver) lets a caller name devices
+  directly, bypassing pools entirely, and nothing on that path had ever consulted a grid
+  constraint - confirmed by reading `EnrollmentValidator.Validate` and finding no such check at
+  all. That is the real, previously-invisible gap 2.7 closes.
+- `2026-12-19T23:10Z` [TOOL] **`CircuitConstraintTracker` moved from `Vpp.Pooling` to
+  `Vpp.Fleet`.** Decision 0057's placement reasoning ("nothing else needs it") stopped holding the
+  moment `Vpp.Dispatch` needed it too, and `Vpp.Dispatch` may not reference `Vpp.Pooling` (no
+  architectural reason to invert that). `Vpp.Fleet` is a project both already depend on; the type
+  itself needed no changes (still Contracts-only), only its namespace and which test project owns
+  its unit tests (`Vpp.Fleet.Tests`, replacing the file that lived in `Vpp.Pooling.Tests`).
+- `2026-12-19T23:10Z` [TOOL] **Both new parameters (`EnrollmentValidator.Validate`'s
+  `circuitConstrained`, `Dispatcher`'s `CircuitConstraintTracker?`) default to values that
+  preserve every pre-existing call site's behaviour unchanged** (`false` / `null` respectively) -
+  18 and 16 existing call sites across the test suite kept compiling and passing with zero
+  changes; only the one production call site inside `Dispatcher.Dispatch` needed to actually pass
+  the real value through. Same minimal-blast-radius extension pattern used for 2.4/2.5/2.6's own
+  additions this session.
+- `2026-12-19T23:10Z` [TOOL] **"Reduced/rerouted" (2.7's test wording) is read as "reduced to
+  zero," not partial reduction or cross-circuit rerouting - stated as a reading, not silently
+  narrowed.** No circuit headroom in kW is representable at all (decision 0057), so a partial
+  setpoint would be sized against a number that does not exist; rerouting needs a system-level
+  target spanning circuits that only a market (Phase 3) or the closed loop (2.8) would create.
+  Full refusal is what today's inputs actually support.
+- `2026-12-19T23:10Z` [TOOL] **The `Oracle` test (2.7's, and this solution's first) compares VPP
+  belief against sim truth rather than asserting a hand-built flag against itself.** Built a real
+  `Sim.Grid.GridMonitor` with real `GridRatings`, fed it a genuinely overloaded circuit, and
+  converted the resulting `GridTransition` through `Sim.Host`'s own internal
+  `RatedGridRun.CreateConstraint` (reachable via `Integration.Tests`'s existing
+  `InternalsVisibleTo` grant - the same conversion the real publisher uses, not a hand-rolled
+  stand-in) before handing it to the tracker and proving `Dispatcher` refuses. A companion case
+  proves an unconstrained circuit is left alone. No Docker needed - tagged only `Oracle`, not
+  `Integration`, so it runs in the Docker-free CI job.
 - `2026-12-19T22:00Z` [TOOL] **A real logic bug caught by the test suite, not by inspection:**
   `Dispatcher.DispatchTarget`'s first draft computed `AchievedKw` as `targetKw - remaining`,
   where `remaining` tracked only "how much backfill is still owed from a denied share" - it
@@ -915,6 +979,35 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [PROGRESS]
 
+- `2026-12-19T23:10Z` [USER] **PR #36 squash-merged to `develop` by the owner** (`d9d0b37`) -
+  but note the [DECISIONS] entry two below about #35/#36: the owner had already merged #35
+  *before* the 2.6 commit was pushed to it, so 2.6 needed its own follow-up PR (#36) rather than
+  landing with #35 as first intended. Both are now in, `develop` has every PR through #36.
+  Cleanup: deleted `feature/vpp-pooling` on `origin` after verifying it was byte-identical to
+  `develop`. Started 2.7 on a fresh `feature/vpp-utility-constraints`, cut from `develop` at
+  `d9d0b37`.
+- `2026-12-19T23:10Z` [TOOL] **Built Phase 2.7 (utility constraints) on
+  `feature/vpp-utility-constraints`** - see decision
+  [0059](../docs/decisions/0059-utility-constraint-vetoes.md). Moved `CircuitConstraintTracker`
+  `Vpp.Pooling` → `Vpp.Fleet`; extended `EnrollmentValidator.Validate` and `Dispatcher` with
+  optional, backward-compatible parameters so every device dispatched through `POST /dispatch`
+  (not just the pool-based `POST /dispatch/pool/{circuitId}`) is refused when its circuit is
+  known constrained - closing a real gap 2.5/2.6 never covered, found by actually reading
+  `EnrollmentValidator` rather than assuming pooling's own check was sufficient. Added logging
+  for both the per-device veto (`DispatchPublisherService`) and the whole-pool veto
+  (`LogPoolConstraintVeto`, called from `Program.cs`'s existing refusal path).
+  New tests: 3 in `EnrollmentValidatorTests.cs`, 5 in `DispatcherTests.cs` (both/either direction,
+  a denied-for-constraint command never recorded in event history, an unresolvable-circuit device
+  never falsely blocked), plus `tests/Integration.Tests/UtilityConstraintOracleTests.cs` - 2
+  `Oracle` tests (this solution's first use of that category) built on a real `Sim.Grid.GridMonitor`
+  and `Sim.Host`'s own internal `RatedGridRun.CreateConstraint`, Docker-free.
+  **Verified:** solution-wide Docker-free 759 tests (758 passed, 1 pre-existing skip);
+  `dotnet format --verify-no-changes` clean; 21/21 `Integration` and 3/3 `EndToEnd` green against
+  real Docker (confirming, among other things, that DI actually resolves the already-registered
+  `CircuitConstraintTracker` into `Dispatcher`'s new optional constructor parameter in the real
+  running service). `PLAN-phase2.md`'s 2.7 section updated to ✅ complete, with the
+  "reduced/rerouted" reading stated explicitly as "reduced to zero" rather than left to look like
+  the fuller behavior was implemented.
 - `2026-12-19T22:00Z` [TOOL] **Finished Phase 2.6 on the same `feature/vpp-pooling` branch** (not
   yet pushed as of this entry - PR #35 will be updated to cover both 2.5 and 2.6 rather than
   opening a second stacked PR for closely coupled work) - see decision

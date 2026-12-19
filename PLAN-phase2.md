@@ -137,12 +137,14 @@ Built out of plan order: reading `dispatch.proto` while starting 2.3 found that 
 
 **Tests:** allocation-sums-to-target and backfill-on-rejection, both as a deterministic property sweep independently re-deriving nameplate bounds (no property-testing library here); commanded power never exceeds a device's nameplate or reserve floor, including a dedicated test for the state-of-charge-aware sizing itself; a device never needed to meet the target is never touched; real-broker integration tests confirm a published command (single-device and target-split) reaches the right circuit topic. **Not done:** the `Oracle`/`Chaos` variants, which the plan itself ties to a real pool/target split that only now exists - a natural next increment rather than a blocked one.
 
-### 2.7 Utility constraints — not started
+### 2.7 Utility constraints ✅ complete, "reduced/rerouted" read as "reduced to zero"
 
-- [ ] Respect `GridConstraint`: no dispatch worsens a constrained circuit.
-- [ ] Log every utility veto with its reason.
+- [x] Respect `GridConstraint`: no dispatch worsens a constrained circuit — closes a real gap 2.5/2.6 didn't: `POST /dispatch`'s scripted driver names devices directly, bypassing pools entirely, so it had never consulted a grid constraint even though pool-based dispatch already had (decision 0057). `EnrollmentValidator` now checks it for every device, per-request, ahead of every enrollment term - a utility safety/reliability veto is unconditional.
+- [x] Log every utility veto with its reason — a per-device log for `POST /dispatch`, a whole-pool log for `POST /dispatch/pool/{circuitId}`'s earlier refusal (before any device is ever tried).
 
-**Tests:** dispatch on a constrained circuit is reduced/rerouted; `Oracle` — no circuit exceeds its rating because of VPP dispatch.
+**"Reduced/rerouted" is read as reduced to zero, not partial reduction or cross-circuit rerouting** — flagged, not silently narrowed: there is no representable circuit headroom in kW to size a safe partial amount against (decision 0057), and rerouting needs a system-level target spanning circuits that doesn't exist before a market (Phase 3) or the closed loop (2.8). Full refusal is what's honest now; see decision [0059](docs/decisions/0059-utility-constraint-vetoes.md).
+
+**Tests:** per-device and whole-pool vetoes, both ways (constrained circuits refused, unconstrained circuits unaffected, a device with no resolvable circuit never falsely blocked); a denied-for-constraint command is never recorded in event history. `Oracle` — the first in this solution comparing VPP belief against sim truth rather than a hand-built flag: a real `Sim.Grid.GridMonitor` fed a genuinely overloaded circuit, converted through the same `RatedGridRun.CreateConstraint` the real publisher uses, proves `Dispatcher` refuses it; a companion case proves a circuit within its rating is left alone.
 
 ### 2.8 Closed loop — not started
 

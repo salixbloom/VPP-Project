@@ -6,7 +6,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MQTTnet;
 using MQTTnet.Formatter;
-using Vpp.Pooling;
+using Vpp.Fleet;
 
 namespace Vpp.Ingest;
 

@@ -128,6 +128,14 @@ internal sealed partial class DispatchPublisherService : BackgroundService
         {
             if (outcome.Command is null)
             {
+                // PLAN-phase2.md 2.7 (decision 0059): logged on its own, distinct from an ordinary
+                // enrollment denial - a utility veto is the one denial reason an owner's own terms
+                // cannot override, and the plan asks for it logged with its reason specifically.
+                if (outcome.Denial == DenialReason.CircuitConstrained)
+                {
+                    LogUtilityVeto(outcome.DeviceId, _dispatcher.CircuitFor(outcome.DeviceId));
+                }
+
                 continue;
             }
 
@@ -165,6 +173,19 @@ internal sealed partial class DispatchPublisherService : BackgroundService
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Device {DeviceId} passed validation but has no known circuit; command not published")]
     private partial void LogUnaddressable(uint deviceId);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Utility veto: device {DeviceId} on circuit {CircuitId} refused - its circuit is under a GridConstraint")]
+    private partial void LogUtilityVeto(uint deviceId, uint? circuitId);
+
+    /// <summary>
+    /// Decision 0059: the whole-pool veto <c>POST /dispatch/pool/{circuitId}</c> issues before
+    /// trying any device at all, logged from there rather than duplicated as a second
+    /// <c>[LoggerMessage]</c> partial class just for a top-level <c>Program.cs</c> endpoint.
+    /// </summary>
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Utility veto: pool dispatch on circuit {CircuitId} refused for {TargetKw} kW - circuit is under a GridConstraint")]
+    public partial void LogPoolConstraintVeto(uint circuitId, float targetKw);
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Broker at {Host}:{Port} not ready (attempt {Attempt}): {Reason}")]

@@ -30,11 +30,20 @@ public readonly record struct DispatchTargetResult(
 /// <summary>
 /// Decision 0055's "deliver X kW" surface, extended by decision 0058 (2.6) to split an aggregate
 /// target across a pool's members by availability and state of charge, backfilling a denied
-/// member's share from whichever candidates were not already tried. Given a target device list,
-/// filters every one through <see cref="EnrollmentValidator"/> before building anything, so a
-/// command that violates an enrollment term is never constructed, let alone published.
+/// member's share from whichever candidates were not already tried, and by decision 0059 (2.7)
+/// to refuse any device on a circuit currently known to be under a <c>GridConstraint</c>. Given a
+/// target device list, filters every one through <see cref="EnrollmentValidator"/> before
+/// building anything, so a command that violates an enrollment term - or worsens a constrained
+/// circuit - is never constructed, let alone published.
 /// </summary>
-public sealed class Dispatcher(DeviceRegistry registry, FleetState fleetState, EventHistory history)
+/// <param name="constraints">
+/// Optional: when supplied, every device is checked against it. <c>null</c> (the default)
+/// preserves every pre-existing call site's behaviour of never refusing on this ground - the
+/// same backward-compatible extension decision 0059 made for
+/// <see cref="EnrollmentValidator.Validate"/>'s own new parameter.
+/// </param>
+public sealed class Dispatcher(
+    DeviceRegistry registry, FleetState fleetState, EventHistory history, CircuitConstraintTracker? constraints = null)
 {
     private long _nextCommandId;
 
@@ -54,8 +63,15 @@ public sealed class Dispatcher(DeviceRegistry registry, FleetState fleetState, E
             DeviceInfo? device = registry.Find(deviceId);
             DeviceSnapshot? snapshot = fleetState.Snapshot(deviceId, startTimeSeconds);
 
+            // A device whose circuit cannot be resolved is not treated as constrained - the same
+            // "unrepresentable, not wrong" stance decision 0057 already takes for CircuitConstraintTracker
+            // itself: there is nothing to check against, not evidence of a problem.
+            uint? circuitId = registry.CircuitFor(deviceId);
+            bool circuitConstrained = constraints is not null && circuitId is not null
+                && constraints.IsConstrained(circuitId.Value);
+
             DenialReason denial = EnrollmentValidator.Validate(
-                device, snapshot, history, setpointKw, startTimeSeconds, durationSeconds);
+                device, snapshot, history, setpointKw, startTimeSeconds, durationSeconds, circuitConstrained);
 
             if (denial != DenialReason.None)
             {

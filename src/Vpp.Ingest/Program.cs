@@ -141,6 +141,15 @@ app.MapPost("/dispatch/pool/{circuitId}", async (
     if (!pool.Value.IsPoolable)
     {
         string reason = pool.Value.CircuitConstrained ? "CircuitConstrained" : "AggregationIneligible";
+
+        // PLAN-phase2.md 2.7 (decision 0059): "log every utility veto with its reason" - this is
+        // the whole-pool veto, refused before any device was ever tried, distinct from the
+        // per-device vetoes DispatchPublisherService logs for the POST /dispatch path.
+        if (pool.Value.CircuitConstrained)
+        {
+            dispatch.LogPoolConstraintVeto(circuitId, request.TargetKw);
+        }
+
         return Results.Json(DispatchTargetResponse.Refused(circuitId, request.TargetKw, reason));
     }
 

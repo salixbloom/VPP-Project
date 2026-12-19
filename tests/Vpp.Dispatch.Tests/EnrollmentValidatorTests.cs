@@ -67,6 +67,31 @@ public sealed class EnrollmentValidatorTests
             .ShouldBe(DenialReason.KnownOptedOut);
     }
 
+    /// <summary>PLAN-phase2.md 2.7 (decision 0059): a utility safety/reliability veto outranks
+    /// every enrollment term - a well-formed, fully-enrolled request is still refused.</summary>
+    [Fact]
+    public void A_circuit_known_constrained_is_denied_even_though_every_enrollment_term_is_satisfied()
+    {
+        EnrollmentValidator.Validate(
+            Device(), Snapshot(0.8f), new EventHistory(), -2f, 0, 900, circuitConstrained: true)
+            .ShouldBe(DenialReason.CircuitConstrained);
+    }
+
+    [Fact]
+    public void Circuit_constrained_defaults_to_false_so_every_pre_existing_call_site_is_unaffected()
+    {
+        EnrollmentValidator.Validate(Device(), Snapshot(0.8f), new EventHistory(), -2f, 0, 900)
+            .ShouldBe(DenialReason.None);
+    }
+
+    [Fact]
+    public void An_unconstrained_circuit_is_not_denied_on_that_ground()
+    {
+        EnrollmentValidator.Validate(
+            Device(), Snapshot(0.8f), new EventHistory(), -2f, 0, 900, circuitConstrained: false)
+            .ShouldBe(DenialReason.None);
+    }
+
     [Theory]
     [InlineData(5.01f)]   // charge: just over MaxChargeKw
     [InlineData(-5.01f)]  // discharge: just over MaxDischargeKw (magnitude)

@@ -31,6 +31,14 @@ public enum DenialReason
 
     /// <summary>The device has already reached <c>max_events_per_day</c> for the proposed day.</summary>
     ExceedsMaxEventsPerDay,
+
+    /// <summary>
+    /// The device's circuit is currently known to be under a <c>GridConstraint</c> - decision
+    /// 0059, PLAN-phase2.md 2.7's "no dispatch worsens a constrained circuit". Checked ahead of
+    /// every enrollment-term check below: a utility safety/reliability veto is unconditional, not
+    /// something an owner's own terms can override.
+    /// </summary>
+    CircuitConstrained,
 }
 
 /// <summary>
@@ -44,19 +52,30 @@ public enum DenialReason
 public static class EnrollmentValidator
 {
     /// <summary>Checks one proposed command. Pure: no I/O, no mutation of any of its inputs.</summary>
+    /// <param name="circuitConstrained">
+    /// Whether the device's circuit is currently known to be under a <c>GridConstraint</c> -
+    /// decision 0059. Defaults to <c>false</c> so every pre-existing call site (none of which
+    /// knew about circuit constraints) keeps its prior behaviour unchanged.
+    /// </param>
     public static DenialReason Validate(
         DeviceInfo? device,
         DeviceSnapshot? fleetSnapshot,
         EventHistory history,
         float setpointKw,
         long startTimeSeconds,
-        uint durationSeconds)
+        uint durationSeconds,
+        bool circuitConstrained = false)
     {
         ArgumentNullException.ThrowIfNull(history);
 
         if (device is null)
         {
             return DenialReason.UnknownDevice;
+        }
+
+        if (circuitConstrained)
+        {
+            return DenialReason.CircuitConstrained;
         }
 
         if (!device.Enrolled)
