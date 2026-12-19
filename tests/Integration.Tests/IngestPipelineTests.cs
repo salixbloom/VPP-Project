@@ -59,7 +59,8 @@ public sealed class IngestPipelineTests
         TimescaleMeterStore meterStore = new(dataSource);
 
         using TelemetrySubscriber telemetrySubscriber = new(
-            NullLogger<TelemetrySubscriber>.Instance, config, new IngestState(), telemetryChannel);
+            NullLogger<TelemetrySubscriber>.Instance, config, new IngestState(), telemetryChannel,
+            new Vpp.Fleet.FleetState(new Vpp.Fleet.DeviceRegistry()));
         using MeterSubscriber meterSubscriber = new(
             NullLogger<MeterSubscriber>.Instance, config, meterChannel);
         using TelemetryWriterService telemetryWriter = new(telemetryChannel, telemetryStore);

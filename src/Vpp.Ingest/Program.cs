@@ -9,6 +9,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using ServiceDefaults;
+using Vpp.Dispatch;
+using Vpp.Fleet;
 using Vpp.Ingest;
 using Vpp.Ingest.Pipeline;
 using Vpp.Ingest.Storage;
@@ -36,8 +38,29 @@ builder.Services.AddSingleton(_ =>
     new IngestChannel<MeterIntervalRow>(new Meter(TelemetryNames.VppMeter), "meters"));
 
 builder.Services.AddSingleton<IngestState>();
+
+// PLAN-phase2.md 2.2 (decision 0054): what the VPP currently believes about every device.
+builder.Services.AddSingleton<DeviceRegistry>();
+builder.Services.AddSingleton<ClockTracker>();
+builder.Services.AddSingleton<FleetState>();
+
+// PLAN-phase2.md 2.3/2.6 (decision 0055): enrollment-term enforcement and the minimal
+// "deliver X kW" dispatcher that makes opt-out handling real.
+builder.Services.AddSingleton<EventHistory>();
+builder.Services.AddSingleton<Dispatcher>();
+
 builder.Services.AddHostedService<TelemetrySubscriber>();
 builder.Services.AddHostedService<MeterSubscriber>();
+builder.Services.AddHostedService<ClockSubscriber>();
+builder.Services.AddHostedService<RegistrySubscriber>();
+builder.Services.AddHostedService<AckSubscriber>();
+
+// Registered as itself too, not only as IHostedService: the /dispatch endpoint below resolves
+// it directly to call DispatchAsync, and AddHostedService<T>() alone only makes T resolvable as
+// IHostedService, not as T - the same singleton instance is reused for both roles.
+builder.Services.AddSingleton<DispatchPublisherService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<DispatchPublisherService>());
+
 builder.Services.AddHostedService<TelemetryWriterService>();
 builder.Services.AddHostedService<MeterWriterService>();
 
@@ -49,8 +72,30 @@ app.MapDefaultEndpoints();
 // readable over HTTP to be checkable at all.
 app.MapGet("/stats", (IngestState state) => Results.Json(state.Snapshot()));
 
-await TimescaleSchema.EnsureCreatedAsync(
-    app.Services.GetRequiredService<NpgsqlDataSource>(), CancellationToken.None)
+// What fleet state believes right now, at the latest sim time the clock subscriber has seen.
+app.MapGet("/fleet", (FleetState fleet, ClockTracker clock) =>
+    Results.Json(fleet.AllSnapshots(clock.SimTimeSeconds)));
+
+// Decision 0055's scripted-test-driver surface: "deliver X kW" from outside the process, since
+// there is no market (Phase 3) or dashboard (Phase 4) driver yet.
+app.MapPost("/dispatch", async (
+    DispatchRequest request, DispatchPublisherService dispatch, CancellationToken ct) =>
+{
+    IReadOnlyList<DispatchOutcome> outcomes = await dispatch.DispatchAsync(
+        request.DeviceIds, request.SetpointKw, request.StartTimeSeconds, request.DurationSeconds, ct)
+        .ConfigureAwait(false);
+
+    return Results.Json(outcomes.Select(DispatchOutcomeResponse.From).ToArray());
+});
+
+NpgsqlDataSource dataSource = app.Services.GetRequiredService<NpgsqlDataSource>();
+await TimescaleSchema.EnsureCreatedAsync(dataSource, CancellationToken.None).ConfigureAwait(false);
+
+// Seeds FleetState from what 2.1 already persisted, before any subscriber starts accepting live
+// messages - decision 0054's restart rebuild. Ordered before app.RunAsync() (which is what starts
+// every hosted service) so a live reading can never be overwritten by a stale rebuilt one.
+await FleetStateRebuilder.RebuildAsync(
+    dataSource, app.Services.GetRequiredService<FleetState>(), CancellationToken.None)
     .ConfigureAwait(false);
 
 await app.RunAsync().ConfigureAwait(false);
