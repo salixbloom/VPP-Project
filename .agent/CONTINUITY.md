@@ -241,6 +241,29 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [DECISIONS]
 
+- `2026-12-19T19:40Z` [USER] **PR #34's `docker-tests` CI job failed twice, not flakily in the
+  "ignore it" sense - diagnosed and fixed, not just re-run.** First run: one test
+  (`ClockSubscriber_tracks_the_latest_broadcast_sim_time`) timed out at the CI's 30s budget.
+  Re-ran the failed job (owner's call) expecting it to pass since the same test passed on an
+  isolated local re-run earlier - **it failed again, worse: two tests this time**
+  (`RegistrySubscriber_loads_a_published_registry` AND `ClockSubscriber_tracks...`), both in
+  `FleetStateIntegrationTests`, both in the shared `MosquittoCollectionDefinition` collection.
+  Checked PR #32 and #33's own CI history before trusting "known flake": **their `docker-tests`
+  jobs were both `skipped`** (base-branch `if:` gating at the time), so this test class had
+  **never actually run in GitHub Actions before** - PR #34 is its first real exercise there, not
+  a regression of something previously green. Root cause, from the job logs: `ci.yml`'s
+  `docker-tests` job ran `dotnet test` with `--filter-trait Category=Integration` OR'd with
+  `--filter-trait Category=EndToEnd` in **one command**, which launches every matching test
+  assembly as **concurrent processes** - so `EndToEnd.Tests`'s own Aspire `AppHost` (standing up
+  its own Timescale + Mosquitto + `Vpp.Ingest`) was fighting `Integration.Tests`'s Mosquitto
+  fixture for the runner's CPU at the same moment, in both runs, specifically during the window
+  while `EndToEnd` was still starting up - exactly the first test(s) in the shared-broker
+  collection, every later test in the same collection passing once `EndToEnd` finished. **Fixed
+  by splitting the one `dotnet test` step into two sequential steps** (`Test (EndToEnd)` then
+  `Test (Integration)`) in `.github/workflows/ci.yml`, removing the overlap rather than papering
+  over it with a longer per-test timeout. Neither failing test, nor `ClockSubscriber`/
+  `RegistrySubscriber`/the shared broker fixture, was touched by the 2.4 work on this branch -
+  all three were built in #32/#33.
 - `2026-12-19T12:40Z` [TOOL] **`FacilitySnapshot`'s seven fields with no direct `Contracts`
   counterpart were mapped by checking `Sim.Core`, not assumed** - see decision
   [0056](../docs/decisions/0056-eligibility-engine.md). The one that mattered: grepped

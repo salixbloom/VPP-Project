@@ -187,18 +187,29 @@ jobs:
       # code 8) now means the filter is broken or the tests vanished, and it must
       # fail the job rather than go green having run nothing.
       #
-      # The two --filter-trait flags OR together, so this runs Integration AND
-      # EndToEnd tests - verified locally, 61 tests from two unrelated categories
-      # in one run. Note the asymmetry with --filter-not-trait above, where
-      # multiple flags AND. Getting this backwards would run nothing and, now
-      # that exit code 8 is fatal, fail loudly rather than silently.
-      - name: Test (Integration, EndToEnd)
+      # Run as two SEQUENTIAL `dotnet test` invocations, not one command with both
+      # --filter-trait flags OR'd together. A single combined run launches every
+      # test assembly as concurrent processes, so EndToEnd's AppHost (which spins
+      # up its own Timescale + Mosquitto + Vpp.Ingest) and Integration's own
+      # Mosquitto-backed tests fight for the runner's CPU at the same moment -
+      # observed on PR #34 (2026-12-19) as the first two tests in
+      # FleetStateIntegrationTests's shared-broker collection timing out at
+      # exactly 30s, twice, with every later test in the same collection passing
+      # once EndToEnd had finished and freed the runner. Sequencing them removes
+      # the overlap; it does not require touching any test's own timeout.
+      - name: Test (EndToEnd)
+        run: >
+          dotnet test SpokaneVpp.sln
+          --no-build --configuration Release
+          --
+          --filter-trait "Category=EndToEnd"
+
+      - name: Test (Integration)
         run: >
           dotnet test SpokaneVpp.sln
           --no-build --configuration Release
           --
           --filter-trait "Category=Integration"
-          --filter-trait "Category=EndToEnd"
 
   # ---------------------------------------------------------------------------
   # PR only. Smoke, not measurement - PLAN.md 1.15 owns the real suites.
