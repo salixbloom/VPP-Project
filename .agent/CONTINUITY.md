@@ -3,7 +3,7 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** **PLAN.md Phase 0 and Phase 1 are COMPLETE on `develop`** at `24dcde4` (PR #29): all seven "Phase 1 done when" criteria ticked, zero unchecked boxes. **Phase 2 step 2.0 is COMPLETE** on `feature/phase-2-rules` (head `5f31deb`, open as **PR #30** into `develop`, no comments/reviews yet), with one bullet marked `[~]`: decision [0052](../docs/decisions/0052-enacted-baaja-2108.md) records three differences between enacted BAAJA §2108 and the September 30 draft, but the statute text itself was not read (see the UNCONFIRMED entry). `src/Vpp.Rules` holds the versioned `RulesProfile`, both profiles, facility and aggregation eligibility, and the market/compensation/utility-duty rules; **`tests/Vpp.Rules.Tests` is now 69 tests, solution-wide Docker-free 618 passing, 1 skipped** (grew from 65/605 after two follow-up commits — see the new [DECISIONS] entry on the interconnection duty). **2.1 (ingest) is COMPLETE, but on a sibling branch: `feature/vpp-ingest`** (cut from `develop` at `24dcde4`, head `4969ebd`, open as **PR #31** into `develop`). It does NOT include this branch's 2.0 rules work, nor does it have `PLAN-phase2.md` at all (that file only exists here, where `PLAN-phase2.md`'s 2.1 section now points back at it). See that branch's own `.agent/CONTINUITY.md` and decision [0053](../docs/decisions/0053-ingest-storage-and-backpressure.md) for what it built: a Channels pipeline, batched TimescaleDB writes (verified against a real container), gap detection, backpressure. **Decided: PR #30 and PR #31 merge into `develop` independently, in either order** — no code dependency between them, and the only file either touches is this one, a normal manual resolution whichever merges second; see the dated [DECISIONS] entry. **2.2 (fleet state) is also COMPLETE, on `feature/vpp-fleet-state`** (stacked on `feature/vpp-ingest`, open as **PR #32** targeting it). `src/Vpp.Fleet` (new project there, same strict architecture bar as `Vpp.Rules`): per-device confidence decay against the sim clock, confidence-weighted availability clamped to nameplate, restart rebuild from `device_readings`. See decision [0054](../docs/decisions/0054-fleet-state-decay-and-registry.md) there. **2.3 (partial) and a minimal 2.6 are also COMPLETE, on `feature/vpp-dispatcher`** (stacked on `feature/vpp-fleet-state`, open as **PR #33** targeting it) - built out of plan order after finding occupant override is only discoverable via a `DispatchAck` rejection, so 2.3's opt-out handling needed 2.6's dispatcher to exist first; see decision [0055](../docs/decisions/0055-dispatcher-and-enrollment-enforcement.md). 2.3 enforces reserve-floor and event-count/duration limits but NOT comfort band or EV deadline - `DeviceInfo` carries no such fields at all. 2.6 here is deliberately minimal: no pools, no `RulesProfile` eligibility, no ramp coordination or backfill. `src/Market.Sim` is still a bare stub (`AssemblyMarker.cs` only) everywhere. **2.4, 2.5, 2.7, 2.8 and the rest of 2.6 are unstarted** - 2.4 in particular is blocked on this branch's own `Vpp.Rules`/`RulesProfile` merging before the ingest/fleet/dispatch line can use it. Two partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance, whose requirement was re-anchored on measured demand rather than met). `PLAN-phase2.md`'s correction (no more false "Phase 2 complete" claim) is committed as `afdc5b4`, pushed. **This file has a gap: PRs #25-#29 (scenarios, ResStock validation, event engine, performance, acceptance) were done in other worktrees and never recorded here**; the entries below stop at #24. History retained:
+**Current state:** **PLAN.md Phase 0 and Phase 1 are COMPLETE**, and **Phase 2 steps 2.0-2.4 plus a minimal 2.6 are COMPLETE and merged to `develop`** at `db18a05` (PR #34, squash-merged by the owner on `2026-12-19T20:23:55Z`, closing out the long stacked-PR chain recorded in the paragraphs below). `develop` now has: 2.0 rules (`Vpp.Rules`, decision [0052](../docs/decisions/0052-enacted-baaja-2108.md)), 2.1 ingest (`Vpp.Ingest`, decision [0053](../docs/decisions/0053-ingest-storage-and-backpressure.md)), 2.2 fleet state (`Vpp.Fleet`, decision [0054](../docs/decisions/0054-fleet-state-decay-and-registry.md)), 2.3 partial + 2.6 minimal (`Vpp.Dispatch`, decision [0055](../docs/decisions/0055-dispatcher-and-enrollment-enforcement.md)), and 2.4 eligibility (`Vpp.Eligibility`, decision [0056](../docs/decisions/0056-eligibility-engine.md)). **All four now-redundant feature branches (`feature/phase-2-rules`, `feature/vpp-fleet-state`, `feature/vpp-dispatcher`, `feature/vpp-ingest`) were verified byte-identical-or-subset of `develop` and deleted** (`feature/vpp-fleet-state` had already been auto-deleted on an earlier merge). **PR #34's own CI run was itself an investigation worth remembering**: it was `Integration.Tests`'/`EndToEnd.Tests`' literal first execution in GitHub Actions (PRs #32/#33 had that job skipped by base-branch gating), and surfaced two real, now-fixed CI issues (EndToEnd/Integration process contention; `Integration.Tests`' own two xunit collections parallelizing and starting Docker fixtures at once) plus one genuine pre-existing test bug (a `BackgroundService.StartAsync` race against a non-retained MQTT publish in `ClockSubscriber`/`RegistrySubscriber` integration tests, fixed with a retry-publish helper) - see the dated [DECISIONS] entries for the full chase, including two premature "it's fixed" calls that turned out wrong before the real cause was found. **2.5 (pooling) is now also COMPLETE, on `feature/vpp-pooling`** (cut from `develop` at `db18a05`, not yet pushed/PR'd as of this entry): `src/Vpp.Pooling` (new project, same bar as `Vpp.Dispatch`/`Vpp.Eligibility`) groups every device `Vpp.Eligibility` finds eligible into one pool per circuit, excludes a circuit entirely while `GridConstraint` reports it constrained (the only "respecting circuit limits" reading `Contracts` supports - see decision [0057](../docs/decisions/0057-pooling-engine.md)), and flags a pool at risk when losing its largest member would break the 100 kW minimum. First use of the `Chaos` test category anywhere in this solution. **2.7 (utility constraints), 2.8 (closed loop), and the rest of 2.6 (ramp coordination, backfill) are unstarted.** `src/Market.Sim` is still a bare stub (`AssemblyMarker.cs` only). Two Phase 1 partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance). **This file has a gap: PRs #25-#29 were done in other worktrees and never recorded here**; the entries below stop at #24. History retained below this point is superseded by the above but kept for provenance:
 
 **`feature/vpp-ingest` (cut from `develop` at `24dcde4`) has 2.1 (ingest) built and tested** - see
 decision [0053](../docs/decisions/0053-ingest-storage-and-backpressure.md). Pushed, open as **PR
@@ -241,6 +241,35 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [DECISIONS]
 
+- `2026-12-19T21:10Z` [TOOL] **"Respecting circuit limits" (2.5) cannot mean a kW comparison at
+  all - checked against `Contracts`, not assumed, before designing around it.** Grepped
+  `grid.proto`: `GridConstraint` carries a `loading_fraction` (a ratio) published only on a
+  transition, never continuously; the absolute rating (`Sim.Grid`'s `GridRatings`, kW) is
+  sim-internal and the VPP may never reference it. So "no pool's capacity exceeds its circuit's
+  headroom" has no kW figure to compare against on the VPP side - same category of gap as 0052's
+  fuel cells and 0056's `SecondsToDeliver`. Decision [0057](../docs/decisions/0057-pooling-engine.md):
+  a circuit known `Constrained` (a new `CircuitConstraintTracker`, fed by a new
+  `ConstraintSubscriber` subscribing `sim/+/constraints`) makes its pool entirely unpoolable - the
+  full extent of what a transition-only ratio can support, stated as such in both the decision and
+  `PLAN-phase2.md` rather than left implicit.
+- `2026-12-19T21:10Z` [TOOL] **Pools are scoped to exactly one circuit each, never bin-packed or
+  balanced against each other.** Two independent reasons converged on the same answer: it is the
+  only grouping "respecting circuit limits" can mean given the gap above, and dispatch already
+  addresses the fleet per-circuit (`vpp/dispatch/{circuit}`, decision 0055) with no way to command
+  a cross-circuit group as one thing regardless. Every eligible device on a circuit joins that
+  circuit's one pool; PLAN-phase2.md 2.5 never asked for sizing/balancing, only grouping +
+  threshold + flagging.
+- `2026-12-19T21:10Z` [TOOL] **"At risk" needed a concrete definition, not a vibe.** Defined as:
+  eligible now, but would drop below the 100 kW minimum if its single largest contributor left.
+  Ties the flag to an actual scenario (one device's departure) rather than an arbitrary proximity
+  margin, and reuses the `Max` already being computed over members rather than adding new state.
+- `2026-12-19T21:10Z` [TOOL] **Gap found while adding `Vpp.Pooling`'s architecture-test bar:
+  `Vpp.Eligibility` (2.4) was never given its own `Architecture.Tests` dependency rule when it
+  landed** - checked by grepping for `VppEligibility`/`Vpp.Eligibility` in
+  `DependencyRuleTests.cs` and finding nothing. Added both bars together
+  (`VppEligibility_references_nothing_but_contracts_fleet_and_rules`,
+  `VppPooling_references_nothing_but_contracts_fleet_rules_and_eligibility`) rather than leaving
+  the older gap unaddressed while fixing the new one.
 - `2026-12-19T19:40Z` [USER] **PR #34's `docker-tests` CI job failed twice, not flakily in the
   "ignore it" sense - diagnosed and fixed, not just re-run.** First run: one test
   (`ClockSubscriber_tracks_the_latest_broadcast_sim_time`) timed out at the CI's 30s budget.
@@ -865,6 +894,37 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [PROGRESS]
 
+- `2026-12-19T21:10Z` [TOOL] **Built Phase 2.5 (pooling) on `feature/vpp-pooling`, cut from
+  `develop` at `db18a05`** - see decision [0057](../docs/decisions/0057-pooling-engine.md). New
+  `src/Vpp.Pooling` (`CircuitConstraintTracker`, `Pool`, `PoolingEngine`) plus
+  `tests/Vpp.Pooling.Tests` (16 tests: 4 `Unit` on the tracker, 11 `Regulatory` on the engine -
+  minimum thresholds, no double-counting, constrained-circuit exclusion and recovery, at-risk in
+  both directions, the adding-never-reduces-capacity metamorphic property, no-eligible-device
+  circuits reporting nothing - plus 1 `Chaos`: a 12-device deterministic staggered-staleness
+  sweep asserting every pool stays internally consistent at every dropout count from 0 to 12,
+  this solution's first test in that category). `Vpp.Ingest` gained `ConstraintSubscriber`
+  (`sim/+/constraints` wildcard, no gap detection - the message carries no sequence number),
+  `CircuitConstraintTracker` and `PoolingEngine` as singletons, and a `GET /pools` endpoint. Also
+  added `tests/Integration.Tests/PoolingIntegrationTests.cs` - one real-broker test, written with
+  the `PublishUntilAsync` retry pattern from the start (see the dated [DECISIONS] entry on
+  `FleetStateIntegrationTests`'s race) rather than risking the same bug again. Also fixed a gap
+  found along the way: `Vpp.Eligibility` (2.4) had no `Architecture.Tests` dependency-bar rule at
+  all; added it together with `Vpp.Pooling`'s own.
+  **Verified:** solution-wide Docker-free 728 tests (727 passed, 1 pre-existing skip);
+  `dotnet format --verify-no-changes` clean; 20/20 `Integration` tests green against real Docker
+  (19 previous + the new one); 3/3 `EndToEnd` tests green (the live service starts correctly
+  with the new subscriber and endpoints wired in). `PLAN-phase2.md`'s 2.5 section updated to
+  ✅ complete, with the circuit-limits reading stated as a representability constraint rather
+  than left to look like a literal kW comparison was done.
+- `2026-12-19T20:30Z` [USER] **PR #34 squash-merged to `develop` by the owner** (`db18a05`),
+  closing out Phase 2's long stacked-PR chain (#30→#31→#32→#33→#34). Cleanup: deleted the four
+  superseded feature branches on `origin` (`feature/phase-2-rules`, `feature/vpp-dispatcher`,
+  `feature/vpp-ingest` directly; `feature/vpp-fleet-state` was already gone, presumably
+  auto-deleted on an earlier merge) after verifying each was byte-identical to `develop`
+  (`vpp-ingest`) or a pure subset of it (the other two - diff showed only deletions, nothing
+  unique). Started 2.5 (pooling) on a fresh `feature/vpp-pooling`, cut from `develop` at
+  `db18a05` - the first Phase 2 sub-phase branch cut directly from `develop` rather than
+  stacked on a sibling, since everything it needs (2.0-2.4) is now actually on `develop`.
 - `2026-12-19T12:40Z` [TOOL] **Built Phase 2.4 (eligibility engine) directly on `feature/vpp-ingest`'s
   tip** (`888642a`, after the #34 reconciliation - see the [DECISIONS] correction above), rather
   than wait for the owner to merge #34. New project `src/Vpp.Eligibility`

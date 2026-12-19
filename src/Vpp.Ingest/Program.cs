@@ -16,6 +16,7 @@ using Vpp.Fleet;
 using Vpp.Ingest;
 using Vpp.Ingest.Pipeline;
 using Vpp.Ingest.Storage;
+using Vpp.Pooling;
 using Vpp.Rules;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
@@ -63,11 +64,16 @@ builder.Services.AddSingleton(sp => sp.GetRequiredService<IConfiguration>()["RUL
 });
 builder.Services.AddSingleton<EligibilityEngine>();
 
+// PLAN-phase2.md 2.5 (decision 0057): per-circuit pools of eligible devices.
+builder.Services.AddSingleton<CircuitConstraintTracker>();
+builder.Services.AddSingleton<PoolingEngine>();
+
 builder.Services.AddHostedService<TelemetrySubscriber>();
 builder.Services.AddHostedService<MeterSubscriber>();
 builder.Services.AddHostedService<ClockSubscriber>();
 builder.Services.AddHostedService<RegistrySubscriber>();
 builder.Services.AddHostedService<AckSubscriber>();
+builder.Services.AddHostedService<ConstraintSubscriber>();
 
 // Registered as itself too, not only as IHostedService: the /dispatch endpoint below resolves
 // it directly to call DispatchAsync, and AddHostedService<T>() alone only makes T resolvable as
@@ -94,6 +100,12 @@ app.MapGet("/fleet", (FleetState fleet, ClockTracker clock) =>
 app.MapGet("/eligibility", (EligibilityEngine engine, ClockTracker clock, RulesProfile profile) =>
     Results.Json(engine.EvaluateAll(clock.SimTimeSeconds, profile)
         .Select(EligibilityResultResponse.From)
+        .ToArray()));
+
+// PLAN-phase2.md 2.5: every circuit's pool of eligible devices, right now.
+app.MapGet("/pools", (PoolingEngine engine, ClockTracker clock, RulesProfile profile) =>
+    Results.Json(engine.BuildPools(clock.SimTimeSeconds, profile)
+        .Select(PoolResponse.From)
         .ToArray()));
 
 // Decision 0055's scripted-test-driver surface: "deliver X kW" from outside the process, since

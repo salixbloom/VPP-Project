@@ -67,6 +67,15 @@
           "Contracts": "[1.0.0, )"
         }
       },
+      "vpp.pooling": {
+        "type": "Project",
+        "dependencies": {
+          "Contracts": "[1.0.0, )",
+          "Vpp.Eligibility": "[1.0.0, )",
+          "Vpp.Fleet": "[1.0.0, )",
+          "Vpp.Rules": "[1.0.0, )"
+        }
+      },
       "vpp.rules": {
         "type": "Project",
         "dependencies": {
