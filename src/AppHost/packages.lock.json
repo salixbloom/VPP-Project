@@ -611,6 +611,13 @@
           "Sim.Core": "[1.0.0, )"
         }
       },
+      "vpp.dispatch": {
+        "type": "Project",
+        "dependencies": {
+          "Contracts": "[1.0.0, )",
+          "Vpp.Fleet": "[1.0.0, )"
+        }
+      },
       "vpp.fleet": {
         "type": "Project",
         "dependencies": {
@@ -624,6 +631,7 @@
           "MQTTnet": "[5.2.0.1603, )",
           "Npgsql": "[11.0.0, )",
           "ServiceDefaults": "[1.0.0, )",
+          "Vpp.Dispatch": "[1.0.0, )",
           "Vpp.Fleet": "[1.0.0, )"
         }
       },

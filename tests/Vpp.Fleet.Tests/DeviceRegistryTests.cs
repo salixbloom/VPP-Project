@@ -58,4 +58,30 @@ public sealed class DeviceRegistryTests
 
         Should.Throw<ArgumentNullException>(() => registry.Load(null!));
     }
+
+    [Fact]
+    public void CircuitFor_resolves_through_the_devices_home()
+    {
+        DeviceRegistry registry = new();
+        registry.Load(new Registry
+        {
+            Homes = { new HomeInfo { HomeId = 10, CircuitId = 3 } },
+            Devices = { new DeviceInfo { DeviceId = 1, HomeId = 10 } },
+        });
+
+        registry.CircuitFor(1).ShouldBe(3u);
+    }
+
+    [Fact]
+    public void CircuitFor_is_null_for_an_unknown_device_or_an_unknown_home()
+    {
+        DeviceRegistry registry = new();
+        registry.Load(new Registry
+        {
+            Devices = { new DeviceInfo { DeviceId = 1, HomeId = 999 } }, // home never published
+        });
+
+        registry.CircuitFor(1).ShouldBeNull("the device's home is not in the registry");
+        registry.CircuitFor(2).ShouldBeNull("the device itself is not in the registry");
+    }
 }
