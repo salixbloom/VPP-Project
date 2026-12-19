@@ -24,6 +24,7 @@ public sealed class DependencyRuleTests
     private static readonly Assembly SimHost = typeof(global::Sim.Host.AssemblyMarker).Assembly;
     private static readonly Assembly VppIngest = typeof(global::Vpp.Ingest.AssemblyMarker).Assembly;
     private static readonly Assembly VppFleet = typeof(global::Vpp.Fleet.AssemblyMarker).Assembly;
+    private static readonly Assembly VppRules = typeof(global::Vpp.Rules.AssemblyMarker).Assembly;
     private static readonly Assembly MarketSim = typeof(global::Market.Sim.AssemblyMarker).Assembly;
     private static readonly Assembly Dashboard = typeof(global::Dashboard.AssemblyMarker).Assembly;
     private static readonly Assembly ServiceDefaults = typeof(global::ServiceDefaults.AssemblyMarker).Assembly;
@@ -46,7 +47,7 @@ public sealed class DependencyRuleTests
         Assembly[] all =
         [
             Contracts, SimCore, SimGrid, SimWeather, SimCityBuilder,
-            SimHost, VppIngest, VppFleet, MarketSim, Dashboard, ServiceDefaults,
+            SimHost, VppIngest, VppFleet, VppRules, MarketSim, Dashboard, ServiceDefaults,
         ];
 
         foreach (Assembly assembly in all)
@@ -104,11 +105,38 @@ public sealed class DependencyRuleTests
     [Fact]
     public void Vpp_talks_only_through_contracts_and_shared_infrastructure()
     {
-        TestResult result = Types.InAssembly(VppIngest)
+        foreach (Assembly vpp in new[] { VppIngest, VppRules })
+        {
+            TestResult result = Types.InAssembly(vpp)
+                .ShouldNot()
+                .HaveDependencyOnAny(
+                    "Sim.Core", "Sim.Grid", "Sim.Weather", "Sim.CityBuilder", "Sim.Host",
+                    "Market.Sim", "Dashboard")
+                .GetResult();
+
+            result.IsSuccessful.ShouldBeTrue(Explain(result));
+        }
+    }
+
+    /// <summary>
+    /// <c>PLAN-phase2.md</c>'s standing rule: "The VPP never reads sim internals. It sees only
+    /// <c>Contracts</c> messages", and an architecture test enforces it. <c>Vpp.Rules</c> holds the
+    /// regulatory profiles and eligibility evaluators (2.0), so it is held to a stricter bar than
+    /// <c>Vpp.Ingest</c>: <b>it may reference nothing in the solution but <c>Contracts</c>.</b>
+    /// <para>
+    /// Not even <c>ServiceDefaults</c>. Rules are pure functions of a snapshot and a profile, so a
+    /// dependency on telemetry or hosting infrastructure would mean a regulatory decision could
+    /// vary with how the process was configured - which is exactly what makes a rule unauditable.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void VppRules_references_nothing_but_contracts()
+    {
+        TestResult result = Types.InAssembly(VppRules)
             .ShouldNot()
             .HaveDependencyOnAny(
                 "Sim.Core", "Sim.Grid", "Sim.Weather", "Sim.CityBuilder", "Sim.Host",
-                "Market.Sim", "Dashboard")
+                "Market.Sim", "Dashboard", "ServiceDefaults", "Vpp.Ingest")
             .GetResult();
 
         result.IsSuccessful.ShouldBeTrue(Explain(result));
