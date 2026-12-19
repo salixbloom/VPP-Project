@@ -92,7 +92,7 @@ Built on `feature/vpp-ingest` (merged into this branch via PR #31's post-merge s
 
 See decision [0054](docs/decisions/0054-fleet-state-decay-and-registry.md). `src/Vpp.Fleet` is a new project held to the same Contracts-only architecture bar as `Vpp.Rules`.
 
-### 2.3 Device registry and enrollment ✅ partial, complete for what's representable (on `feature/vpp-dispatcher`, unmerged)
+### 2.3 Device registry and enrollment ✅ partial, complete for what's representable
 
 - [x] Registry from `DeviceInfo`: type, ratings, grid location (2.2's `DeviceRegistry`, extended with home→circuit resolution).
 - [~] Enrollment terms as hard constraints: reserve floor and event-count/duration limits are enforced; **comfort band and EV deadline are not — `DeviceInfo` carries no such fields at all**, so neither is representable yet, not merely unenforced.
@@ -101,6 +101,9 @@ See decision [0054](docs/decisions/0054-fleet-state-decay-and-registry.md). `src
 **Tests:** property test — no dispatch ever violates an enrollment term, via a deterministic sweep independently re-deriving each bound (no property-testing library here); opt-out from a real ack excludes the device from the next dispatch (real-broker integration test). **Not done:** the `Chaos` variant (needs 2.5's pools) and "registry updates propagate to eligibility and pools" (2.4/2.5 don't exist yet).
 
 ### 2.4 Eligibility engine — not started
+
+`Vpp.Rules`/`RulesProfile` (2.0) is now available on this branch (merged in via `feature/vpp-ingest`'s
+post-#30 state) - the earlier "blocked on that branch merging" note no longer applies. Still unstarted.
 
 - [ ] Evaluates every device against the active `RulesProfile`, continuously, as state and freshness change.
 - [ ] Reason codes for why a device is or isn't eligible.
@@ -115,7 +118,7 @@ See decision [0054](docs/decisions/0054-fleet-state-decay-and-registry.md). `src
 
 **Tests:** every pool meets the minimum, no device in two pools; no pool's capacity exceeds its circuit's headroom; losing devices triggers rebalance or at-risk flag; adding devices never reduces pooled capacity (metamorphic); pools stay valid under heavy dropout (`Chaos`).
 
-### 2.6 Dispatcher (rule-based) ✅ minimal, built early to unblock 2.3 (on `feature/vpp-dispatcher`, unmerged)
+### 2.6 Dispatcher (rule-based) ✅ minimal, built early to unblock 2.3
 
 - [x] Input: "deliver X kW" via `POST /dispatch` (the scripted driver; market in Phase 3). No pool (2.5 doesn't exist) — the caller names devices directly.
 - [ ] Split the target by availability, state of charge, comfort headroom, response time — not done; there's no pool to split across yet.

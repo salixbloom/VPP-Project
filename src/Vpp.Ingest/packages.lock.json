@@ -46,6 +46,13 @@
           "OpenTelemetry.Instrumentation.Runtime": "[1.21.0, )"
         }
       },
+      "vpp.dispatch": {
+        "type": "Project",
+        "dependencies": {
+          "Contracts": "[1.0.0, )",
+          "Vpp.Fleet": "[1.0.0, )"
+        }
+      },
       "vpp.fleet": {
         "type": "Project",
         "dependencies": {

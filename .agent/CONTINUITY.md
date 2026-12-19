@@ -24,28 +24,52 @@ startup rebuild call; `TelemetrySubscriber` now also feeds `FleetState` live. A
 connect-with-retry helper (`MqttConnection`) was extracted once a third and fourth subscriber
 were about to duplicate it a third and fourth time.
 
-`PLAN-phase2.md` itself does not exist on either of these two branches (only on
-`feature/phase-2-rules`), so 2.1's and 2.2's checkboxes there both say "complete on a sibling
-branch" rather than being ticked directly - update them for real once the branches converge.
-**Decided (`2026-12-19T08:10Z` [USER], extended here): PR #30 (2.0) and PR #32 (2.1+2.2, this
-branch) merge independently** - no code dependency between 2.0 and 2.1/2.2 (ingest and fleet
-state need nothing from `Vpp.Rules`). PR #32 targets `feature/vpp-ingest` (PR #31), not
-`develop` - stacked, so targeting `develop` directly would duplicate #31's commits in the diff
-until that merges; GitHub should auto-retarget it to `develop` once #31 merges and its branch is
-deleted. **Side effect worth knowing: because #32's base isn't `main`/`develop`, GitHub's
-`pull_request` CI trigger never fires for it** (that trigger is scoped to PRs targeting
-`main`/`develop` per `AGENTS.md`), so only the Docker-free Build/Test job runs there
-automatically via the `push` trigger - `Integration.Tests`/`EndToEnd.Tests` were verified locally
-instead (green) and get their normal automatic run once retargeted to `develop`. Per the owner:
-newer rules (this branch's simplified `PLAN-phase2.md` scope) are preferential over older ones
-wherever they'd conflict - in practice 2.2's rigor (a decision record, real-container
-verification against both a live broker and a live database) matches the plan's "testing stays
-heavy" rule, so again nothing needs lightening.
+**This worktree (`feature/vpp-dispatcher`, stacked on `feature/vpp-fleet-state`) now also has a
+minimal 2.3 (enrollment enforcement) + 2.6 (rule-based dispatcher) built and tested - see decision
+[0055](../docs/decisions/0055-dispatcher-and-enrollment-enforcement.md).** The owner chose to
+"skip ahead and scaffold 2.6's dispatcher now" after a real scoping finding: `dispatch.proto`
+reveals occupant override only as a `DispatchAck` rejection reason, so 2.3's "stops using a
+device immediately on opt-out" literally cannot be built or tested without something sending
+commands and receiving acks - 2.6's job. New `src/Vpp.Dispatch` (Contracts + `Vpp.Fleet` only,
+same strict bar as `Vpp.Fleet`/`Vpp.Rules`): `EnrollmentValidator` (pure, proactively enforces
+nameplate/reserve-floor/event-count/event-duration from `DeviceInfo`'s real fields - comfort band
+and EV deadline are NOT enforced, because `DeviceInfo` carries no such fields at all, stated
+rather than hidden), `EventHistory` (issued-event counting + opt-out tracking), `Dispatcher` (the
+thinnest "deliver X kW" surface - no pools, no ramp coordination, caller names the devices).
+`Vpp.Ingest` gained `AckSubscriber` (occupant-override acks feed `EventHistory`) and
+`DispatchPublisherService` (publishes validated commands to `vpp/dispatch/{circuit}`, exposed as
+`POST /dispatch` - the scripted-test-driver surface the plan asks for at this phase). This is
+explicitly **not** full 2.6: no pools (2.5 doesn't exist), no `RulesProfile`-driven eligibility
+(`Vpp.Rules` is on the unmerged `feature/phase-2-rules`, unavailable here).
 
-**Four divergent copies of this file now exist** - `develop`'s (stale, ~PR #24),
-`feature/phase-2-rules`'s (current for 2.0), `feature/vpp-ingest`'s (current for 2.1), and this
-one (current for 2.1+2.2) - reconciled in content (none contradicts another) but not yet merged
-into one. Whoever merges either PR should expect a manual
+`PLAN-phase2.md` itself does not exist on any of these three branches (only on
+`feature/phase-2-rules`), so 2.1's, 2.2's and 2.3/2.6's checkboxes there all say "complete on a
+sibling branch" rather than being ticked directly - update them for real once the branches
+converge. **Decided (`2026-12-19T08:10Z` [USER], extended twice now): PR #30 (2.0) and **PR #33**
+(this branch: 2.1+2.2+2.3/2.6, stacked on PR #32, itself stacked on PR #31) merge
+independently** - no code dependency
+between 2.0 and the ingest/fleet/dispatch line (none of them need anything from `Vpp.Rules`).
+Each new stacked PR targets its immediate parent branch, not `develop`, to avoid duplicating the
+parent's commits in its diff until the parent merges; GitHub should auto-retarget each to
+`develop` in turn as its parent merges and that branch is deleted - same "side effect worth
+knowing" as before: a non-`main`/`develop` base means GitHub's `pull_request` CI trigger never
+fires, so only the Docker-free tier runs automatically; `Integration.Tests`/`EndToEnd.Tests` were
+verified locally instead (green, modulo the flakiness note below) and get their normal automatic
+run once retargeted. Per the owner: newer rules are preferential over older ones wherever they'd
+conflict - in practice this branch's rigor already matches the plan's "testing stays heavy" rule,
+so nothing needs lightening.
+
+**`Integration.Tests` flakiness under this session's own concurrent local Docker load is
+unchanged and still not a regression** - same two tests (a different one each full run) time out
+intermittently when all ~19 run together, every one passes alone; the new dispatch integration
+test added here has never been the one that failed. See the 2.2-era `[DECISIONS]` entry; not
+re-litigated further here.
+
+**Five divergent copies of this file now exist** - `develop`'s (stale, ~PR #24),
+`feature/phase-2-rules`'s (current for 2.0), `feature/vpp-ingest`'s (current for 2.1),
+`feature/vpp-fleet-state`'s (current for 2.1+2.2), and this one (current for
+2.1+2.2+2.3/2.6) - reconciled in content (none contradicts another) but not yet merged into one.
+Whoever merges either PR should expect a manual
 `CONTINUITY.md` conflict and should keep the newer, more specific entries from both sides rather
 than picking one copy wholesale.
 
@@ -93,6 +117,13 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [PLANS]
 
+- `2026-12-19T10:30Z` [CODE] **Supersedes the entry below it.** On this branch
+  (`feature/vpp-dispatcher`, stacked on `feature/vpp-fleet-state`), 2.1, 2.2 and a minimal
+  2.3+2.6 are done (see [DECISIONS]). **Next unstarted item is `PLAN-phase2.md` 2.4 (eligibility
+  engine)** - but note `Vpp.Rules`/`RulesProfile` (2.0) lives only on `feature/phase-2-rules`,
+  unmerged and unavailable here, so 2.4 either waits for that branch to merge and this one to
+  rebase onto the new `develop`, or builds against a stub profile now and swaps in the real one
+  later. Worth deciding explicitly before starting 2.4, not assuming.
 - `2026-12-19T09:30Z` [CODE] **Supersedes the entry below it.** On this branch
   (`feature/vpp-fleet-state`, stacked on `feature/vpp-ingest`), 2.1 and 2.2 are both done (see
   [DECISIONS]); **next unstarted item is `PLAN-phase2.md` 2.3 (device registry and enrollment)**
@@ -193,6 +224,27 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [DECISIONS]
 
+- `2026-12-19T10:30Z` [USER] **2.3's real scoping finding, surfaced before building rather than
+  guessed past: occupant override/opt-out is only discoverable via a `DispatchAck` rejection, so
+  "stops using a device immediately" cannot be built without 2.6's dispatcher.** Asked the owner
+  rather than deciding alone given how much it reorders the plan; chose "skip ahead and scaffold
+  2.6's dispatcher now" over building a synthetic stand-in or stopping to wait. Resulting scope
+  (decision [0055](../docs/decisions/0055-dispatcher-and-enrollment-enforcement.md)) is
+  deliberately minimal: no pools, no `RulesProfile` eligibility, no ramp coordination or
+  backfill - exactly enough to make both halves of 2.3 real (proactive enrollment-term
+  enforcement; reactive opt-out tracking from real acks).
+- `2026-12-19T10:30Z` [CODE] **`DeviceInfo` has no comfort-band temperature range and no EV
+  departure deadline fields at all**, though PLAN.md 2.3's prose names both. Neither is enforced
+  here - stated as a modelling absence (same pattern as 2.0's fuel-cell/generator gap), not
+  silently skipped. If Phase 1 devices ever gain those fields, `EnrollmentValidator` gains those
+  checks.
+- `2026-12-19T10:30Z` [TOOL] **A genuine floating-point boundary bug, caught by running the exact
+  tests rather than reasoning about the math.** The reserve-floor check (`projectedSoc <
+  device.ReserveFloorFraction`) failed a case that should land *exactly* on the floor (0.4 SoC,
+  10 kWh, 0.3 floor, 2 kW for 1800 s) because float/double arithmetic put the computed value a
+  few ULPs under 0.3 rather than exactly on it. Fixed with a 1e-6 tolerance in both
+  `EnrollmentValidator` and the independent property-test check that re-derives the same bound -
+  the tolerance belongs in both or the property test would no longer be independent verification.
 - `2026-12-19T11:30Z` [TOOL] **Merge-conflict note: this [DECISIONS] section had been missing
   everything from `2026-12-15T16:22Z` back to `2026-12-11T23:54Z` on this branch's copy of the
   file** - found while merging `feature/vpp-ingest` (post-#30+#31) into this branch and seeing a

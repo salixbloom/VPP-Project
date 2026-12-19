@@ -24,6 +24,7 @@ public sealed class DependencyRuleTests
     private static readonly Assembly SimHost = typeof(global::Sim.Host.AssemblyMarker).Assembly;
     private static readonly Assembly VppIngest = typeof(global::Vpp.Ingest.AssemblyMarker).Assembly;
     private static readonly Assembly VppFleet = typeof(global::Vpp.Fleet.AssemblyMarker).Assembly;
+    private static readonly Assembly VppDispatch = typeof(global::Vpp.Dispatch.AssemblyMarker).Assembly;
     private static readonly Assembly VppRules = typeof(global::Vpp.Rules.AssemblyMarker).Assembly;
     private static readonly Assembly MarketSim = typeof(global::Market.Sim.AssemblyMarker).Assembly;
     private static readonly Assembly Dashboard = typeof(global::Dashboard.AssemblyMarker).Assembly;
@@ -47,7 +48,7 @@ public sealed class DependencyRuleTests
         Assembly[] all =
         [
             Contracts, SimCore, SimGrid, SimWeather, SimCityBuilder,
-            SimHost, VppIngest, VppFleet, VppRules, MarketSim, Dashboard, ServiceDefaults,
+            SimHost, VppIngest, VppFleet, VppDispatch, VppRules, MarketSim, Dashboard, ServiceDefaults,
         ];
 
         foreach (Assembly assembly in all)
@@ -79,7 +80,7 @@ public sealed class DependencyRuleTests
         {
             TestResult result = Types.InAssembly(assembly)
                 .ShouldNot()
-                .HaveDependencyOnAny("Vpp.Ingest", "Vpp.Fleet", "Market.Sim", "Dashboard")
+                .HaveDependencyOnAny("Vpp.Ingest", "Vpp.Fleet", "Vpp.Dispatch", "Market.Sim", "Dashboard")
                 .GetResult();
 
             result.IsSuccessful.ShouldBeTrue(
@@ -162,6 +163,27 @@ public sealed class DependencyRuleTests
     }
 
     /// <summary>
+    /// Decision 0055: <c>Vpp.Dispatch</c> may reference <c>Vpp.Fleet</c> (it needs a device's
+    /// current state and registry entry to validate a proposed command) and <c>Contracts</c>, and
+    /// nothing else in the solution - no infrastructure, no <c>Vpp.Ingest</c>. The same reasoning
+    /// as <c>Vpp.Fleet</c>'s bar: a dispatch decision is a pure function of (registry, fleet
+    /// state, event history, proposed command), and an infrastructure dependency would be the
+    /// first step toward it no longer being one.
+    /// </summary>
+    [Fact]
+    public void VppDispatch_references_nothing_but_contracts_and_fleet()
+    {
+        TestResult result = Types.InAssembly(VppDispatch)
+            .ShouldNot()
+            .HaveDependencyOnAny(
+                "Sim.Core", "Sim.Grid", "Sim.Weather", "Sim.CityBuilder", "Sim.Host",
+                "Vpp.Ingest", "Market.Sim", "Dashboard", "ServiceDefaults")
+            .GetResult();
+
+        result.IsSuccessful.ShouldBeTrue(Explain(result));
+    }
+
+    /// <summary>
     /// Record 0033 permits <c>Vpp.Ingest</c> to reference <c>ServiceDefaults</c>. That carve-out
     /// is only sound while <c>ServiceDefaults</c> stays pure infrastructure: if it ever referenced
     /// <c>Sim.Core</c>, the VPP side would depend on the simulation transitively and
@@ -184,7 +206,7 @@ public sealed class DependencyRuleTests
             .HaveDependencyOnAny(
                 "Contracts",
                 "Sim.Core", "Sim.Grid", "Sim.Weather", "Sim.CityBuilder", "Sim.Host",
-                "Vpp.Ingest", "Vpp.Fleet", "Market.Sim", "Dashboard")
+                "Vpp.Ingest", "Vpp.Fleet", "Vpp.Dispatch", "Market.Sim", "Dashboard")
             .GetResult();
 
         result.IsSuccessful.ShouldBeTrue(Explain(result));
