@@ -264,6 +264,31 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
   over it with a longer per-test timeout. Neither failing test, nor `ClockSubscriber`/
   `RegistrySubscriber`/the shared broker fixture, was touched by the 2.4 work on this branch -
   all three were built in #32/#33.
+- `2026-12-19T19:55Z` [TOOL] **CORRECTION to the entry above: sequencing the CI steps was not
+  the fix, only a partial one.** Pushed the EndToEnd/Integration step split, which DID make
+  `EndToEnd` pass cleanly on its own - but the very next CI run still failed the identical
+  `ClockSubscriber_tracks_the_latest_broadcast_sim_time`, running `Integration` alone with
+  nothing else sharing the job. Root cause was narrower than first diagnosed: `Integration.Tests`
+  has two named xunit collections (`mosquitto`: `DispatchIntegrationTests`,
+  `FleetStateIntegrationTests`, `IngestPipelineTests`, `MqttRoundTripTests`; `timescale`:
+  `IngestStorageTests`, `TimescaleFixtureTests`), and xunit parallelizes DIFFERENT collections by
+  default even within one process - so both collections' Docker fixtures (plus the extra ad-hoc
+  `TimescaleFixture`s a couple of tests start inline) could start at the same moment, inside
+  `Integration.Tests` alone, with no `EndToEnd` involved at all. Fixed with
+  `[assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]` in a new
+  `tests/Integration.Tests/AssemblyInfo.cs`, forcing every collection in this assembly fully
+  serial. **Finding the right attribute took real digging**: `CollectionBehaviorAttribute
+  .DisableTestParallelization` (the "normal" xunit v2-era answer) exists in xunit.v3.core 4.0.4
+  but is `[Obsolete(..., error: true)]` - a hard compiler error, not suppressable via `#pragma
+  warning disable` (CS0619 from an `error: true` Obsolete is not a warning). Its own message
+  points at `ParallelizationAttribute.Mode`, but that type is NOT in `xunit.v3.core`'s public
+  surface by name lookup - found it only by writing a throwaway probe console app
+  (`dotnet run` against the real NuGet package, reflecting over the loaded assembly) rather than
+  guessing further; it lives in `Xunit.v3.ParallelizationAttribute`, a different namespace than
+  the ubiquitous `Xunit` one every test file already uses. Verified locally: all 19
+  `Integration` tests pass serialized (48s vs ~11s parallel - an accepted cost, not a regression,
+  since these tests are already understood to be slow), `dotnet format --verify-no-changes`
+  clean. Awaiting the next CI run on PR #34 to confirm.
 - `2026-12-19T12:40Z` [TOOL] **`FacilitySnapshot`'s seven fields with no direct `Contracts`
   counterpart were mapped by checking `Sim.Core`, not assumed** - see decision
   [0056](../docs/decisions/0056-eligibility-engine.md). The one that mattered: grepped
