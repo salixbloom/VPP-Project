@@ -1,0 +1,349 @@
+# Spokane VPP — Plan: Phases 2–5 (simplified)
+
+**Status:** Phases 0 and 1 are complete. Phase 2 step 2.0 (the versioned `RulesProfile`, both profiles, eligibility rules) is complete and tested. **2.1–2.8 are not started** — no ingest pipeline, fleet state, registry, eligibility engine wiring, pooling, dispatcher or closed loop exist yet; `src/Vpp.Ingest` and `src/Market.Sim` are still the Phase-0 stubs. See `.agent/CONTINUITY.md` for the authoritative state.
+
+What's left is building the rest of the VPP core, then connecting it to a market, settling the money, showing it on a dashboard, and running the studies. This plan keeps each piece as simple as it can be while still producing believable results.
+
+---
+
+## Scope rules — read before writing code
+
+1. **BAAJA is settled for this plan, not a research target.** 2.0 already did the statute/legal-analysis work and recorded it in [0052](docs/decisions/0052-enacted-baaja-2108.md); `RulesProfile` encodes the result. Don't reopen that research for Phases 2.1–5 — treat the rules below (and the ones already in `RulesProfile`) as given, and change a number rather than re-deriving it from the statute. A genuinely new rule question that 0052 doesn't cover gets the simplest reasonable reading (rule 3 below), not a research pass.
+2. **Default rules** (already in `RulesProfile` config; change a number if needed, never block on one):
+
+   | Rule | Default |
+   |---|---|
+   | Minimum per device | 5 kW |
+   | Minimum per pool | 100 kW |
+   | Maximum response time | 15 minutes |
+   | Markets a pool can sell into | energy, capacity, reserves |
+   | Double payment | a device can't be paid twice for the same service in the same interval |
+   | Smart thermostats eligible | config flag, default on |
+
+3. **Ambiguity → simplest reasonable choice.** Pick it, add a one-line `TODO`, keep going. If it's cheap, make it a config flag.
+4. **Simplest version first.** Build the simple version, prove it with tests, and only upgrade when a test or a study shows the simple version isn't good enough.
+5. **No compliance paperwork.** No certification reports, legal audit trails or regulatory filings. The ledger records what happened; that's enough.
+6. **Testing stays heavy.** Tests prove the system *works*: physics is right, money adds up, delivery matches commitments, results are reproducible. They don't need to prove legal fidelity or cite sections of anything.
+7. **2.0's code is fine as is.** `Vpp.Rules` carries more regulatory detail (reason codes, probe-verified theory data, the `DeliveryTest`/preemption nuance in 0052) than this plan's "simplest version first" rule would have produced from scratch. Leave it; don't extend it; don't strip it down to match the lighter style below.
+
+---
+
+## Decisions
+
+- **Two rules profiles, same city.**
+  - `SpokaneToday`: no wholesale market. The utility calls peak events and pays customers a flat rate for energy delivered.
+  - `RtoBaaja2108`: Spokane inside a PJM-style market where pools can sell energy, capacity and reserves.
+  - The difference between the two runs is the "value of market access" result.
+- **PJM-style market.** Spokane is a price-taker: the VPP's bids never move prices.
+- **Prices:** start with PJM historical prices replayed as-is. Once the full loop works, add a Mid-C-anchored engine so stress days line up with Spokane's weather. Everything else is optional (see [Later](#later--optional)).
+- **Data:** PJM historical prices (energy, reserves, capacity auction results), Mid-C daily on-peak prices (EIA wholesale data), Avista's retail rate (EIA-861). Raw downloads are git-ignored.
+
+---
+
+## Testing additions
+
+Everything from PLAN.md's testing strategy still applies. These phases lean on:
+
+| Category | What it proves |
+|---|---|
+| `Regulatory` | Already live from 2.0 (47 tests). Each rule's test names the rule it encodes; 2.1–2.8 extend this as eligibility wires into ingest, pooling and dispatch — exercised through the engine, not just the config |
+| `Financial` | Money is conserved exactly: market payments in = customer payments + VPP share + penalties, every interval |
+| `Oracle` | What the VPP believes and what it settled match what actually happened in the sim |
+| `Chaos` | With faults turned up, the VPP never commits what it can't deliver and never breaks an owner's terms |
+| `ClosedLoop` | Fixed-seed runs of sim → VPP → market → settlement produce the recorded results |
+| `Backtest` | Forecasts are accurate and well calibrated over a simulated year |
+| `Load` | Throughput and latency hold at 100,000 and 1,000,000 homes |
+
+Rules:
+
+- **Money is `decimal`.** Never `double` in a money path.
+- **The VPP never reads sim internals.** Only oracle tests compare VPP state with sim truth.
+- **The ledger is append-only.** Corrections are new entries.
+- **Fixed seeds everywhere;** golden results only change with an explicit update and a note in the PR.
+
+---
+
+## Phase 2 — VPP core
+
+Goal: a VPP server that operates the simulated fleet in a closed loop: tracking state, checking eligibility, building pools and dispatching devices. No markets yet; dispatch targets come from a scripted test driver.
+
+### 2.0 Rules ✅ complete
+
+`RulesProfile` (`src/Vpp.Rules`), both profiles, facility/aggregation eligibility, market/compensation/utility-duty rules. Verified against the enacted §2108 text (cross-checked via two law-firm analyses, not the primary source — see [0052](docs/decisions/0052-enacted-baaja-2108.md)). Probe-verified: removing the 5 MW ceiling, the staleness guard or the interconnection duty each breaks tests, not just coincidentally passes them. 69 tests, all green.
+
+### 2.1 Ingest ✅ complete (on `feature/vpp-ingest`, unmerged)
+
+- [x] MQTT subscriber → `System.Threading.Channels` → TimescaleDB, batched writes.
+- [x] Sequence-gap detection per region, exposed as metrics.
+- [x] Separate paths for operational telemetry (`TelemetryBatch`) and settlement data (`MeterInterval`).
+- [x] Backpressure: bounded channels report lag rather than drop data.
+
+**Tests:** gap detection on missing/duplicate/out-of-order sequence numbers (pure, table-driven); every reading stored exactly once under any batch interleaving (a concurrency test against a real channel); real Mosquitto/TimescaleDB integration, including the full subscriber-to-database wiring, not just the store layer. **Not done:** `Load` at 100,000 and 1,000,000 homes — NBomber isn't wired into this project yet.
+
+Built on a separate branch (`feature/vpp-ingest`, cut from `develop` before this branch's 2.0 work existed, head `4969ebd`) because it needed none of 2.0's rules and the two were developed in parallel. See decision [0053](docs/decisions/0053-ingest-storage-and-backpressure.md) on that branch and its own `CONTINUITY.md`. The two branches are reconciled in documentation (neither contradicts the other) but not yet in git history; both are open for merge into `develop` independently. This file does not exist on `feature/vpp-ingest`, so it will need to arrive there via the normal merge from `develop` once this branch lands.
+
+### 2.2 Fleet state ✅ complete (on `feature/vpp-fleet-state`, unmerged)
+
+- [x] Per-device state: last reading, timestamp, freshness, confidence.
+- [x] Confidence decays as readings age (per-device-type rate); never frozen at a stale value.
+- [x] Rebuild from TimescaleDB on restart.
+
+**Tests:** decay on schedule, reset on fresh reading; availability never exceeds device rating (a deterministic sweep, not a randomized property test — no property-testing library here, and `System.Random` is CA5394 even seeded); restart rebuilds state from a real database. **Not done:** the `Oracle` test (estimated available kW per pool within tolerance of the sim's truth) — there are no pools yet; that's 2.5's job, and the Oracle check belongs there once pools exist.
+
+Built on `feature/vpp-fleet-state`, stacked on `feature/vpp-ingest` (PR #31, unmerged — fleet state needs 2.1's ingest and schema). See decision [0054](docs/decisions/0054-fleet-state-decay-and-registry.md) on that branch and its own `CONTINUITY.md`. `src/Vpp.Fleet` is a new project held to the same Contracts-only architecture bar as `Vpp.Rules`.
+
+### 2.3 Device registry and enrollment ✅ partial, complete for what's representable (on `feature/vpp-dispatcher`, unmerged)
+
+- [x] Registry from `DeviceInfo`: type, ratings, grid location (2.2's `DeviceRegistry`, extended with home→circuit resolution).
+- [~] Enrollment terms as hard constraints: reserve floor and event-count/duration limits are enforced; **comfort band and EV deadline are not — `DeviceInfo` carries no such fields at all**, so neither is representable yet, not merely unenforced.
+- [x] Opt-out/override removes the device immediately and records the event — but only discoverable reactively via a `DispatchAck` rejection, which needed a dispatcher to exist first (see 2.6 below).
+
+**Tests:** property test — no dispatch ever violates an enrollment term, via a deterministic sweep independently re-deriving each bound (no property-testing library here); opt-out from a real ack excludes the device from the next dispatch (real-broker integration test). **Not done:** the `Chaos` variant (needs 2.5's pools) and "registry updates propagate to eligibility and pools" (2.4/2.5 don't exist yet).
+
+### 2.4 Eligibility engine — not started
+
+- [ ] Evaluates every device against the active `RulesProfile`, continuously, as state and freshness change.
+- [ ] Reason codes for why a device is or isn't eligible.
+
+**Tests:** `Regulatory` — every rule exercised through the engine, not just the config; eligibility is a pure function of (state, freshness, profile); staleness loses and regains eligibility at the configured point; every ineligible device has a reason code.
+
+### 2.5 Pooling — not started
+
+- [ ] Group eligible devices into pools ≥ 100 kW, respecting circuit limits and `GridConstraint`.
+- [ ] Rebalance on join/drop/stale; keep pools stable when possible.
+- [ ] Flag pools at risk of falling below 100 kW.
+
+**Tests:** every pool meets the minimum, no device in two pools; no pool's capacity exceeds its circuit's headroom; losing devices triggers rebalance or at-risk flag; adding devices never reduces pooled capacity (metamorphic); pools stay valid under heavy dropout (`Chaos`).
+
+### 2.6 Dispatcher (rule-based) ✅ minimal, built early to unblock 2.3 (on `feature/vpp-dispatcher`, unmerged)
+
+- [x] Input: "deliver X kW" via `POST /dispatch` (the scripted driver; market in Phase 3). No pool (2.5 doesn't exist) — the caller names devices directly.
+- [ ] Split the target by availability, state of charge, comfort headroom, response time — not done; there's no pool to split across yet.
+- [x] Track acks; a rejection due to occupant override is recorded and excludes the device from future dispatch. **Not done:** backfill shortfalls from reserve devices, release at event end, ramp coordination.
+
+Built out of plan order: reading `dispatch.proto` while starting 2.3 found that occupant override is only ever discoverable via a `DispatchAck` rejection, so 2.3's opt-out handling had nothing to react to without this. See decision [0055](docs/decisions/0055-dispatcher-and-enrollment-enforcement.md) on `feature/vpp-dispatcher`.
+
+**Tests:** commanded power never exceeds a device's nameplate or reserve floor (property, deterministic sweep); real-broker integration test confirms a published command reaches the right circuit topic. **Not done:** allocation-sums-to-target, backfill-on-rejection, `Oracle`/`Chaos` variants — all need a pool or a real target split, neither of which exist yet.
+
+### 2.7 Utility constraints — not started
+
+- [ ] Respect `GridConstraint`: no dispatch worsens a constrained circuit.
+- [ ] Log every utility veto with its reason.
+
+**Tests:** dispatch on a constrained circuit is reduced/rerouted; `Oracle` — no circuit exceeds its rating because of VPP dispatch.
+
+### 2.8 Closed loop — not started
+
+- [ ] Wire sim → ingest → state → eligibility → pools → dispatcher → `DispatchCommand` → sim, through Aspire.
+- [ ] Scripted test driver issues dispatch targets on a schedule or from scenario files.
+
+**Tests:** `ClosedLoop` — fixed-seed scenarios (normal day, peak event, comms outage mid-event) give recorded outcomes; full Aspire app runs a short scenario healthy end to end; determinism across runs.
+
+### Phase 2 done when
+
+- [x] Rules verified against the enacted text and encoded in versioned profiles (2.0).
+- [ ] The VPP operates the full Spokane fleet in a closed loop with the sim.
+- [ ] Oracle tests show belief and delivery accuracy within targets.
+- [ ] Chaos tests pass with zero enrollment-term violations and no over-promising.
+- [ ] All Phase 2 tests green in CI.
+
+---
+
+## Phase 3 — Market and money
+
+Goal: the VPP forecasts what it can deliver, bids into a simple market, gets dispatched, and every dollar is settled correctly, under both profiles.
+
+### 3.1 Price data and replay engine
+
+- [ ] Download scripts for PJM historical prices: day-ahead hourly energy, real-time 5-minute energy, reserves, and capacity auction clearing prices.
+- [ ] Normalize into one internal format: product, interval start, interval length, price (`decimal`).
+- [ ] `IPriceEngine` interface with one implementation: `HistoricalReplay`.
+- [ ] Stress flag: mark the highest-price intervals (top N hours per season, configurable) as stress events. Capacity commitments get tested during these.
+
+**Tests:**
+- [ ] Parsers handle the real files, including missing intervals and daylight-saving days.
+- [ ] Replay returns exactly the stored prices.
+- [ ] Normalized series have no gaps or overlaps.
+- [ ] Stress flagging picks the expected intervals on a hand-built price series.
+
+### 3.2 Market sim
+
+Keep it to four products:
+
+| Product | How it works |
+|---|---|
+| Day-ahead energy | Hourly bids (kW, price); accepted if bid price ≤ clearing price |
+| Real-time energy | 5-minute deviations from day-ahead settled at the real-time price |
+| Capacity | VPP commits kW for the season and is paid the auction price; during stress events it must deliver, with a flat $/kW penalty for any shortfall |
+| Reserves | VPP offers kW of standby; paid per kW-hour available; must deliver within 15 minutes when called |
+
+- [ ] Bids, awards and dispatch instructions as new `Contracts` messages.
+- [ ] Measure delivery from `MeterInterval` data against a baseline (the home's own recent average for that hour; keep it simple).
+- [ ] Settlement statement per product per interval.
+
+**Tests:**
+- [ ] Acceptance and rejection at, below and above the clearing price.
+- [ ] The market never awards more than was bid.
+- [ ] Shortfall during a stress event produces exactly the configured penalty.
+- [ ] Delivery measurement is correct on hand-built meter data.
+- [ ] `Financial`: settlement statements reconcile exactly with awards and measured delivery.
+- [ ] New messages round-trip and pass backward-compatibility checks.
+
+### 3.3 `SpokaneToday` program
+
+- [ ] Utility calls peak events (the same stress flag, or its own load threshold).
+- [ ] Pays customers a flat $/kWh for energy delivered during events (config value).
+- [ ] No wholesale market access in this profile.
+
+**Tests:**
+- [ ] Events fire on the configured trigger.
+- [ ] Payments = delivered energy × rate, exactly.
+- [ ] Switching profiles on the same seed changes only the market layer: sim physics up to the first dispatch is identical.
+
+### 3.4 Availability forecast (simple)
+
+- [ ] For each pool and hour of the next day: a P50 and a P90 estimate of deliverable kW.
+- [ ] Baseline method: recent history for the same hour and day type, adjusted for forecast temperature, minus the observed override/opt-out rate.
+- [ ] Commitments use P90 (conservative).
+
+**Tests:**
+- [ ] `Backtest`: over a simulated year, P90 is exceeded about 90% of the time and error is within target.
+- [ ] Forecasts never exceed the total rating of eligible devices.
+- [ ] More devices offline or worse weather never increases the forecast.
+
+### 3.5 Bidding (rule-based first)
+
+- [ ] Capacity: commit the season's P90 availability during stress hours, minus a safety margin (config).
+- [ ] Reserves: offer remaining P90 headroom in hours not committed elsewhere.
+- [ ] Energy: charge batteries in the cheapest forecast hours, discharge in the most expensive, within state-of-charge, comfort and EV-deadline limits.
+- [ ] Upgrade to an OR-Tools optimizer only if studies show the rules leave meaningful money on the table.
+
+**Tests:**
+- [ ] Every bid respects device limits, state-of-charge limits, comfort bands, EV deadlines and circuit headroom (property test, checked independently of the bidder).
+- [ ] Total committed kW never exceeds the P90 forecast.
+- [ ] Higher prices for a product never reduce the quantity offered into it.
+- [ ] Higher penalties never increase committed capacity.
+
+### 3.6 Settlement ledger
+
+- [ ] Append-only ledger: device, service, interval, amount (`decimal`).
+- [ ] Customer share vs VPP share (config percentage).
+- [ ] Net metering as a per-device flag with the retail rate from EIA-861.
+- [ ] Double-payment check: a net-metered device isn't paid wholesale energy for the same interval. It can still earn capacity and reserves.
+
+**Tests:**
+- [ ] `Financial`: money conservation, every interval, exactly.
+- [ ] A net-metered battery earns capacity and reserve revenue but not wholesale energy revenue for the same interval.
+- [ ] Property: no device is ever paid twice for the same service in the same interval.
+- [ ] No code path updates or deletes ledger rows.
+- [ ] Golden: a fixed scenario produces an identical ledger, entry by entry.
+- [ ] Restart mid-interval leaves no duplicate or missing entries.
+
+### 3.7 Full loop
+
+- [ ] Sim → VPP (forecast → bids) → market → awards → dispatch → sim → meter data → settlement.
+- [ ] Runs under both profiles.
+
+**Tests:**
+- [ ] `ClosedLoop`: fixed-seed scenarios under each profile produce the recorded outcomes and ledgers.
+- [ ] `Oracle`: energy and capacity settled match what the sim actually delivered.
+- [ ] `Chaos`: under heavy faults, penalties rise but commitments never exceed the forecast.
+
+### 3.8 Mid-C-anchored prices
+
+Only after 3.7 works.
+
+- [ ] `NorthwestAnchored` engine: take PJM's hourly and 5-minute price shape and scale each day so its on-peak average matches Mid-C's daily on-peak price.
+
+**Tests:**
+- [ ] Each day's on-peak average equals Mid-C's value.
+- [ ] The VPP commits less capacity or bids differently on Mid-C stress days than on ordinary days (metamorphic).
+
+### Phase 3 done when
+
+- [ ] The full loop runs under both profiles with replay and Mid-C-anchored prices.
+- [ ] Money is conserved exactly in every test scenario.
+- [ ] Forecast backtests pass.
+- [ ] All Phase 3 tests green in CI.
+
+---
+
+## Phase 4 — Dashboard
+
+Goal: a Blazor dashboard that shows the system live and in replay.
+
+- [ ] SignalR hub with server-side downsampling so clients get updates at a fixed rate.
+- [ ] WebGL map (MapLibre or deck.gl through JS interop) of every home, colored by net load, dispatch status or circuit stress.
+- [ ] Views:
+  - Fleet: available kW by service, eligible vs not
+  - Events: dispatch target vs delivered
+  - Forecast vs actual
+  - Money: revenue, penalties, customer payments
+  - System health: throughput, lag
+- [ ] Replay: scrub through a stored run.
+- [ ] Controls: start, pause, change speed, inject an event (heat spike, comms outage).
+
+**Tests:**
+- [ ] bUnit: each component renders correctly for normal and edge-case data (empty fleet, all devices stale).
+- [ ] Displayed totals equal the API's totals.
+- [ ] Playwright: the map renders 100,000 homes and stays responsive with live updates.
+- [ ] Playwright: replay and controls work.
+- [ ] Integration: injected events take effect in the sim at the right sim time.
+- [ ] `Load`: several open dashboards don't slow ingest or dispatch.
+
+### Phase 4 done when
+
+- [ ] All views work live and in replay at full Spokane scale.
+- [ ] All Phase 4 tests green in CI.
+
+---
+
+## Phase 5 — Scale and studies
+
+### 5.1 Scale runs
+
+- [ ] Full loop at 10,000, 100,000 and 1,000,000 homes.
+- [ ] Graph latency (ingest lag, dispatch latency, settlement time) against fleet size.
+- [ ] One simulated year at speed under each profile.
+
+**Tests:**
+- [ ] `Load`: latency targets met at each scale.
+- [ ] The year run: stable memory, money conserved, oracle accuracy holds.
+
+### 5.2 Study runner
+
+- [ ] A study = scenario × profile × price engine × parameter sweep × seeds.
+- [ ] Output summary statistics with ranges across seeds.
+- [ ] Every result reproducible from a study ID and commit hash.
+
+**Tests:**
+- [ ] Rerunning a study from its ID and commit gives identical outputs.
+
+### 5.3 Headline studies
+
+- [ ] **Value of market access:** `SpokaneToday` vs `RtoBaaja2108`, at several battery adoption levels.
+- [ ] **June 2021 heat dome:** how much peak load could the VPP have covered?
+- [ ] **January 2024 cold snap:** can coordinated recovery avoid the backup-heat spike after setbacks?
+- [ ] **Firm capacity:** kW the fleet can reliably hold for four hours vs nameplate.
+
+### 5.4 Write-up
+
+- [ ] Short results report: method, assumptions, results as comparisons and ranges (not single-number predictions), limitations.
+
+### Phase 5 done when
+
+- [ ] Scale runs meet targets at all three sizes.
+- [ ] The four headline studies are done, reproducible and written up.
+
+---
+
+## Later / optional
+
+Only if a study needs it or there's time:
+
+- More price engines: analog stress events, a supply-curve model, WEIM real-time prices for Avista's area
+- OR-Tools bid optimizer
+- ML forecasting (only if it beats the baseline)
+- A frequency-regulation product
+- An active utility agent; competing VPPs
+- Adapters for real device protocols (OpenADR 3, IEEE 2030.5)
