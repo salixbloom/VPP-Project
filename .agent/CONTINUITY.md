@@ -3,13 +3,29 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** **`PLAN.md` Phase 0 COMPLETE; 1.1-1.5 merged** (1.4's base-load data item
-partial). **ENGINE WIRING on `feature/engine-wiring`** - the integration 1.3 deferred to 1.4 and
-1.4 deferred again is now DONE: steps 3 and 5 are live, so the engine actually runs the thermal
-model and four of the five device models rather than aggregating injected numbers. 364 push-tier
-tests green (1 skipped), plus 8 Integration/EndToEnd. 24 projects.
-**Next unstarted PLAN item is 1.6** (occupants), which is also what unblocks the last gaps: the EV
-charger needs arrival/departure sessions, and hot-water draws and internal gains are still zero.
+**Current state (corrected `2026-12-19` - the paragraph below had gone stale since roughly PR #24
+and was not re-derived from history; it is rewritten from what is actually true now, checked
+against `git log`, not assumed):** **`PLAN.md` Phase 0 and Phase 1 are COMPLETE on `develop`** at
+`24dcde4` (PR #29, "Close out Phase 1 acceptance"). **`PLAN-phase2.md` Phase 2 step 2.0 (the
+versioned `RulesProfile`, both BAAJA §2108 rules profiles) is COMPLETE but UNMERGED**, on
+`feature/phase-2-rules` (open as PR #30 into `develop`) - that branch's own `.agent/CONTINUITY.md`
+copy is the current record for 2.0; this copy does not have it because this worktree was cut
+straight from `develop`, which predates it.
+
+**This worktree (`feature/vpp-ingest`, also cut from `develop` at `24dcde4`) now has 2.1
+(ingest) built and tested - see the dated `[PROGRESS]`/`[DECISIONS]` entries below and decision
+[0053](../docs/decisions/0053-ingest-storage-and-backpressure.md).** `PLAN-phase2.md` itself does
+not exist on this branch (only on `feature/phase-2-rules`), so its 2.1 checkboxes cannot be ticked
+here - that has to happen once the two branches converge (either order: `feature/phase-2-rules`
+merges first and this branch rebases onto it, or vice versa). **Flag for whoever reconciles this:
+three divergent copies of this file exist right now** - `develop`'s (stale, ~PR #24), this one, and
+`feature/phase-2-rules`'s (most current, includes 2.0 and a `PLAN-phase2.md` correction) - and none
+has been merged into another. Do not trust any single copy's "Current state" paragraph as the
+whole truth until that reconciliation happens.
+
+**No unrelated regression from the above**: Phase 0/1's prior content (1.1-1.5 engine wiring,
+occupants, etc.) is unchanged by any of this and is omitted here only because it is superseded by
+the Phase 1 completion line above, not because it was re-verified line by line.
 **No REQUIRED USER ACTION is open.** The dev-certificate item is closed: the owner ran
 `dotnet dev-certs https --trust`, and `dotnet run --project src/AppHost` no longer hangs at
 "Trusting certificates...".
@@ -29,6 +45,12 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 
 ## [PLANS]
 
+- `2026-12-19T07:30Z` [CODE] **Supersedes every stale "next unstarted item" entry below** (they
+  stop around `PLAN.md` 0.3; Phase 0 and 1 are long complete on `develop`, see "Current state").
+  On this branch (`feature/vpp-ingest`), 2.1 is done (see [DECISIONS]); **next unstarted item is
+  `PLAN-phase2.md` 2.2 (fleet state)** - per-device freshness/confidence decay, rebuild from
+  TimescaleDB on restart. 2.2 can read `device_readings` directly once this branch's schema lands
+  somewhere both branches share.
 - `2026-12-09T01:54Z` [USER] Scope is `PLAN.md` Phase 0 (Foundations) and Phase 1 (Simulation).
   Later phases — VPP server, market/settlement, dashboard, scale proof — are out of scope but must
   plug in without rework.
@@ -44,6 +66,44 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   a `.proto` and `buf.yaml` exist.
 
 ## [DECISIONS]
+
+- `2026-12-19T07:30Z` [CODE] **2.1 (ingest) built: Channels pipeline, batched TimescaleDB writes,
+  gap detection, backpressure - see [0053](../docs/decisions/0053-ingest-storage-and-backpressure.md).**
+  Two hypertables (`device_readings`, `meter_intervals`) partitioned on sim time via `by_range` on
+  a plain bigint column with a numeric chunk interval - **verified against a real TimescaleDB
+  2.17.2 container**, not just docs, because the official `by_range` examples are all timestamp
+  columns. `GapDetector` (pure, `tests/Vpp.Ingest.Tests/GapDetectorTests.cs`, 18 cases) classifies
+  each circuit's next sequence as Normal/Gap/Duplicate/OutOfOrder - correct because decision 0048
+  already established every circuit publishes every interval including empty ones, so the next
+  sequence is always exactly `last + 1`. `BatchDrain<TRow>` (generic, Docker-free) drains a bounded
+  `IngestChannel<T>` (capacity 50,000, `BoundedChannelFullMode.Wait` - the backpressure point) into
+  500-row/200ms batches; a concurrency test with 8 producers interleaving 2,400 writes against a
+  real channel + fake store confirms "every reading stored exactly once under any interleaving"
+  (PLAN-phase2.md 2.1's own wording). `TelemetrySubscriber` (extended, not replaced - keeps Phase
+  0.6's `IngestState`/`/stats` contract intact, confirmed by rerunning `EndToEnd.Tests` green) and a
+  new `MeterSubscriber` feed separate channels/stores for operational vs settlement data, per the
+  plan's "separate paths" requirement. Stores upsert via `unnest(...) ON CONFLICT DO NOTHING`
+  keyed on the data's own business key, not `COPY` - simpler, and COPY cannot express the conflict
+  handling retried QoS-1 deliveries need; upgrade to COPY only if a Load test shows unnest is the
+  bottleneck (not measured - Load tests at 100k/1M homes are NOT done, see below).
+- `2026-12-19T07:30Z` [TOOL] **Real-container verification found and fixed a test-harness bug, not
+  a production one.** `IngestStorageTests`' per-test schema isolation set `search_path` to only the
+  test's own schema, which made `by_range`/`create_hypertable` (living in `public`) unresolvable -
+  `function by_range(unknown, integer) does not exist`. Fixed by keeping `public` on the search
+  path alongside the test schema; `TimescaleSchema.cs` itself was never wrong. Caught by actually
+  running against Docker (had to start Docker Desktop first - it was not running), not by review.
+  A separate `IngestPipelineTests` assembles the real `TelemetrySubscriber`/`MeterSubscriber`/
+  writer services by hand (not through DI) against a real Mosquitto + real TimescaleDB and proves
+  one published `TelemetryBatch` and `MeterBatch` actually land as rows - the one test in this
+  increment that exercises the full wiring rather than a layer in isolation. All 15
+  `Integration.Tests`, all 3 `EndToEnd.Tests`, and 503 Docker-free solution tests green throughout;
+  `dotnet format --verify-no-changes` clean.
+- `2026-12-19T07:30Z` [CODE] **NOT done, stated rather than left to be discovered later:** Load
+  tests at 100,000/1,000,000 homes (PLAN-phase2.md 2.1's own requirement) were not attempted this
+  session - out of scope for the time available, and NBomber is not yet wired into this project at
+  all. The `unnest`-upsert-vs-`COPY` tradeoff in 0053 is explicitly provisional until one runs.
+  2.2-2.8 (fleet state, registry, eligibility, pooling, dispatcher, utility constraints, closed
+  loop) remain entirely unstarted.
 
 - `2026-12-10T19:30Z` [CODE] **Nightly ran for the first time with all jobs enabled, and mutation
   failed - my bug, twice over.** The full test suite, the full benchmark run and the `docker info`

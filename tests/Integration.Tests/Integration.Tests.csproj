@@ -3,6 +3,7 @@
     <ProjectReference Include="..\..\src\Contracts\Contracts.csproj" />
     <ProjectReference Include="..\..\src\ServiceDefaults\ServiceDefaults.csproj" />
     <ProjectReference Include="..\..\src\Sim.Host\Sim.Host.csproj" />
+    <ProjectReference Include="..\..\src\Vpp.Ingest\Vpp.Ingest.csproj" />
     <ProjectReference Include="..\Tests.Shared\Tests.Shared.csproj" />
   </ItemGroup>
   <ItemGroup>

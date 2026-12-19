@@ -11,16 +11,25 @@ using MQTTnet.Formatter;
 using MQTTnet.Packets;
 using OpenTelemetry.Context.Propagation;
 using ServiceDefaults;
+using Vpp.Ingest.Pipeline;
+using Vpp.Ingest.Storage;
 
 namespace Vpp.Ingest;
 
 /// <summary>
-/// Subscribes to simulated telemetry and records what arrived (<c>PLAN.md</c> 0.6). This is the VPP
-/// side of the pipeline the phase exists to prove: it sees MQTT messages and protobuf bytes, and
-/// nothing else.
+/// Subscribes to simulated telemetry, the VPP side of operational telemetry (<c>PLAN.md</c> 0.6,
+/// 2.1): MQTT messages and protobuf bytes only, nothing from the simulation assemblies.
 /// <para>
 /// Record 0033 permits the <c>ServiceDefaults</c> reference; the simulation assemblies remain
 /// forbidden, which is why this class reconstructs state from messages rather than reading it.
+/// </para>
+/// <para>
+/// <see cref="IngestState"/> keeps the 0.6 in-memory counters the end-to-end test reads over
+/// <c>/stats</c>; decision 0053 adds the durable path alongside it rather than replacing it -
+/// enqueueing onto <paramref name="channel"/> (see constructor) for <see
+/// cref="TelemetryWriterService"/> to batch-write to TimescaleDB, plus this stream's own
+/// <see cref="GapDetector"/> (not shared with <c>MeterSubscriber</c>'s - decision 0048 keeps
+/// telemetry and meter sequences independent per circuit).
 /// </para>
 /// </summary>
 internal sealed partial class TelemetrySubscriber : BackgroundService
@@ -34,26 +43,47 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
         Meter.CreateCounter<long>("vpp.readings_received", "readings", "Device readings received");
     private static readonly Counter<long> MalformedPayloads =
         Meter.CreateCounter<long>("vpp.malformed_payloads", "payloads", "Payloads that failed to parse");
+    private static readonly Counter<long> SequenceGaps =
+        Meter.CreateCounter<long>("vpp.telemetry.sequence_gaps", "gaps", "Telemetry batches skipped, per decision 0053's GapDetector");
+    private static readonly Counter<long> MissingBatches =
+        Meter.CreateCounter<long>("vpp.telemetry.missing_batches", "batches", "Telemetry batches never received, summed across detected gaps");
+    private static readonly Counter<long> DuplicateBatches =
+        Meter.CreateCounter<long>("vpp.telemetry.duplicate_batches", "batches", "Telemetry batches delivered more than once");
+    private static readonly Counter<long> OutOfOrderBatches =
+        Meter.CreateCounter<long>("vpp.telemetry.out_of_order_batches", "batches", "Telemetry batches that arrived late but new");
 
     private const int MaxConnectAttempts = 30;
 
-    /// <summary>Subscribes to every circuit's telemetry: the stub does not know how many exist.</summary>
+    /// <summary>Subscribes to every circuit's telemetry: ingest does not know how many exist.</summary>
     private const string TelemetryWildcard = "sim/+/telemetry";
 
     private readonly ILogger<TelemetrySubscriber> _logger;
     private readonly IConfiguration _config;
     private readonly IngestState _state;
+    private readonly IngestChannel<DeviceReadingRow> _channel;
+    private readonly GapDetector _gapDetector = new();
+
+    // Set once at the top of ExecuteAsync. MqttApplicationMessageReceivedEventArgs carries no
+    // cancellation token of its own, and the channel write inside OnMessageAsync (the
+    // backpressure point) still needs one tied to the service's own lifetime rather than running
+    // unbounded.
+    private CancellationToken _stoppingToken;
 
     public TelemetrySubscriber(
-        ILogger<TelemetrySubscriber> logger, IConfiguration config, IngestState state)
+        ILogger<TelemetrySubscriber> logger,
+        IConfiguration config,
+        IngestState state,
+        IngestChannel<DeviceReadingRow> channel)
     {
         _logger = logger;
         _config = config;
         _state = state;
+        _channel = channel;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        _stoppingToken = stoppingToken;
         string host = _config["MQTT_BROKER_HOST"] ?? "localhost";
         int port = int.TryParse(_config["MQTT_BROKER_PORT"], out int p) ? p : 1883;
 
@@ -100,7 +130,7 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
         }
     }
 
-    private Task OnMessageAsync(MqttApplicationMessageReceivedEventArgs args)
+    private async Task OnMessageAsync(MqttApplicationMessageReceivedEventArgs args)
     {
         // Continue the publisher's trace rather than starting a new one. The context arrives in
         // MQTT 5 user properties because the publisher put it there - nothing about MQTT does this
@@ -119,7 +149,7 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
             // parser disagree - a bug, not bad input.
             MalformedPayloads.Add(1);
             LogUnexpectedTopic(topic);
-            return Task.CompletedTask;
+            return;
         }
 
         ReadOnlySequence<byte> sequence = args.ApplicationMessage.Payload;
@@ -134,7 +164,7 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
             // (a half-written retained message, a mismatched schema), and it must not kill ingest.
             MalformedPayloads.Add(1);
             LogMalformed(topic, payload.Length);
-            return Task.CompletedTask;
+            return;
         }
 
         activity?.SetTag("circuit.id", circuitId);
@@ -145,8 +175,47 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
         ReadingsReceived.Add(batch.Readings.Count);
         _state.Record(circuitId, batch, activity);
 
+        RecordGapOutcome(circuitId, batch.Sequence);
+
+        foreach (DeviceReading reading in batch.Readings)
+        {
+            // Backpressure lives here: a full channel makes this await wait rather than drop the
+            // reading or buffer it unboundedly (decision 0053).
+            await _channel.WriteAsync(
+                new DeviceReadingRow(
+                    reading.DeviceId,
+                    circuitId,
+                    reading.SimTimeSeconds,
+                    reading.PowerKw,
+                    reading.StateOfChargeFraction,
+                    reading.TemperatureC,
+                    reading.IsHeartbeat,
+                    reading.UnderDispatch),
+                _stoppingToken).ConfigureAwait(false);
+        }
+
         LogReceived(batch.Sequence, circuitId, batch.Readings.Count, batch.SimTimeSeconds);
-        return Task.CompletedTask;
+    }
+
+    private void RecordGapOutcome(uint circuitId, ulong sequence)
+    {
+        switch (_gapDetector.Observe(circuitId, sequence, out ulong missing))
+        {
+            case SequenceOutcome.Gap:
+                SequenceGaps.Add(1);
+                MissingBatches.Add((long)missing);
+                LogGap(circuitId, sequence, missing);
+                break;
+            case SequenceOutcome.Duplicate:
+                DuplicateBatches.Add(1);
+                break;
+            case SequenceOutcome.OutOfOrder:
+                OutOfOrderBatches.Add(1);
+                break;
+            case SequenceOutcome.Normal:
+            default:
+                break;
+        }
     }
 
     /// <summary>
@@ -213,6 +282,10 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Malformed payload on {Topic} ({ByteCount} bytes); dropped")]
     private partial void LogMalformed(string topic, int byteCount);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Gap on circuit {CircuitId}: sequence {Sequence} arrived, {Missing} batch(es) never seen")]
+    private partial void LogGap(uint circuitId, ulong sequence, ulong missing);
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Broker at {Host}:{Port} not ready (attempt {Attempt}): {Reason}")]
