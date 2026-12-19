@@ -66,6 +66,7 @@ contributor would otherwise have to reverse-engineer from config files.
 | [0049](0049-scenarios-and-checkpoints.md) | Scenario pacing, event branching and completed-step checkpoints |
 | [0050](0050-spokane-thermostat-profiles.md) | Households use ResStock thermostat profiles in Spokane |
 | [0051](0051-event-driven-household-calendars.md) | Scheduled device deadlines with one-second metering |
+| [0052](0052-enacted-baaja-2108.md) | Encode Section 2108 as enacted, not as drafted |
 
 ## Adding a record
 

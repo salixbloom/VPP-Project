@@ -3,13 +3,29 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Current state:** **`PLAN.md` Phase 0 COMPLETE; 1.1-1.5 merged** (1.4's base-load data item
-partial). **ENGINE WIRING on `feature/engine-wiring`** - the integration 1.3 deferred to 1.4 and
-1.4 deferred again is now DONE: steps 3 and 5 are live, so the engine actually runs the thermal
-model and four of the five device models rather than aggregating injected numbers. 364 push-tier
-tests green (1 skipped), plus 8 Integration/EndToEnd. 24 projects.
-**Next unstarted PLAN item is 1.6** (occupants), which is also what unblocks the last gaps: the EV
-charger needs arrival/departure sessions, and hot-water draws and internal gains are still zero.
+**Current state:** **PLAN.md Phase 0 and Phase 1 are COMPLETE on `develop`** at `24dcde4` (PR #29): all seven "Phase 1 done when" criteria ticked, zero unchecked boxes. **Phase 2 step 2.0 is COMPLETE** on `feature/phase-2-rules` (head `5f31deb`, open as **PR #30** into `develop`, no comments/reviews yet), with one bullet marked `[~]`: decision [0052](../docs/decisions/0052-enacted-baaja-2108.md) records three differences between enacted BAAJA §2108 and the September 30 draft, but the statute text itself was not read (see the UNCONFIRMED entry). `src/Vpp.Rules` holds the versioned `RulesProfile`, both profiles, facility and aggregation eligibility, and the market/compensation/utility-duty rules; **`tests/Vpp.Rules.Tests` is now 69 tests, solution-wide Docker-free 618 passing, 1 skipped** (grew from 65/605 after two follow-up commits — see the new [DECISIONS] entry on the interconnection duty). **2.1 (ingest) is COMPLETE, but on a sibling branch: `feature/vpp-ingest`** (cut from `develop` at `24dcde4`, head `4969ebd`, open as **PR #31** into `develop`). It does NOT include this branch's 2.0 rules work, nor does it have `PLAN-phase2.md` at all (that file only exists here, where `PLAN-phase2.md`'s 2.1 section now points back at it). See that branch's own `.agent/CONTINUITY.md` and decision [0053](../docs/decisions/0053-ingest-storage-and-backpressure.md) for what it built: a Channels pipeline, batched TimescaleDB writes (verified against a real container), gap detection, backpressure. **Decided: PR #30 and PR #31 merge into `develop` independently, in either order** — no code dependency between them, and the only file either touches is this one, a normal manual resolution whichever merges second; see the dated [DECISIONS] entry. **2.2 (fleet state) is also COMPLETE, on `feature/vpp-fleet-state`** (stacked on `feature/vpp-ingest`, open as **PR #32** targeting it). `src/Vpp.Fleet` (new project there, same strict architecture bar as `Vpp.Rules`): per-device confidence decay against the sim clock, confidence-weighted availability clamped to nameplate, restart rebuild from `device_readings`. See decision [0054](../docs/decisions/0054-fleet-state-decay-and-registry.md) there. **2.3 (partial) and a minimal 2.6 are also COMPLETE, on `feature/vpp-dispatcher`** (stacked on `feature/vpp-fleet-state`, open as **PR #33** targeting it) - built out of plan order after finding occupant override is only discoverable via a `DispatchAck` rejection, so 2.3's opt-out handling needed 2.6's dispatcher to exist first; see decision [0055](../docs/decisions/0055-dispatcher-and-enrollment-enforcement.md). 2.3 enforces reserve-floor and event-count/duration limits but NOT comfort band or EV deadline - `DeviceInfo` carries no such fields at all. 2.6 here is deliberately minimal: no pools, no `RulesProfile` eligibility, no ramp coordination or backfill. `src/Market.Sim` is still a bare stub (`AssemblyMarker.cs` only) everywhere. **2.4, 2.5, 2.7, 2.8 and the rest of 2.6 are unstarted** - 2.4 in particular is blocked on this branch's own `Vpp.Rules`/`RulesProfile` merging before the ingest/fleet/dispatch line can use it. Two partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance, whose requirement was re-anchored on measured demand rather than met). `PLAN-phase2.md`'s correction (no more false "Phase 2 complete" claim) is committed as `afdc5b4`, pushed. **This file has a gap: PRs #25-#29 (scenarios, ResStock validation, event engine, performance, acceptance) were done in other worktrees and never recorded here**; the entries below stop at #24. History retained:
+
+~~**Phase 0 and reference-engine Phases 1.1–1.12 are on develop** (1.4's
+base-load data item remains partial). Phase 1.9–1.11 merged through PR #23 as `f79a800`.
+Phases 1.6–1.8 merged through PR #24 as `fc31597`, and all three hosted CI jobs
+passed on both the PR and the develop push. The source checkout for the merge is
+`C:/Users/bloom/.codex/worktrees/spokane-inputs/VPP`. Its seed-1 city v3 package is in
+`data/cache/spokane-city/`. The individual feature worktrees and the former v2 package
+were preserved. The approved host shell reaches Docker Desktop Linux 28.1.1.
+Phase 1.12 squash-merged through PR #25 as `01f25ea`. Phase 1.13 started from that merge on
+the attached `feature/validation` worktree at `C:/Users/bloom/.codex/worktrees/validation/VPP`.
+Phase 1.13 passed all six historical checks with donor thermostat profiles. GitHub
+squash-merged PR #26 into `develop` as `dec9456` after all three PR CI jobs passed.
+The verified squash tree matches the tested feature tree. All three develop-push CI jobs passed.
+Phase 1.14 squash-merged through PR #27 into `develop` as `73e552c`. Sim.Host defaults to
+the event engine. The tested feature commit is `826e17c` in the attached
+`C:/Users/bloom/.codex/worktrees/event-driven/VPP` worktree.
+Phase 1.15 squash-merged through PR #28 into `develop` as `78cbc9b`. The tested
+`feature/performance` commit is `4a77af6` in `C:/Users/bloom/.codex/worktrees/performance/VPP`.
+All seven PLAN Phase 1 acceptance gates passed. The checklist, reproduction guide and added
+verification tests are local on `feature/phase-1-acceptance` in
+`C:/Users/bloom/.codex/worktrees/phase-1-acceptance/VPP`. The separate 1.2 parallel-step
+allocation and 1.4 ResStock appliance-profile items remain partial.
 **No REQUIRED USER ACTION is open.** The dev-certificate item is closed: the owner ran
 `dotnet dev-certs https --trust`, and `dotnet run --project src/AppHost` no longer hangs at
 "Trusting certificates...".
@@ -21,13 +37,75 @@ enabled merge method**, so the branching policy is repo-enforced. Branching poli
 `origin` = `git@github.com-salixbloom:salixbloom/VPP-Project.git`, so the `.github/workflows/*`
 from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendment after all.
 `gitlab` remains as a secondary remote whose `main` has DIVERGED - see [DECISIONS].
-`SpokaneVpp.sln` (legacy format, flat) with 22 projects. Verified: `--no-incremental` build
-produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
-`dotnet format --verify-no-changes` exit 0. Phase 0.2 (CI) onward not started.
 
 ---
 
 ## [PLANS]
+
+- `2026-12-14T01:50Z` [CODE] Phase 1.15 starts with a serial city-scale baseline. Remaining PLAN items
+  include isolated step, event queue and publisher benchmarks, live metrics and the profiling
+  guide, timing gates calibrated on runners, and publish lag under a citywide dispatch burst.
+
+- `2026-12-14T00:51Z` [CODE] Phase 1.14 work started on the verified develop baseline. Build analytical
+  next events for changing thermal and energy state without passing a one-second crossing,
+  add model-backed broadcast dispatch and frequency handling, and exercise the sparse path
+  on the full rated Spokane city in nightly equivalence. The host still uses the reference engine.
+
+- `2026-12-13T23:47Z` [CODE] Phase 1.13 is integrated and its historical acceptance gates passed.
+  Supersedes the Phase 1.13 rework plan below. PLAN 1.14 is next when requested.
+
+- `2026-12-13T20:16Z` [CODE] Supersedes the Phase 1.13 source preparation handoff below.
+  Diagnose and calibrate the shared thermostat recovery schedule before clearing 1.13. Preserve
+  the measured baseline and re-run both historical windows plus the annual check against the
+  frozen criteria. Reference-engine prerequisite remains open for 1.14.
+
+- `2026-12-13T19:52Z` [CODE] Phase 1.13 starts from develop `01f25ea` on `feature/validation`. The
+  Avista EIA-930 baseline uses adjusted demand, retains EIA reported and imputed values,
+  and labels UTC interval starts. Next assemble the January 2024 weather inputs and align
+  simulated hourly averages before choosing comparison thresholds. Source annual household
+  bounds separately because Avista covers the whole balancing authority.
+
+- `2026-12-13T03:34Z` [CODE] Supersedes the separate-branches handoff. Start Phase 1.12 from develop
+  `fc31597`. Compose optional historical weather and its epoch with the fixed local
+  schedule offset. Snapshot occupant-derived device state and the pending dispatch,
+  MQTT outbox and meter state from Phases 1.10–1.11. Phase 3 owns applying occupant
+  override and opt-out decisions to VPP dispatch.
+
+- `2026-12-13T03:02Z` [CODE] Supersedes the 1.11 handoff. Phase 1.12 owns scenarios, clock
+  settings and snapshot replay. Account for pending device-link deliveries, active
+  dispatch, publication sequence and meter accumulators, and completed-step output
+  awaiting MQTT acknowledgement. The telemetry checkout composes only the grid
+  and communications features, leaving weather and occupancy on their own branches.
+
+- `2026-12-12T22:28Z` [CODE] Supersedes the 1.10 handoff. Phase 1.11 owns report-by-exception,
+  heartbeat, batching, metering and publish backpressure. Keep the original sample time
+  and route device readings through the 1.10 link so delay, outages and staleness remain
+  observable. Prior phases are still separate feature checkouts. Preserve the order
+  of weather and occupant events, engine step-4 battery overrides, integration, and
+  the step-8 grid observer when combining them.
+
+- `2026-12-12T21:32Z` [CODE] Supersedes the 1.9 handoff below. Next is PLAN 1.10 communications
+  and faults. Phases 1.6–1.9 are local feature work. When integrating them, preserve weather
+  and occupant events before region work, and invoke the grid observer after serial roll-up.
+  The full Phase 1.7 city loaded in 1.9; the combined weather, occupancy and grid pipeline
+  awaits integration of the feature branches.
+
+- `2026-12-12T19:25Z` [CODE] Supersedes the 1.8 handoff below. Continue with PLAN 1.9 grid
+  ratings, overload tracking, and constraint publication. Phase 1.7 provides rated grid sidecars.
+  When integrating the parallel features, retain weather sampling before region work and
+  occupant events. Phase 1.8 used the develop-based reader and the Phase 1.7 version-2 city.
+
+- `2026-12-12T02:08Z` [CODE] Phase 1.7 supersedes the outstanding sampling and grid work below.
+  Next plan item is 1.8, which can use the existing KGEG and NSRDB source outputs. The Spokane
+  package is city format v2 on `feature/spokane-data`. `feature/occupants` has v3 locally.
+  Regenerate the package after integrating the format change and wire the Spokane builder to
+  the household schedule assignment when the branches are combined.
+
+- `2026-12-12T01:05Z` [CODE] Continue PLAN 1.7 by calibrating ResStock candidates to the cached
+  ACS targets, then use those assignments to size the topology and generate the city file.
+  Phase 1.6 remains local in the original checkout. Its city file version 3 must be accounted
+  for when integrating the Spokane builder. The tract targets include 826 households in the
+  2020-or-newer category, which has no direct analogue in the circa-2018 ResStock baseline.
 
 - `2026-12-09T01:54Z` [USER] Scope is `PLAN.md` Phase 0 (Foundations) and Phase 1 (Simulation).
   Later phases — VPP server, market/settlement, dashboard, scale proof — are out of scope but must
@@ -44,6 +122,148 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   a `.proto` and `buf.yaml` exist.
 
 ## [DECISIONS]
+
+- `2026-12-19T08:10Z` [USER] **Two unmerged Phase-2 branches reconciled in documentation; "newer
+  rules/changes are preferential over older ones" when anything conflicts.** `feature/phase-2-rules`
+  (2.0, PR #30) and `feature/vpp-ingest` (2.1, now open as **PR #31** into `develop` as part of
+  this reconciliation) both branch from `develop` at `24dcde4` and share no code dependency (ingest
+  needs nothing from `Vpp.Rules`), so there is no forced merge order. Decided: **leave them as two
+  independent open PRs into `develop`**, rather than rebasing one onto the other - no git history
+  entanglement, and the only shared file either touches is this one (`CONTINUITY.md`), which gets
+  a normal manual conflict resolution whichever merges second, same as any other divergent branch
+  pair. `PLAN-phase2.md` now describes 2.1 as complete-on-a-sibling-branch rather than contradicting
+  it, and that branch's `CONTINUITY.md` points back here. Per the owner's "preferential" framing:
+  where this branch's simplified `PLAN-phase2.md` scope rules (lighter testing, "simplest version
+  first", BAAJA-research-closed) differ from `PLAN.md`'s original heavier Phase 2 framing, the
+  simplified rules win for anything written after they existed - 2.1's actual rigor (a decision
+  record, real-container verification, a full-pipeline integration test) does not need to be
+  retroactively lightened to match, the same way rule 7 already protects 2.0's code from being
+  stripped down to match the lighter style.
+- `2026-12-19T05:14Z` [CODE] **`PLAN-phase2.md`'s uncommitted working-tree rewrite falsely claimed
+  Phase 2 (2.1–2.8) was complete; corrected, user chose "keep the simplified scope, fix the false
+  claims," committed as `afdc5b4` and pushed to `feature/phase-2-rules` (PR #30).** The file had been
+  rewritten to say "Phases 0, 1 and 2 are complete... the hard part is done," descoping Phase 3-5
+  along the way. Checked against source and this file: only 2.0 is done; none of 2.1-2.8's actual
+  requirements exist (see the correction below on exactly what `src/Vpp.Ingest` does have). The
+  rewrite also added "BAAJA is inspiration, not a spec - do not research statute text," which
+  directly contradicted the five commits immediately before it (0052's statute/legal-analysis work)
+  and `AGENTS.md`'s sourcing rule naming "Washington BAAJA statute text" as a primary source to
+  prefer. Fixed in place: status line now says 2.0 done, 2.1-2.8 not started; restored a Phase
+  2.1-2.8 checklist (kept in the new file's lighter style, not the old exhaustive one); reworded
+  scope rule 1 to mean "don't reopen 2.0's settled research," not "never consult the statute";
+  restored `Regulatory` to the testing-additions table since it is already live (47 tests) and
+  2.1-2.8 extend it. The Phase 3-5 descoping itself (fewer price engines, fewer test categories,
+  lighter dashboard) was left as the owner's call - not a factual error, just a scope choice.
+- `2026-12-19T05:14Z` [TOOL] **CORRECTION to the entry above and to the `src/Vpp.Ingest` claim in the
+  Current-state header: it is not "only a stub `IngestState.cs`."** An earlier `find ... | head -50`
+  truncated before reaching `Program.cs` and `TelemetrySubscriber.cs` alphabetically, which is how
+  this got missed. Read directly: `Vpp.Ingest` already has a real (if minimal) MQTT subscriber from
+  Phase 0.6 - `TelemetrySubscriber.cs` connects, subscribes `sim/+/telemetry`, parses `TelemetryBatch`
+  protobuf, propagates the W3C trace context from MQTT 5 user properties, and records counts/last-
+  sequence into `IngestState`, served at `/stats`. Its own header comment says exactly what it is:
+  "At 0.6 this is the stub that receives and logs what the sim publishes... 2.x" replaces it. What is
+  still genuinely absent, confirmed by reading every `.cs` file in the project: no
+  `System.Threading.Channels` pipeline, no TimescaleDB writes, no subscription to `sim/+/meters`
+  (`Contracts.V1.MeterBatch`), no gap detection exposed as metrics (today's code keeps only the
+  highest sequence seen, not a count of gaps), no backpressure/lag reporting. 2.1 builds on top of
+  this subscriber rather than from nothing - the MQTT connect/retry/trace-propagation plumbing does
+  not need to be re-done.
+- `2026-12-19T05:14Z` [TOOL] **PR #30 is open** (`feature/phase-2-rules` → `develop`, head `5f31deb`,
+  created 2026-12-16T01:00Z), titled "Complete Phase 2.0: encode Section 2108 as enacted." Zero
+  comments, zero reviews. Its body predates the two interconnection-duty commits below (65/605
+  numbers), which are already on the branch but not reflected in the PR description.
+- `2026-12-19T05:14Z` [CODE] **Suite grew 65→69 / 605→618 after this file's last update, in two
+  commits this file had not recorded.** `4de80c4`: removed `InterconnectionDeadlineDays`'s invented
+  90-day default - **§2108 imposes no interconnection deadline at all**; the field now defaults to
+  `null` under both profiles, inverted the Regulatory test to pin that absence, and flagged a bigger
+  open question in 0052: one analysis renders the utility's duty as "non-blocking only, unless barred
+  by state law" rather than a federal absolute, which would undercut `MustAllowExports` /
+  `MustAcceptMarketTelemetry` / the veto limit as currently modeled. `5f31deb`: corrected 0052 again -
+  sources disagree on whether the duty is affirmative or merely non-blocking; **UNCONFIRMED pending
+  the section text**, no code change since neither reading supplies a number. Net: the
+  state-preemption question for `RtoBaaja2108`'s utility duties is now an open, recorded risk to the
+  headline market-access comparison, not a settled assumption.
+
+- `2026-12-15T17:05Z` [TOOL] **`dotnet sln add` silently did not persist, and would have hidden 47
+  tests from CI.** It printed "added to the solution" for both Phase 2 projects while leaving
+  `SpokaneVpp.sln` byte-unchanged; the solution-wide suite then rose by only **1** test (the new
+  architecture rule) instead of 57, which is how it was caught. Re-adding one at a time revealed the
+  cause: the tool created a **solution folder** named `src` (GUID `2150E333-...`) and nested the
+  project inside it, where this solution is flat (legacy format), and the folder then collided with
+  the test project's add - "Solution folder 'src' already contains a project with the filename
+  'Vpp.Rules.csproj'". **`dotnet sln add --in-root` is the fix** and must be used for every future
+  project here. CI runs `dotnet test SpokaneVpp.sln`, so an unpersisted add means the tests exist,
+  pass locally, and never run in CI - the exact shape of the "zero tests ran" hazard 0024 worries
+  about, but silent. Verified after the fix: 549 -> **605** tests.
+- `2026-12-15T17:05Z` [CODE] **2.0's eligibility rules are probe-verified, not merely green.**
+  Following the 1.3 lesson that a test named after a condition is not evidence it exercises that
+  condition: removing the enacted 5 MW ceiling fails 2 tests, removing the staleness short-circuit
+  fails 2, and collapsing the strict delivery reading into the permissive one fails 1. All three
+  probes were reverted and the suite re-verified. A fourth probe - disabling the interconnection
+  duty - fails 2. **Self-audit caught an incomplete claim:** 2.0's utility-duties bullet names
+  four duties and the first pass encoded only the veto limit; interconnection, exports and
+  telemetry acceptance were added after, taking the suite 56 -> 65.
+- `2026-12-15T17:05Z` [CODE] **`Vpp.Rules` is held to a stricter architecture bar than
+  `Vpp.Ingest`:** it may reference **nothing in the solution but `Contracts`** - not even
+  `ServiceDefaults`. Rules are pure functions of a snapshot and a profile, so an infrastructure
+  dependency would let a regulatory decision vary with process configuration, which is what makes a
+  rule unauditable. Enforced by `VppRules_references_nothing_but_contracts`; Architecture.Tests is
+  now 12.
+
+- `2026-12-15T16:22Z` [TOOL] **Phase 1 closed; PR #29 squash-merged as `24dcde4`.** Post-merge CI on
+  `develop` green across all three jobs, checked job-by-job rather than by top-level conclusion.
+  Fixed a load-sensitive `Integration` test: `MqttRoundTripTests` guarded two drain loops with one
+  `CancelAfter` spanning the whole drain (45 s for 10,000 acks) - a throughput assertion disguised
+  as a liveness guard. It passed alone in 27 s and failed at 45 s whenever the Aspire suite competed
+  for Docker, which is the combination CI's `docker-tests` job runs (CI itself stayed green; this was
+  local fragility). Both loops now re-arm an idle budget per message; the guard still fires, proven
+  at 5.099 s against a 5 s probe.
+- `2026-12-15T16:22Z` [CODE] **`feature/occupants` retired - `develop` overrode it.** The branch was
+  0 commits ahead (an ancestor of develop) and its occupancy work was **byte-identical** to
+  develop's: all three `Occupants/*.cs`, all three test files and 0044 compare equal, landed via #24.
+  The 7 differing files were strictly older (city file v3 against develop's v4). Superseded tree
+  preserved in `stash@{0}`. `feature/phase-1-acceptance` deleted after confirming its tree hash
+  matched develop's exactly; **its worktree was kept with HEAD detached**, because it holds the only
+  copies of 496 MB of acceptance artifacts including `final-week-result.json`.
+- `2026-12-15T16:22Z` [USER] **§2108 eligibility: "deliver electricity within 15 minutes" means
+  *some* dispatchable reduction, not full rated capacity.** The permissive reading, carried as a
+  config flag so the strict reading becomes a 5.4 sensitivity sweep rather than a rewrite. See 0052.
+- `2026-12-15T16:22Z` [ASSUMPTION] **Market access is modelled as available throughout the study
+  period; the enacted 18-month effective date (~2028-06-03) is configuration, not a gate.** The owner
+  had no view, so this was decided in 0052: the headline studies replay June 2021 and January 2024,
+  so enforcing the real date would make every study return zero. `RtoBaaja2108` carries a
+  `MarketAccessEffectiveDate`, unset by default.
+- `2026-12-15T16:22Z` UNCONFIRMED - **§2108's enacted text has not been read.**
+  `congress.gov/crs-product/R49506` returned HTTP 403 and the bill exceeds 1,400 pages, which the
+  owner declined to spend context on. 0052's three differences rest on two independent law-firm
+  analyses of the enacted law that agree on the 5 MW ceiling and the delivery phrasing - a
+  cross-check, not a primary source. Trap worth remembering: the most detailed public §2108
+  summary describes the **Senate bill** and states the draft's "at least 5 kW" with no ceiling.
+
+- `2026-12-13T03:02Z` [CODE] Phase 1.11 selects reports at completed simulation boundaries,
+  publishes one per-circuit telemetry batch each second, and integrates import/export
+  for each home's five-minute meter interval. A configured Sim.Host routes MQTT dispatch
+  to the simulator. Its outbox retains one step and allows sixteen independent
+  circuit telemetry publishes in flight. Broker backpressure holds simulation time.
+  /publish-lag reports ACK age. See decision `0048-telemetry-publisher.md`.
+
+- `2026-12-12T22:28Z` [CODE] Phase 1.10 uses per-device whole-second uniform link latency,
+  independent Philox loss draws, and half-open outage windows. An acknowledgement
+  awaiting transmission during an outage pays link latency after recovery. The
+  reference engine ramps real battery setpoints within physical limits, including
+  the ramp back to local control. Other device kinds have link behavior and explicit
+  setpoint rejection. MQTT command wiring and device-specific dispatch policy remain
+  outside Phase 1.10. See `0047-device-communications.md`.
+
+- `2026-12-12T21:32Z` [CODE] Phase 1.9 uses the Phase 1.7 `grid.csv` nameplate ratings, matched
+  to the binary city topology. Magnitude of net kW over 100% counts as overload at each
+  level. A circuit's own rating governs its entry and clear events. The end-of-step
+  event includes the completed interval in cumulative overload time. The rated host
+  starts when `SIM_CITY_PATH` is set and publishes existing constraints over MQTT 5 QoS 1.
+  Optional OpenDSS voltage checks were left open. See decision `0046-rated-grid-loading.md`.
+
+- `2026-12-11T23:54Z` [USER] Assess task complexity before implementation. Minimize subagent
+  usage and match the model and reasoning effort to the scope of each delegated task.
 
 - `2026-12-10T19:30Z` [CODE] **Nightly ran for the first time with all jobs enabled, and mutation
   failed - my bug, twice over.** The full test suite, the full benchmark run and the `docker info`
@@ -311,6 +531,70 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
 
 ## [PROGRESS]
 
+- `2026-12-14T08:18Z` [TOOL] Phase 1 acceptance: native Ubuntu-24.04 WSL .NET 11.0.100 against
+  Docker Mosquitto avoided Windows socket forwarding. The same complete Spokane broker
+  smoke took 4.80 wall seconds versus 197.06 with tuned Windows forwarding and 268.75
+  with the prior broker. The million-home case passed 300 simulated seconds in 46.33 s,
+  602,300 broker acknowledgements, 1,000,000 decoded meter intervals, 0 pending, and
+  0.515 s maximum lag against a 15 s local budget. Verified broker snapshot pause/resume
+  at one settlement boundary in a two-session smoke. The full resumable native week is
+  active (session 6143), with logs in `artifacts/phase-1-acceptance/native-linux-week.log`
+  and `native-linux-reports/spokane-week/progress.jsonl` on the acceptance worktree.
+  At 3,600 simulated seconds it had 624,864 acknowledgements in 36.84 wall seconds.
+  The superseded Windows week and unpassable Windows million attempts were stopped.
+  Scoring of a fresh historical rerun is still active, with both current monthly CSVs
+  already byte-identical to the accepted Phase 1.13 traces. Full mutation is active
+  in the performance worktree (session 25090). The four local Docker test timeouts
+  under simultaneous workload are recorded in `solution-tests.log`.
+
+- `2026-12-14T07:57Z` [TOOL] Auditing the seven Phase 1 completion criteria from develop `78cbc9b`.
+  Worktree `C:/Users/bloom/.codex/worktrees/phase-1-acceptance/VPP`, branch
+  `feature/phase-1-acceptance`. The fresh 1,200 s full Spokane comparison passed.
+  Hosted coverage on the integrated tree was Core 95.74% line / 89.03% branch and
+  Grid 98.56% / 88.46%. New host acceptance tests and reports are under
+  `artifacts/phase-1-acceptance`. The 97,446-home reference broker smoke delivered
+  52,072 publications and 97,446 meter records in 269 wall seconds, max lag 10.64 s,
+  zero backlog. It is only 300 simulated seconds. The uninterrupted week and a
+  separate million-home test are running, with first-tick million lag 19.71 s above
+  the provisional 15 s budget. A TCP_NODELAY broker A/B smoke is running. The exact
+  historical revalidation, solution replay checks and full model mutation are active.
+
+- `2026-12-14T06:31Z` [TOOL] Phase 1.15 feature commit `4a77af6` is pushed. PR #28 targets
+  `develop` at `73e552c`. Locked restore, format verification, the zero-warning Release
+  build, and 554 tests plus one deliberate skip passed. Docker Desktop was stopped after
+  the Windows reboot; restarted it and verified the 10,000-device Mosquitto burst.
+  Live metrics, publisher and queue baselines, and smoke gates passed. PR run 49227592048
+  and the full local benchmark matrix are in progress.
+
+- `2026-12-14T00:56Z` [TOOL] Phase 1.14 audit reproduced three valid checkpoint restoration failures.
+  A restored state kept deadlines from the old calendar, including the next weather change.
+  The event engine now rebuilds that derived state on successful restore, including a same-time
+  restore. All 13 targeted event tests passed. Format and Release build passed, followed by
+  535 solution tests and one deliberate golden regeneration skip. Phase 1.13 replay hashes still match. Binary
+  inspection of the seed-1 Spokane package counted 97,446 base-load homes out of 97,446, so
+  the current city uses the dense path. The plan now explicitly records that analytical
+  deadlines, event-driven dispatch and frequency, and sparse nightly equivalence remain open.
+
+- `2026-12-14T00:51Z` [TOOL] Phase 1.14 adds per-region calendars, exact fixed-point sleep, weather
+  broadcasts across constant intervals, and transformer deltas with periodic re-summing.
+  Device limits and live links keep second-level control where state or inputs are moving.
+  Small tests cover thermostat recovery, EV arrival, battery saturation, ramped dispatch
+  fallback, and identical checkpoints at one and four workers. The one-second reference
+  reproduced both historical months and all of 2021 byte-for-byte for Phase 1.13 after sharing
+  its kernels. Pinned restore, format verification and Release build passed. Solution test run:
+  532 passed, one deliberate golden-generation skip. Work remains local on the feature branch.
+
+- `2026-12-13T07:50Z` [CODE] Phase 1.12 uses strict JSON and the existing synthetic and Spokane builders
+  in `feature/scenario-clock`, based on `fc31597`. Snapshots carry sealed MQTT output and
+  the acknowledgement cursor, bind physical inputs and elapsed script events, and allow
+  changes from the saved second forward. Phase 1.12 host tests passed 39/39. See decision
+  0049 and the scenario guide in that checkout.
+
+- `2026-12-13T03:10Z` [TOOL] The owner authorized committing, pushing and squash-merging Phase 1.11.
+  Audited commit `db507be` is pushed as `origin/feature/telemetry` and PR #23 targets
+  `develop`. The local audited suite passed 424 tests with one deliberate skip. The
+  PR includes the local 1.9–1.10 dependencies, and the 1.6–1.8 worktrees remain separate.
+
 - `2026-12-10T20:30Z` [CODE] **PR #14's edit to this file DELETED 36 lines of the preamble**,
   which `AGENTS.md`'s supersede-don't-rewrite rule exists to prevent. Lost: the repo-policy
   paragraph, the `---` separator, the whole `## [PLANS]` section with its five entries, the
@@ -374,6 +658,24 @@ produces 22 assemblies with 0 warnings / 0 errors; `dotnet test` 5/5;
   worked. Use it for multi-line prose files.
 
 ## [DISCOVERIES]
+
+- `2026-12-12T01:05Z` [TOOL] Supersedes the previous Docker blocker. The restricted command shell
+  still fails with `Access is denied`, but `docker info` returns `linux 28.1.1` through the approved
+  host shell. Full .NET format and test orchestration work through the same path.
+- `2026-12-12T01:05Z` [TOOL] NSRDB CONUS v4 has a public range-readable archive. The verified
+  KGEG point is row 239439. A 4 MiB HDF5 chunk cache lets reads fetch the archive's 2 MB chunks
+  instead of issuing individual range requests for selected readings. Two independent point
+  extracts had the same SHA-256. No credential is needed.
+
+- `2026-12-12T00:32Z` [TOOL] Docker access investigation: the current Windows shell token
+  has Low integrity and enabled `docker-users` membership. Both the Linux engine pipe and
+  the default pipe exist. Docker CLI access to both was denied, and a direct probe of the
+  Linux pipe was denied for read, write, and duplex access. No Docker endpoint overrides are
+  configured. The denial is before any Docker server response. Exact Windows access rule
+  and comparison with an ordinary user terminal are UNCONFIRMED.
+  Superseded in part at `2026-12-12T00:35Z` [USER] [TOOL]: the same command returned
+  `linux 28.1.1` in the user's ordinary PowerShell and access denied in this session.
+  The exact Windows access rule remains UNCONFIRMED.
 
 - `2026-12-11T05:00Z` [CODE] **The wiring broke 1.2's zero-allocation guarantee and the benchmark
   caught it.** `SerialStep` went 0 B -> 5 KB per step. Two causes, the same mistake twice:
@@ -993,6 +1295,282 @@ et11.0' --target '...\Architecture.Tests.exe' --targetargs '' --format cobertura
   machine. With the daemon down, no image pull, DinD or socket-mount run has been validated here.
 
 ## [OUTCOMES]
+
+- `2026-12-15T01:02Z` [TOOL] All seven `PLAN.md` Phase 1 acceptance criteria passed. This
+  supersedes the pending runs in [PROGRESS]. The full reference heat-dome week resumed from
+  a verified hour-one snapshot and completed at 604,800 s, 42.2 °C peak, 104,977,152 QoS 1
+  acknowledgements, 196,451,136 household meter intervals, and 0 pending. The event run
+  finished 1,000,000 homes and 300 s with 0.515 s maximum lag and 0 pending on native WSL.
+  Full Spokane equivalence matched 15/15 checkpoints. The six historical Avista checks
+  passed at the original thresholds. Core/Grid mutation was 80.40%/94.40% on the exact
+  develop tree. Local and hosted Core/Grid branch coverage was 89.03%/88.46%, above the
+  85% gate, and the line gate passed for both. Local Docker retries finished 10 Integration and
+  3 Aspire EndToEnd tests green. Reports are under `artifacts/phase-1-acceptance` in the
+  acceptance worktree, except the Stryker reports and log in the performance worktree.
+
+- `2026-12-14T06:38Z` [TOOL] Phase 1.15 finished and squash-merged through PR #28 as `78cbc9b`.
+  PR CI 49227592048 and develop-push CI 49228143778 passed all three jobs. The squash
+  has the exact feature tree of `4a77af6` with single parent `73e552c`. Local develop
+  was fast-forwarded. Live Sim.Host metrics and the profiling guide are available.
+  The full local nightly benchmark command ran 30 cases and passed allocation and
+  throughput gates. Both serial engines and the isolated step/queue cases measured 0 B.
+  The one-million-home comparison was 4.570 s reference and 2.478 s event for 20
+  simulated seconds. The publisher measured 208 B per batch. The 10,000-device
+  Mosquitto burst drained all ordered acknowledgements after controlled backpressure
+  and resumed simulation. Local solution checks passed 554 tests plus one deliberate skip.
+
+- `2026-12-14T01:50Z` [TOOL] Phase 1.15 initial slice measured the same 20-second seeded, single-worker
+  scenario on both engines at 10,000, 100,000, and 1,000,000 homes. Mean reference/event
+  windows were 45.88/25.70 ms, 444.64/249.18 ms, and 4,354.70/2,446.15 ms. All six
+  measured windows allocated 0 managed bytes. The original allocation gate misread quoted
+  thousands separators in the last two rows. The CSV parser fix and regression fixture passed
+  in Git Bash and Linux, and the corrected gate passed all six real rows. The nightly suite's
+  existing all-benchmark filter covers the scale matrix. Locked restore, format verification
+  and the zero-warning Release build passed. 551 solution tests passed, including Docker
+  Integration/EndToEnd, with one deliberate golden-regeneration skip. The work is local.
+
+- `2026-12-14T01:38Z` [TOOL] Phase 1.14 develop-push CI run 49192834374 passed all three jobs,
+  resolving the pending check below. Build/format/Docker-free tests, Integration/EndToEnd, and
+  benchmark smoke also passed on PR #27 before the squash merge.
+
+- `2026-12-14T01:37Z` [TOOL] Phase 1.14 PR #27 squash-merged as `73e552c` after all three PR CI
+  jobs passed in run 49192533362. Verified the exact tree of `826e17c`, its single parent
+  `dec9456`, and the remote develop tip. Develop-push CI run 49192834374 is pending.
+
+- `2026-12-14T01:29Z` [TOOL] Supersedes the Phase 1.14 engine selection below. Sim.Host defaults to
+  EventDriven with an omitted JSON engine field and with SIM_CITY_PATH; explicit "reference"
+  still works. Both defaults were reproduced as Reference by new assertions before the fix.
+  The same 22 scenario cases passed after the fix, including checkpoint switching. A 1,200-second
+  local full-rated-city host audit matched 15 complete checkpoints and the topics, payloads and
+  order of 208,289 publications against an explicit reference scenario using callbacks for
+  acknowledgements. The actual host completed a separate two-second default scenario on the full
+  Spokane file against a local Docker Mosquitto broker. The nightly core command separately
+  matched 15 exact checkpoints with one reference worker and four event workers, zero circuit
+  error. The locked restore, format check and zero-warning build passed with 551 solution tests
+  passing and one deliberate golden regeneration skip. The 20-minute comparisons used synthetic
+  inputs. The implementation is local and a hosted nightly has not run on this change.
+
+- `2026-12-14T01:22Z` [TOOL] Phase 1.14 supersedes the in-progress entries below. The attached
+  `feature/event-driven` worktree adds analytical device deadlines, weather invalidation,
+  timed battery dispatch and frequency broadcasts, and scenario engine selection.
+  The nightly Bash command passed locally on the verified v4 Spokane package. In a
+  1,200-second synthetic cold-weather scenario, all 15 complete checkpoints matched
+  bit-for-bit across 97,446 homes and 172 circuits (one reference worker, four event
+  workers). The event engine kept 116,935,200 one-second household meter samples and
+  evaluated occupancy 100,878 times, thermal control 426,855 times, and EV control 10,108
+  times. Batteries seeded at three charge levels exercised 4,249,325 energy-margin steps.
+  An exact moving-temperature test also exercised clock jumps on homes without per-second
+  meter dependencies. Locked restore and formatting passed, Release built with zero
+  warnings, and 549 solution tests passed including Docker Integration/EndToEnd, with one
+  deliberate golden-regeneration skip. June 2021, January 2024, and annual 2021 one-second
+  reference traces matched merged Phase 1.13 byte-for-byte. Work remains local. The hosted
+  nightly and Phase 1.15 performance benchmarks have yet to run on this work.
+
+- `2026-12-13T23:51Z` [TOOL] Phase 1.13 PR #26 squash-merged as `dec9456`; verified a single parent
+  `01f25ea` and the exact tested tree. CI runs 49180725789 (PR) and 49180996520 (develop push)
+  each passed Docker-free build/format/coverage, Integration/EndToEnd, and benchmark smoke.
+
+- `2026-12-13T23:44Z` [TOOL] Phase 1.13 supersedes the shared-thermostat baseline below.
+  The v4 city carries 662 assigned ResStock donor thermostat profiles. The v3 comparison city
+  round-tripped byte-for-byte. Household and grid sidecars are identical between versions.
+  June 6 17:00 heating fell from 443,076 kW to 72,593 kW, and the simulated peak moved to
+  June 29 18:00 PDT. The 856-donor read found 22 daytime heating offsets, correcting the
+  preliminary 23 below. Both nightly scripts ran locally and passed. Correlations 0.516 and
+  0.906, peak timing errors 2 h and 1 h, January/June 1.719, annual 16,767.84 kWh/home.
+  All six unchanged gates passed. Solution 514 passed plus one deliberate skip
+  and 19 pinned Docker data/report tests passed. Updated plotting and metrics are in
+  `artifacts/validation/report` in the attached feature worktree.
+
+- `2026-12-13T20:16Z` [TOOL] Phase 1.13 locally scored one-second reference runs from
+  384 tract-weighted Spokane homes per month and 192 across 2021. June hourly r=0.313 failed
+  the 0.50 gate; January r=0.640 passed. Median daily peak errors were 2 h / 0 h. The
+  simulated January/June peak ratio was 1.162 versus Avista's 1.058. Annual import was
+  15,247 kWh/home versus Avista WA's 11,246 kWh/customer. The June 6 cool-day simulated peak
+  was 554,128 kW, including 443,076 kW of space heat coincident with the 17:00 thermostat
+  transition. The pinned ResStock archive has 379 out of 856 unweighted Spokane County donors
+  without a heating offset and only 23 with any daytime offset. The exact nightly Bash entry
+  points reproduced all three hourly traces byte-for-byte and the six acceptance tests returned
+  five passes and the expected June failure. Solution suite passed 511 tests with the deliberate golden-generator
+  skip. The offline input and report tests passed 18 cases. A repeat city build verified
+  97,446 homes and all 71 assigned tract margins. Local report lives in the feature worktree
+  at `artifacts/validation/report/index.html`. Hosted nightly and remote publication remain
+  unrun for this feature.
+
+- `2026-12-13T19:52Z` [TOOL] Pushed Phase 1.12 `feature/scenario-clock` as `a37b99f` and squash-merged PR
+  #25 into develop as `01f25ea`. The feature and squash trees match and the squash's sole
+  parent is `fc31597`. All three CI jobs passed on the PR (49155082858) and develop
+  (49155342805). Phase 1.13 cached and pinned both EIA-930 six-month balance files.
+  The offline builder reproduced byte-identical 720-hour June and 744-hour January
+  baselines. June had zero EIA imputations. EIA supplied seven for January 5, including
+  a reported value of −58,286,000 kW. All 14 containerized data tests and the read-only
+  Phase 1.7 cache check passed. Host locked restore, format, Release build and 499 Docker-free
+  tests passed, with one opt-in regeneration skipped. The city comparison and nightly
+  acceptance gates remain open.
+
+- `2026-12-13T19:27Z` [TOOL] Phase 1.12 completion audit reproduced two gaps in mixed live and scripted
+  dispatch. A live MQTT command could take a scripted ID, and a branch could introduce a
+  future script ID already held by queued or delivered live commands. The corrected host
+  reserves scripted IDs and rejects incompatible branches at restore. Both tests failed
+  before the correction and passed afterward. Automatic and partially acknowledged outbox
+  checkpoints also round-trip byte for byte. The final locked restore, format, Release
+  build and complete suite passed together, with 511 successes and one opt-in golden
+  regeneration skipped. All five coverage gates passed. A real Mosquitto check accepted
+  live ID 42 at second 4 and scripted ID 1 at second 6 despite a colliding live ID 1.
+  The corrected host restored the saved Spokane checkpoint and matched 2,076 payloads
+  across 172 circuits. Mutation on the four Core checkpoint files scored 86.52% across
+  136 tested mutants. The full Core score remains UNCONFIRMED. Audit logs are under
+  `artifacts/phase12` in the attached feature worktree.
+
+- `2026-12-13T08:13Z` [TOOL] Phase 1.12 passed locked restore, format and a warning-free Release build.
+  Across the final suite and an isolated Aspire retry, 509 tests passed and one opt-in
+  golden regeneration was skipped. The concurrent Aspire run timed out in its
+  dependency probe. All five final coverage gates passed. A regression test measured
+  2,832 bytes of allocations in the first dispatch step after restoring 12 pending
+  commands. Reserving acknowledgement queues at restore reduced it to 0 bytes.
+  The full 97,446-home MQTT scenario replay matched 26,123 payloads from second 151 through
+  300, with one meter interval per home. The final Release build produced the same 2,076
+  payloads as the preceding build when each restored that checkpoint through second 162.
+  The Grid mutation score was 94.40%. The earlier full Core mutation attempt was stopped
+  after 25.6 minutes with no report. The final Core mutation score is UNCONFIRMED.
+  See `docs/scenarios.md` and decision 0049. The changes are local to the feature worktree.
+
+- `2026-12-13T04:27Z` [TOOL] Completion audit verified PR #24's squash parent and identical feature/develop
+  trees, and the successful post-merge CI run. Supersedes the earlier cached-only integration
+  replay. Downloads into an empty cache, the pinned NSRDB range extraction, and an offline
+  rebuild reproduced all nine raw files, five normalized tables and three package files
+  byte for byte. The initial download wrapper returned a nonzero status after delivering
+  the files. Offline pin checks and a separate missing-file download passed. The Python
+  auditor rejected an intentionally undersized transformer. The full historical v3 run
+  had bit-identical home, public device, and grid roll-up state at one and four threads over
+  60 steps. A real v2 package produced the documented regeneration error. The hosted standard
+  CI passed. The nightly data pipeline was exercised locally.
+
+- `2026-12-13T03:34Z` [TOOL] Phases 1.6–1.8 squash-merged via PR #24. Feature `b5d0c3d` and develop
+  `fc31597` have the same tree, with one new commit on develop. All three checks passed
+  on the PR (49061711233) and develop (49062024713). Locked restore, format, Release build,
+  491 tests (one opt-in golden regeneration skipped), five coverage gates, 83.91% Core
+  and 94.74% Grid mutation scores and 0 B/step in the serial kernel passed locally.
+  The pinned offline replay produced identical v3 packages. All four assigned ACS margins
+  matched across 71 tracts and 97,446 households. The 10,909 transformers, 172 circuits
+  and 29 substations met the 80% planning threshold. Both sidecars matched the former v2
+  package byte for byte. The v3 binary SHA-256 is
+  `25b8f6fb7c8fe2e0667489e9d2e80cd7e1e4113ddba8944737e1ef8dec9c9a85`.
+  The 60-step real-weather run agreed at one and four threads. The normal host delivered
+  51,600 gapless telemetry batches and 97,446 unique home intervals in the 300-second run.
+  The nightly data script was verified locally against the pinned cache with Windows
+  Docker bind-path and UID adaptation. Fresh source downloads were not repeated.
+
+- `2026-12-13T03:13Z` [TOOL] Phase 1.11 audit reproduced a broker-stripped live retain flag,
+  replay of retained subscriptions, and stale trace IDs on untraced acknowledgements.
+  Corrected these in `db507be`, which passed 424 Release tests with one deliberate
+  skip and five local coverage gates. The audited Spokane replay verified 51,600
+  gapless telemetry batches, 97,446 unique home intervals, and retained dispatch
+  suppression. All three GitHub PR jobs passed. PR #23 squash-merged as `f79a800`;
+  the audited feature and squash trees matched, and both local and remote develop
+  refs were verified. On the develop push (CI run 49060386846), all three jobs passed.
+
+- `2026-12-13T03:02Z` [TOOL] Phase 1.11 passed format, locked restore, Release build, 421 tests
+  with one deliberate skip, five coverage gates and both mutation gates (82.64% Core,
+  94.74% Grid). The initial Aspire dependency check timed out under concurrent verification.
+  The final suite passed all three E2E tests. Baseline serial allocation was 0 B/step.
+  Holding a real PUBACK stalled sim time at 300 s with four messages pending, and the
+  broker subscriber then received all 602 telemetry and both meter batches in sequence.
+  The normal host using the unchanged Spokane binary and sidecar emitted 51,600 gapless
+  telemetry batches, 262,078 initial device readings, and 172 meter batches containing
+  97,446 distinct home intervals. It acknowledged a live battery dispatch at second 4,
+  reported its entry/clear, and exposed acknowledgement lag. Hosted CI is UNCONFIRMED.
+
+- `2026-12-12T22:51Z` [TOOL] Phase 1.10 audit reproduced and fixed suppression of retries
+  after command loss, and acceptance of lower replacement targets that lacked time
+  or energy for the ramp down. Only pending or delivered command IDs suppress retries.
+  The replacement rejection leaves any previous commitment in place. The corrected
+  version passed 22 targeted tests, the full Release suite (393 passed, one deliberate
+  skip), format and all four local coverage gates (Sim.Core 95.75% line, 91.49% branch).
+  The full saved Spokane binary acknowledged at seconds 8 and 19, including a same-ID
+  retry after recovery. The 64-battery serial benchmark still allocated 0 B/step.
+  The corrected Sim.Core mutation score was 81.86% and remained above the 75% floor.
+
+- `2026-12-12T22:28Z` [TOOL] Phase 1.10 passed locked restore, format, Release build (0 warnings/errors),
+  and 386 tests with one deliberate skip. All 15 targeted tests passed, including an
+  outage recovery test that initially exposed early acknowledgement delivery. All four
+  local coverage thresholds passed, with Sim.Core at 95.76% line and 91.57% branch.
+  The Sim.Core mutation gate passed at 82.84%. A saved Phase 1.7 binary smoke ran
+  97,446 homes and 262,078 devices, with an enrolled battery reaching 1.5 kW and
+  acknowledging at sim second 8 after an outage. A 64-battery in-process serial short
+  benchmark with dispatch active measured 0 B/step. Hosted CI and combined feature
+  branches remain unverified.
+
+- `2026-12-12T21:55Z` [TOOL] Phase 1.9 audit reran the full coverage script and all five gates passed.
+  The Phase 1.7 deterministic city verifier and independent read-only ACS and grid audit passed
+  for the canonical package. The first two default Spokane steps had no circuit overloads at
+  official synthetic ratings. In a temporary sidecar copy, circuit 90 used 334.48157 kW
+  instead of 10,000 kW. The normal Sim.Host with the byte-identical 97,446-home city emitted
+  entry at 1 s and clear at 2 s through Mosquitto, each with 1/60 accumulated overload-minute.
+  The original city and rating files were left intact.
+  The full local mutation script passed for Sim.Core (77.42%) and Sim.Grid (94.74%) against
+  the shared 75% floor. Hosted CI and the combined Phase 1.6–1.9 run remain unverified.
+
+- `2026-12-12T21:32Z` [TOOL] Phase 1.9 passed locked restore, Release build (0 warnings/errors),
+  format and 390 tests with one deliberate skip, including the real Mosquitto integration.
+  The standalone Sim.Host smoke published entry at 1 s and clear at 2 s from a synthetic
+  city. The audited Phase 1.7 Spokane file and sidecar loaded and stepped all 97,446 homes,
+  10,909 transformers, 172 circuits and 29 substations at fixed weather inputs. A 64-home
+  serial short run measured 0 B/step. Sim.Grid passed its 85% line/branch gate (98.07%/90.62%)
+  and 75% mutation gate (94.74%). The final formatter passed after import ordering was fixed.
+  The CI script wiring has local syntax checks; hosted execution is UNCONFIRMED.
+
+- `2026-12-12T19:25Z` [TOOL] Phase 1.8 passes the locked restore, Release build, full format
+  check and 385 tests (one deliberate skip), including 14 weather tests. The reference engine
+  stepped all 97,446 homes in the saved Spokane city with the actual KGEG and NSRDB files at
+  `2021-06-29T23:00:00Z`, sampling 42.2 °C and 648.5 W/m² and producing PV export. An in-process
+  BenchmarkDotNet short run with historical weather and 64 homes measured 0 B per serial step.
+  Decision `0045-weather-sampling.md` records independent interpolation, common time bounds,
+  the GHI proxy and the three synthetic overlays. The initial CsCheck seed string was invalid.
+  The final property test uses a fixed PCG seed serialized by CsCheck.
+
+- `2026-12-12T02:16Z` [TOOL] Supersedes the seed-1 package and donor-fit interpretation below.
+  Exact ACS matches describe assigned household categories. Reweighting equally compatible donors
+  by remaining ACS demand reduced structure proxies 606 to 348 and vintage proxies 3,006 to 2,061.
+  Tenure proxies rose 2,397 to 2,462 while the worst tract tenure gap fell 13.44 to 12.37 percentage
+  points. The largest comparable vintage gap fell 17.43 to 11.74 points. All 437 fuel proxies are
+  bottled-gas assignments without an eligible propane donor. The independent verifier recomputes
+  each proxy flag and rejected a deliberately flipped flag. The revised package has 10,909
+  transformers, 172 circuits and 29 substations, and all remain within the 80% design limit.
+  Two builds matched byte for byte. The canonical package passed a cold engine step and has city
+  SHA-256 `a8cad90543057b32d51a8c928ec6eb98dd9cdd07ee33fee7442cfe5a94a028f5`.
+  Format, Release build, 392 .NET tests (one deliberate skip) and nine pipeline checks passed.
+- `2026-12-12T19:11Z` [TOOL] The revised city builder passed its 75% coverage gate with 88.65% line
+  and 83.70% branch coverage after automatic approval review became available again.
+
+- `2026-12-12T02:08Z` [TOOL] Phase 1.7 seed 1 matches the ACS counts for each tract and all four
+  detailed margins. The verified package has 10,937 transformers, 172 circuits and 29 substations,
+  all within the 80% planning limit. Two independent builds matched for the city and both CSVs.
+  The saved binary completed a cold reference-engine step. SHA-256 for `spokane.city` is
+  `658333d0e9c870f89af4c57968be331acc8d013790f4ff1d6f2037a78f796ee9`. The city-builder
+  coverage gate passed at 88.49% line and 83.45% branch. Final Release build and format check
+  passed, along with 392 .NET tests (one deliberate skip) and nine Python pipeline checks.
+  The nightly validation step is wired; hosted execution is unconfirmed.
+
+- `2026-12-12T01:05Z` [TOOL] Phase 1.7 source pipeline generated 97,446 ACS household targets
+  across 71 tracts, 856 ResStock candidates with 2010 PUMA weights, 13,149 KGEG temperature
+  observations, and 8,760 hours of NSRDB GHI. Nine fixture checks passed, and two offline builds
+  produced byte-identical CSVs. Whole ACS tracts retain their published counts. Split tracts use
+  2020 block housing shares and are capped by their full tract totals while reconciling to the
+  published city total.
+
+- `2026-12-12T00:25Z` [TOOL] Phase 1.6 audit added a non-vacuous bitwise comparison of active
+  EV sessions at one and two threads. Release build and 395 Docker-free tests passed, with one
+  deliberate skip. The four CI line and branch coverage thresholds passed on the same
+  production code before the test-only addition. Docker still returned access denied.
+
+- `2026-12-12T00:04Z` [TOOL] Phase 1.6 completed locally. Three EV boundary regression tests
+  failed on the starting code and passed after the fix. City file version 3 stores schedules;
+  [0044](../docs/decisions/0044-household-occupancy.md) records model limits. Release build had
+  zero warnings and errors. Direct xUnit runs passed 394 tests, with one deliberate skip.
+  Windows named-pipe access blocked `dotnet test` orchestration and full solution
+  `dotnet format`; the changed C# files passed folder-mode whitespace verification.
+  The in-process BenchmarkDotNet serial step measured 0 B per operation. The standard
+  out-of-process benchmark job stopped during its generated project's restore.
 
 - `2026-12-11T05:00Z` [CODE] **ENGINE WIRING DONE** - the integration deferred twice is closed.
   Record [0043](../docs/decisions/0043-engine-wiring.md). `City` carries a per-home archetype
