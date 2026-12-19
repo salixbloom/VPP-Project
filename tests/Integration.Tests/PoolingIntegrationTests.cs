@@ -5,8 +5,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using MQTTnet;
 using MQTTnet.Formatter;
 using Shouldly;
+using Vpp.Fleet;
 using Vpp.Ingest;
-using Vpp.Pooling;
 using Xunit;
 
 namespace Integration.Tests;

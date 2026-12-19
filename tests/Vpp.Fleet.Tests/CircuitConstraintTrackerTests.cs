@@ -1,9 +1,9 @@
 using Contracts.V1;
 using Shouldly;
-using Vpp.Pooling;
+using Vpp.Fleet;
 using Xunit;
 
-namespace Vpp.Pooling.Tests;
+namespace Vpp.Fleet.Tests;
 
 [Trait("Category", "Unit")]
 public sealed class CircuitConstraintTrackerTests
