@@ -616,6 +616,7 @@
         "dependencies": {
           "Contracts": "[1.0.0, )",
           "MQTTnet": "[5.2.0.1603, )",
+          "Npgsql": "[11.0.0, )",
           "ServiceDefaults": "[1.0.0, )"
         }
       },

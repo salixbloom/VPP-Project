@@ -420,6 +420,15 @@
           "xunit.v3.extensibility.core": "[4.0.4, )"
         }
       },
+      "vpp.ingest": {
+        "type": "Project",
+        "dependencies": {
+          "Contracts": "[1.0.0, )",
+          "MQTTnet": "[5.2.0.1603, )",
+          "Npgsql": "[11.0.0, )",
+          "ServiceDefaults": "[1.0.0, )"
+        }
+      },
       "Google.Protobuf": {
         "type": "CentralTransitive",
         "requested": "[3.36.2, )",
