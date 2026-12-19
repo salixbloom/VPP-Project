@@ -1,0 +1,145 @@
+using Contracts;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using MQTTnet;
+using MQTTnet.Formatter;
+using Vpp.Dispatch;
+
+namespace Vpp.Ingest;
+
+/// <summary>
+/// Owns the one long-lived MQTT connection used to publish <c>DispatchCommand</c>s, and exposes
+/// <see cref="DispatchAsync"/> as the "scripted test driver" PLAN-phase2.md asks for at this
+/// phase (decision 0055) - <c>Vpp.Ingest</c>'s <c>POST /dispatch</c> endpoint calls it directly.
+/// </summary>
+internal sealed partial class DispatchPublisherService : BackgroundService
+{
+    private readonly ILogger<DispatchPublisherService> _logger;
+    private readonly IConfiguration _config;
+    private readonly Dispatcher _dispatcher;
+    private readonly TaskCompletionSource _connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private IMqttClient? _client;
+
+    public DispatchPublisherService(
+        ILogger<DispatchPublisherService> logger, IConfiguration config, Dispatcher dispatcher)
+    {
+        _logger = logger;
+        _config = config;
+        _dispatcher = dispatcher;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        string host = _config["MQTT_BROKER_HOST"] ?? "localhost";
+        int port = int.TryParse(_config["MQTT_BROKER_PORT"], out int p) ? p : 1883;
+
+        var factory = new MqttClientFactory();
+        _client = factory.CreateMqttClient();
+
+        MqttClientOptions options = new MqttClientOptionsBuilder()
+            .WithTcpServer(host, port)
+            .WithClientId($"vpp-ingest-dispatch-{Environment.ProcessId}")
+            .WithCleanSession()
+            .WithProtocolVersion(MqttProtocolVersion.V500)
+            .Build();
+
+        await MqttConnection.ConnectWithRetryAsync(
+            _client, options, host, port, LogConnected, LogBrokerNotReady, stoppingToken)
+            .ConfigureAwait(false);
+
+        _connected.TrySetResult();
+
+        try
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, stoppingToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown.
+        }
+
+        if (_client.IsConnected)
+        {
+            await _client.DisconnectAsync(cancellationToken: CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Unlike the other subscribers, whose <c>IMqttClient</c> is a local <c>using</c> inside
+    /// <see cref="ExecuteAsync"/>, this one must outlive that method as a field so
+    /// <see cref="DispatchAsync"/> - called from the HTTP endpoint, not from the background loop -
+    /// can publish through it. CA2213 (and simple correctness) requires disposing it here instead.
+    /// </summary>
+    public override void Dispose()
+    {
+        _client?.Dispose();
+        base.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
+    /// <summary>
+    /// Validates and publishes a dispatch request. Waits for the connection to be ready rather
+    /// than failing a request that arrives before this service has finished connecting.
+    /// </summary>
+    public async Task<IReadOnlyList<DispatchOutcome>> DispatchAsync(
+        IReadOnlyList<uint> deviceIds,
+        float setpointKw,
+        long startTimeSeconds,
+        uint durationSeconds,
+        CancellationToken cancellationToken)
+    {
+        await _connected.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        IReadOnlyList<DispatchOutcome> outcomes =
+            _dispatcher.Dispatch(deviceIds, setpointKw, startTimeSeconds, durationSeconds);
+
+        foreach (DispatchOutcome outcome in outcomes)
+        {
+            if (outcome.Command is null)
+            {
+                continue;
+            }
+
+            uint? circuit = _dispatcher.CircuitFor(outcome.DeviceId);
+            if (circuit is null)
+            {
+                LogUnaddressable(outcome.DeviceId);
+                continue;
+            }
+
+            byte[] payload;
+            using (PooledMessage pooled = MessageSerializer.Serialize(outcome.Command))
+            {
+                payload = pooled.Span.ToArray();
+            }
+
+            await _client!.PublishAsync(
+                new MqttApplicationMessageBuilder()
+                    .WithTopic(Topics.Dispatch(circuit.Value))
+                    .WithPayload(payload)
+                    .Build(),
+                cancellationToken).ConfigureAwait(false);
+
+            LogPublished(outcome.Command.CommandId, outcome.DeviceId, circuit.Value);
+        }
+
+        return outcomes;
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Connected to broker at {Host}:{Port}")]
+    private partial void LogConnected(string host, int port);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Published command {CommandId} for device {DeviceId} on circuit {CircuitId}")]
+    private partial void LogPublished(ulong commandId, uint deviceId, uint circuitId);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Device {DeviceId} passed validation but has no known circuit; command not published")]
+    private partial void LogUnaddressable(uint deviceId);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Broker at {Host}:{Port} not ready (attempt {Attempt}): {Reason}")]
+    private partial void LogBrokerNotReady(string host, int port, int attempt, string reason);
+}

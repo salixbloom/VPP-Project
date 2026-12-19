@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Contracts\Contracts.csproj" />
+    <ProjectReference Include="..\Vpp.Fleet\Vpp.Fleet.csproj" />
+    <ProjectReference Include="..\Vpp.Rules\Vpp.Rules.csproj" />
+  </ItemGroup>
+
+</Project>

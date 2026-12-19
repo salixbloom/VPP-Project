@@ -71,7 +71,7 @@ Goal: a VPP server that operates the simulated fleet in a closed loop: tracking 
 
 `RulesProfile` (`src/Vpp.Rules`), both profiles, facility/aggregation eligibility, market/compensation/utility-duty rules. Verified against the enacted §2108 text (cross-checked via two law-firm analyses, not the primary source — see [0052](docs/decisions/0052-enacted-baaja-2108.md)). Probe-verified: removing the 5 MW ceiling, the staleness guard or the interconnection duty each breaks tests, not just coincidentally passes them. 69 tests, all green.
 
-### 2.1 Ingest ✅ complete (on `feature/vpp-ingest`, unmerged)
+### 2.1 Ingest ✅ complete
 
 - [x] MQTT subscriber → `System.Threading.Channels` → TimescaleDB, batched writes.
 - [x] Sequence-gap detection per region, exposed as metrics.
@@ -80,9 +80,9 @@ Goal: a VPP server that operates the simulated fleet in a closed loop: tracking 
 
 **Tests:** gap detection on missing/duplicate/out-of-order sequence numbers (pure, table-driven); every reading stored exactly once under any batch interleaving (a concurrency test against a real channel); real Mosquitto/TimescaleDB integration, including the full subscriber-to-database wiring, not just the store layer. **Not done:** `Load` at 100,000 and 1,000,000 homes — NBomber isn't wired into this project yet.
 
-Built on a separate branch (`feature/vpp-ingest`, cut from `develop` before this branch's 2.0 work existed, head `4969ebd`) because it needed none of 2.0's rules and the two were developed in parallel. See decision [0053](docs/decisions/0053-ingest-storage-and-backpressure.md) on that branch and its own `CONTINUITY.md`. The two branches are reconciled in documentation (neither contradicts the other) but not yet in git history; both are open for merge into `develop` independently. This file does not exist on `feature/vpp-ingest`, so it will need to arrive there via the normal merge from `develop` once this branch lands.
+Built on `feature/vpp-ingest` (merged into this branch via PR #31's post-merge state) because it needed none of 2.0's rules and the two were developed in parallel. See decision [0053](docs/decisions/0053-ingest-storage-and-backpressure.md).
 
-### 2.2 Fleet state ✅ complete (on `feature/vpp-fleet-state`, unmerged)
+### 2.2 Fleet state ✅ complete (on `feature/vpp-fleet-state`, open as PR #32)
 
 - [x] Per-device state: last reading, timestamp, freshness, confidence.
 - [x] Confidence decays as readings age (per-device-type rate); never frozen at a stale value.
@@ -90,9 +90,9 @@ Built on a separate branch (`feature/vpp-ingest`, cut from `develop` before this
 
 **Tests:** decay on schedule, reset on fresh reading; availability never exceeds device rating (a deterministic sweep, not a randomized property test — no property-testing library here, and `System.Random` is CA5394 even seeded); restart rebuilds state from a real database. **Not done:** the `Oracle` test (estimated available kW per pool within tolerance of the sim's truth) — there are no pools yet; that's 2.5's job, and the Oracle check belongs there once pools exist.
 
-Built on `feature/vpp-fleet-state`, stacked on `feature/vpp-ingest` (PR #31, unmerged — fleet state needs 2.1's ingest and schema). See decision [0054](docs/decisions/0054-fleet-state-decay-and-registry.md) on that branch and its own `CONTINUITY.md`. `src/Vpp.Fleet` is a new project held to the same Contracts-only architecture bar as `Vpp.Rules`.
+See decision [0054](docs/decisions/0054-fleet-state-decay-and-registry.md). `src/Vpp.Fleet` is a new project held to the same Contracts-only architecture bar as `Vpp.Rules`.
 
-### 2.3 Device registry and enrollment ✅ partial, complete for what's representable (on `feature/vpp-dispatcher`, unmerged)
+### 2.3 Device registry and enrollment ✅ partial, complete for what's representable
 
 - [x] Registry from `DeviceInfo`: type, ratings, grid location (2.2's `DeviceRegistry`, extended with home→circuit resolution).
 - [~] Enrollment terms as hard constraints: reserve floor and event-count/duration limits are enforced; **comfort band and EV deadline are not — `DeviceInfo` carries no such fields at all**, so neither is representable yet, not merely unenforced.
@@ -100,12 +100,17 @@ Built on `feature/vpp-fleet-state`, stacked on `feature/vpp-ingest` (PR #31, unm
 
 **Tests:** property test — no dispatch ever violates an enrollment term, via a deterministic sweep independently re-deriving each bound (no property-testing library here); opt-out from a real ack excludes the device from the next dispatch (real-broker integration test). **Not done:** the `Chaos` variant (needs 2.5's pools) and "registry updates propagate to eligibility and pools" (2.4/2.5 don't exist yet).
 
-### 2.4 Eligibility engine — not started
+### 2.4 Eligibility engine ✅ complete, with two flagged modelling gaps
 
-- [ ] Evaluates every device against the active `RulesProfile`, continuously, as state and freshness change.
-- [ ] Reason codes for why a device is or isn't eligible.
+- [x] Evaluates every device against the active `RulesProfile`, continuously, as state and freshness change — `Vpp.Eligibility`'s `EligibilityEngine`, a pure function of (registry, recorded readings, query time, profile), same shape as `FleetState` (2.2): nothing cached, nothing ticked.
+- [x] Reason codes for why a device is or isn't eligible — 2.0's `FacilityEligibility`/`EligibilityReason`, now wired to live state via `FacilitySnapshotBuilder`.
+- [x] `GET /eligibility` evaluates the whole fleet against the configured profile (`RULES_PROFILE`, default `SpokaneToday`) at the current sim time.
 
-**Tests:** `Regulatory` — every rule exercised through the engine, not just the config; eligibility is a pure function of (state, freshness, profile); staleness loses and regains eligibility at the configured point; every ineligible device has a reason code.
+**Flagged, not hidden — two `FacilitySnapshot` fields reflect a modelling gap rather than a rule (decision 0056):** `DispatchableOnSignal` is true only for `DeviceKind.Battery`, because `Sim.Core`'s `DeviceCommunications` has no dispatch-command table for any other kind yet — an `EvCharger` or thermostat-flagged `HeatPump`/`WaterHeater` can be statutorily eligible and still report not-dispatchable. `SecondsToDeliver` is always 0: ingest has no ramp-time telemetry, so `TooSlowToDeliver` is reachable in `Vpp.Rules.Tests` (hand-built snapshots) but not yet through this engine.
+
+**Tests:** `Regulatory` — every rule exercised through the engine, not just the config; eligibility is a pure function of (state, freshness, profile) (asked twice, answered the same); staleness loses and regains eligibility at the configured point (the decay horizon, exercised end to end rather than against a hand-built snapshot); every ineligible device has a reason code, across a mixed fleet, through `EvaluateAll`.
+
+See decision [0056](docs/decisions/0056-eligibility-engine.md). `src/Vpp.Eligibility` is a new project held to the same bar as `Vpp.Dispatch`: `Contracts`, `Vpp.Fleet` and `Vpp.Rules` only.
 
 ### 2.5 Pooling — not started
 
@@ -115,7 +120,7 @@ Built on `feature/vpp-fleet-state`, stacked on `feature/vpp-ingest` (PR #31, unm
 
 **Tests:** every pool meets the minimum, no device in two pools; no pool's capacity exceeds its circuit's headroom; losing devices triggers rebalance or at-risk flag; adding devices never reduces pooled capacity (metamorphic); pools stay valid under heavy dropout (`Chaos`).
 
-### 2.6 Dispatcher (rule-based) ✅ minimal, built early to unblock 2.3 (on `feature/vpp-dispatcher`, unmerged)
+### 2.6 Dispatcher (rule-based) ✅ minimal, built early to unblock 2.3
 
 - [x] Input: "deliver X kW" via `POST /dispatch` (the scripted driver; market in Phase 3). No pool (2.5 doesn't exist) — the caller names devices directly.
 - [ ] Split the target by availability, state of charge, comfort headroom, response time — not done; there's no pool to split across yet.

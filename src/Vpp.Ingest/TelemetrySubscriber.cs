@@ -11,6 +11,7 @@ using MQTTnet.Formatter;
 using MQTTnet.Packets;
 using OpenTelemetry.Context.Propagation;
 using ServiceDefaults;
+using Vpp.Fleet;
 using Vpp.Ingest.Pipeline;
 using Vpp.Ingest.Storage;
 
@@ -52,8 +53,6 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
     private static readonly Counter<long> OutOfOrderBatches =
         Meter.CreateCounter<long>("vpp.telemetry.out_of_order_batches", "batches", "Telemetry batches that arrived late but new");
 
-    private const int MaxConnectAttempts = 30;
-
     /// <summary>Subscribes to every circuit's telemetry: ingest does not know how many exist.</summary>
     private const string TelemetryWildcard = "sim/+/telemetry";
 
@@ -61,6 +60,7 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
     private readonly IConfiguration _config;
     private readonly IngestState _state;
     private readonly IngestChannel<DeviceReadingRow> _channel;
+    private readonly FleetState _fleetState;
     private readonly GapDetector _gapDetector = new();
 
     // Set once at the top of ExecuteAsync. MqttApplicationMessageReceivedEventArgs carries no
@@ -73,12 +73,14 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
         ILogger<TelemetrySubscriber> logger,
         IConfiguration config,
         IngestState state,
-        IngestChannel<DeviceReadingRow> channel)
+        IngestChannel<DeviceReadingRow> channel,
+        FleetState fleetState)
     {
         _logger = logger;
         _config = config;
         _state = state;
         _channel = channel;
+        _fleetState = fleetState;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -101,7 +103,8 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
             .WithProtocolVersion(MqttProtocolVersion.V500)
             .Build();
 
-        await ConnectWithRetryAsync(client, options, host, port, stoppingToken)
+        await MqttConnection.ConnectWithRetryAsync(
+            client, options, host, port, LogConnected, LogBrokerNotReady, stoppingToken)
             .ConfigureAwait(false);
 
         await client.SubscribeAsync(
@@ -179,6 +182,10 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
 
         foreach (DeviceReading reading in batch.Readings)
         {
+            // Live, in-memory and immediate - unlike the channel write below, this never waits on
+            // backpressure, since decision 0054's fleet state is meant to reflect "right now."
+            _fleetState.Record(reading);
+
             // Backpressure lives here: a full channel makes this await wait rather than drop the
             // reading or buffer it unboundedly (decision 0053).
             await _channel.WriteAsync(
@@ -238,30 +245,6 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
         }
 
         return TraceContextCarrier.Extract(carrier);
-    }
-
-    private async Task ConnectWithRetryAsync(
-        IMqttClient client, MqttClientOptions options, string host, int port, CancellationToken ct)
-    {
-        for (int attempt = 1; ; attempt++)
-        {
-            try
-            {
-                await client.ConnectAsync(options, ct).ConfigureAwait(false);
-                LogConnected(host, port);
-                return;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                if (attempt >= MaxConnectAttempts)
-                {
-                    throw;
-                }
-
-                LogBrokerNotReady(host, port, attempt, ex.Message);
-                await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
-            }
-        }
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Connected to broker at {Host}:{Port}")]
