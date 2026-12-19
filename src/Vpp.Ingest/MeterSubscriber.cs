@@ -43,7 +43,6 @@ internal sealed partial class MeterSubscriber : BackgroundService
     private static readonly Counter<long> OutOfOrderBatches =
         Meter.CreateCounter<long>("vpp.meters.out_of_order_batches", "batches", "Meter batches that arrived late but new");
 
-    private const int MaxConnectAttempts = 30;
     private const string MeterWildcard = "sim/+/meters";
 
     private readonly ILogger<MeterSubscriber> _logger;
@@ -78,7 +77,8 @@ internal sealed partial class MeterSubscriber : BackgroundService
             .WithProtocolVersion(MqttProtocolVersion.V500)
             .Build();
 
-        await ConnectWithRetryAsync(client, options, host, port, stoppingToken)
+        await MqttConnection.ConnectWithRetryAsync(
+            client, options, host, port, LogConnected, LogBrokerNotReady, stoppingToken)
             .ConfigureAwait(false);
 
         await client.SubscribeAsync(
@@ -192,30 +192,6 @@ internal sealed partial class MeterSubscriber : BackgroundService
         }
 
         return TraceContextCarrier.Extract(carrier);
-    }
-
-    private async Task ConnectWithRetryAsync(
-        IMqttClient client, MqttClientOptions options, string host, int port, CancellationToken ct)
-    {
-        for (int attempt = 1; ; attempt++)
-        {
-            try
-            {
-                await client.ConnectAsync(options, ct).ConfigureAwait(false);
-                LogConnected(host, port);
-                return;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                if (attempt >= MaxConnectAttempts)
-                {
-                    throw;
-                }
-
-                LogBrokerNotReady(host, port, attempt, ex.Message);
-                await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
-            }
-        }
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Connected to broker at {Host}:{Port}")]

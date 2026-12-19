@@ -5,6 +5,97 @@ this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
 **Current state:** **PLAN.md Phase 0 and Phase 1 are COMPLETE on `develop`** at `24dcde4` (PR #29): all seven "Phase 1 done when" criteria ticked, zero unchecked boxes. **Phase 2 step 2.0 is COMPLETE** on `feature/phase-2-rules` (head `5f31deb`, open as **PR #30** into `develop`, no comments/reviews yet), with one bullet marked `[~]`: decision [0052](../docs/decisions/0052-enacted-baaja-2108.md) records three differences between enacted BAAJA §2108 and the September 30 draft, but the statute text itself was not read (see the UNCONFIRMED entry). `src/Vpp.Rules` holds the versioned `RulesProfile`, both profiles, facility and aggregation eligibility, and the market/compensation/utility-duty rules; **`tests/Vpp.Rules.Tests` is now 69 tests, solution-wide Docker-free 618 passing, 1 skipped** (grew from 65/605 after two follow-up commits — see the new [DECISIONS] entry on the interconnection duty). **2.1 (ingest) is COMPLETE, but on a sibling branch: `feature/vpp-ingest`** (cut from `develop` at `24dcde4`, head `4969ebd`, open as **PR #31** into `develop`). It does NOT include this branch's 2.0 rules work, nor does it have `PLAN-phase2.md` at all (that file only exists here, where `PLAN-phase2.md`'s 2.1 section now points back at it). See that branch's own `.agent/CONTINUITY.md` and decision [0053](../docs/decisions/0053-ingest-storage-and-backpressure.md) for what it built: a Channels pipeline, batched TimescaleDB writes (verified against a real container), gap detection, backpressure. **Decided: PR #30 and PR #31 merge into `develop` independently, in either order** — no code dependency between them, and the only file either touches is this one, a normal manual resolution whichever merges second; see the dated [DECISIONS] entry. **2.2 (fleet state) is also COMPLETE, on `feature/vpp-fleet-state`** (stacked on `feature/vpp-ingest`, open as **PR #32** targeting it). `src/Vpp.Fleet` (new project there, same strict architecture bar as `Vpp.Rules`): per-device confidence decay against the sim clock, confidence-weighted availability clamped to nameplate, restart rebuild from `device_readings`. See decision [0054](../docs/decisions/0054-fleet-state-decay-and-registry.md) there. **2.3 (partial) and a minimal 2.6 are also COMPLETE, on `feature/vpp-dispatcher`** (stacked on `feature/vpp-fleet-state`, open as **PR #33** targeting it) - built out of plan order after finding occupant override is only discoverable via a `DispatchAck` rejection, so 2.3's opt-out handling needed 2.6's dispatcher to exist first; see decision [0055](../docs/decisions/0055-dispatcher-and-enrollment-enforcement.md). 2.3 enforces reserve-floor and event-count/duration limits but NOT comfort band or EV deadline - `DeviceInfo` carries no such fields at all. 2.6 here is deliberately minimal: no pools, no `RulesProfile` eligibility, no ramp coordination or backfill. `src/Market.Sim` is still a bare stub (`AssemblyMarker.cs` only) everywhere. **2.4, 2.5, 2.7, 2.8 and the rest of 2.6 are unstarted** - 2.4 in particular is blocked on this branch's own `Vpp.Rules`/`RulesProfile` merging before the ingest/fleet/dispatch line can use it. Two partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance, whose requirement was re-anchored on measured demand rather than met). `PLAN-phase2.md`'s correction (no more false "Phase 2 complete" claim) is committed as `afdc5b4`, pushed. **This file has a gap: PRs #25-#29 (scenarios, ResStock validation, event engine, performance, acceptance) were done in other worktrees and never recorded here**; the entries below stop at #24. History retained:
 
+**`feature/vpp-ingest` (cut from `develop` at `24dcde4`) has 2.1 (ingest) built and tested** - see
+decision [0053](../docs/decisions/0053-ingest-storage-and-backpressure.md). Pushed, open as **PR
+#31** into `develop`, still unmerged as of `2026-12-19T09:30Z` - the GitHub MCP's auto-mode
+safety classifier refuses to let this session approve/merge its own PRs regardless of the owner's
+in-chat instruction to do so, so #30 and #31 both need the owner to merge them by hand (squash,
+either order; see below for why order doesn't matter).
+
+**`[TOOL] CORRECTION` `2026-12-19T12:40Z`: the paragraph above is stale.** #30 and #31 did merge
+(squashed into `develop`), and so did #32 (2.2) and #33 (2.3/2.6) - but into their *stacked
+parent* branches, not into `develop` directly, so `develop` itself stayed at the #30+#31 squash
+commit even after the owner said "everything should be caught up and merged." Checked via
+`git log --oneline origin/develop` and `list_pull_requests(state=all)` rather than taken on
+trust, and the owner's premise was corrected before proceeding. Opened **PR #34**
+(`feature/vpp-ingest` → `develop`) to actually land 2.2/2.3/2.6 on `develop`; it hit the same
+squash-merge-divergence conflicts as #32/#33 before it (`.agent/CONTINUITY.md`,
+`SpokaneVpp.sln`, five `packages.lock.json` files, `Program.cs`, `TelemetrySubscriber.cs`) -
+resolved the same way (direct diff against `develop`'s side, confirmed a strict subset,
+`--ours`), verified (32 projects, 627 tests, format clean, 3 `EndToEnd` green), pushed as
+`888642a`. **#34 is open, not yet merged** - merging remains blocked on the owner for the same
+self-approval-classifier reason as #30/#31. Rather than wait, **2.4 (eligibility engine) was
+built directly on this worktree's current tip** (`feature/vpp-ingest`, which already has
+2.2/2.3/2.6 merged in via `888642a`) - see decision
+[0056](../docs/decisions/0056-eligibility-engine.md) and the new [PROGRESS] entry below.
+
+**This worktree (`feature/vpp-fleet-state`, stacked on `feature/vpp-ingest` - NOT on `develop`
+directly) now also has 2.2 (fleet state) built and tested** - see decision
+[0054](../docs/decisions/0054-fleet-state-decay-and-registry.md). `src/Vpp.Fleet` (new project,
+same strict Contracts-only architecture bar as `Vpp.Rules`) holds `FleetState` (per-device
+confidence decay against the sim clock, confidence-weighted availability clamped to nameplate,
+restart rebuild from `device_readings`) and `DeviceRegistry` (the `sim/registry` lookup 2.3 will
+extend with enrollment-term enforcement, not duplicate). `Vpp.Ingest` gained `ClockSubscriber`
+(tracks `sim/clock` so decay has a "now"), `RegistrySubscriber`, a `/fleet` endpoint, and a
+startup rebuild call; `TelemetrySubscriber` now also feeds `FleetState` live. A
+connect-with-retry helper (`MqttConnection`) was extracted once a third and fourth subscriber
+were about to duplicate it a third and fourth time.
+
+**This worktree (`feature/vpp-dispatcher`, stacked on `feature/vpp-fleet-state`) now also has a
+minimal 2.3 (enrollment enforcement) + 2.6 (rule-based dispatcher) built and tested - see decision
+[0055](../docs/decisions/0055-dispatcher-and-enrollment-enforcement.md).** The owner chose to
+"skip ahead and scaffold 2.6's dispatcher now" after a real scoping finding: `dispatch.proto`
+reveals occupant override only as a `DispatchAck` rejection reason, so 2.3's "stops using a
+device immediately on opt-out" literally cannot be built or tested without something sending
+commands and receiving acks - 2.6's job. New `src/Vpp.Dispatch` (Contracts + `Vpp.Fleet` only,
+same strict bar as `Vpp.Fleet`/`Vpp.Rules`): `EnrollmentValidator` (pure, proactively enforces
+nameplate/reserve-floor/event-count/event-duration from `DeviceInfo`'s real fields - comfort band
+and EV deadline are NOT enforced, because `DeviceInfo` carries no such fields at all, stated
+rather than hidden), `EventHistory` (issued-event counting + opt-out tracking), `Dispatcher` (the
+thinnest "deliver X kW" surface - no pools, no ramp coordination, caller names the devices).
+`Vpp.Ingest` gained `AckSubscriber` (occupant-override acks feed `EventHistory`) and
+`DispatchPublisherService` (publishes validated commands to `vpp/dispatch/{circuit}`, exposed as
+`POST /dispatch` - the scripted-test-driver surface the plan asks for at this phase). This is
+explicitly **not** full 2.6: no pools (2.5 doesn't exist), no `RulesProfile`-driven eligibility
+(`Vpp.Rules` is on the unmerged `feature/phase-2-rules`, unavailable here).
+
+`PLAN-phase2.md` itself does not exist on any of these three branches (only on
+`feature/phase-2-rules`), so 2.1's, 2.2's and 2.3/2.6's checkboxes there all say "complete on a
+sibling branch" rather than being ticked directly - update them for real once the branches
+converge. **Decided (`2026-12-19T08:10Z` [USER], extended twice now): PR #30 (2.0) and **PR #33**
+(this branch: 2.1+2.2+2.3/2.6, stacked on PR #32, itself stacked on PR #31) merge
+independently** - no code dependency
+between 2.0 and the ingest/fleet/dispatch line (none of them need anything from `Vpp.Rules`).
+Each new stacked PR targets its immediate parent branch, not `develop`, to avoid duplicating the
+parent's commits in its diff until the parent merges; GitHub should auto-retarget each to
+`develop` in turn as its parent merges and that branch is deleted - same "side effect worth
+knowing" as before: a non-`main`/`develop` base means GitHub's `pull_request` CI trigger never
+fires, so only the Docker-free tier runs automatically; `Integration.Tests`/`EndToEnd.Tests` were
+verified locally instead (green, modulo the flakiness note below) and get their normal automatic
+run once retargeted. Per the owner: newer rules are preferential over older ones wherever they'd
+conflict - in practice this branch's rigor already matches the plan's "testing stays heavy" rule,
+so nothing needs lightening.
+
+**`Integration.Tests` flakiness under this session's own concurrent local Docker load is
+unchanged and still not a regression** - same two tests (a different one each full run) time out
+intermittently when all ~19 run together, every one passes alone; the new dispatch integration
+test added here has never been the one that failed. See the 2.2-era `[DECISIONS]` entry; not
+re-litigated further here.
+
+**Five divergent copies of this file now exist** - `develop`'s (stale, ~PR #24),
+`feature/phase-2-rules`'s (current for 2.0), `feature/vpp-ingest`'s (current for 2.1),
+`feature/vpp-fleet-state`'s (current for 2.1+2.2), and this one (current for
+2.1+2.2+2.3/2.6) - reconciled in content (none contradicts another) but not yet merged into one.
+Whoever merges either PR should expect a manual
+`CONTINUITY.md` conflict and should keep the newer, more specific entries from both sides rather
+than picking one copy wholesale.
+
+**No unrelated regression from the above**: Phase 0/1's prior content (1.1-1.5 engine wiring,
+occupants, etc.) is unchanged by any of this and is omitted here only because it is superseded by
+the Phase 1 completion line above, not because it was re-verified line by line.
+
+History retained:
+
 ~~**Phase 0 and reference-engine Phases 1.1–1.12 are on develop** (1.4's
 base-load data item remains partial). Phase 1.9–1.11 merged through PR #23 as `f79a800`.
 Phases 1.6–1.8 merged through PR #24 as `fc31597`, and all three hosted CI jobs
@@ -26,6 +117,7 @@ All seven PLAN Phase 1 acceptance gates passed. The checklist, reproduction guid
 verification tests are local on `feature/phase-1-acceptance` in
 `C:/Users/bloom/.codex/worktrees/phase-1-acceptance/VPP`. The separate 1.2 parallel-step
 allocation and 1.4 ResStock appliance-profile items remain partial.
+
 **No REQUIRED USER ACTION is open.** The dev-certificate item is closed: the owner ran
 `dotnet dev-certs https --trust`, and `dotnet run --project src/AppHost` no longer hangs at
 "Trusting certificates...".
@@ -42,6 +134,32 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [PLANS]
 
+- `2026-12-19T10:30Z` [CODE] **Supersedes the entry below it.** On this branch
+  (`feature/vpp-dispatcher`, stacked on `feature/vpp-fleet-state`), 2.1, 2.2 and a minimal
+  2.3+2.6 are done (see [DECISIONS]). **Next unstarted item is `PLAN-phase2.md` 2.4 (eligibility
+  engine)** - but note `Vpp.Rules`/`RulesProfile` (2.0) lives only on `feature/phase-2-rules`,
+  unmerged and unavailable here, so 2.4 either waits for that branch to merge and this one to
+  rebase onto the new `develop`, or builds against a stub profile now and swaps in the real one
+  later. Worth deciding explicitly before starting 2.4, not assuming.
+- `2026-12-19T09:30Z` [CODE] **Supersedes the entry below it.** On this branch
+  (`feature/vpp-fleet-state`, stacked on `feature/vpp-ingest`), 2.1 and 2.2 are both done (see
+  [DECISIONS]); **next unstarted item is `PLAN-phase2.md` 2.3 (device registry and enrollment)**
+  - enforcing enrollment terms (reserve floor, comfort band, EV deadline, opt-out) as hard
+  constraints on top of the `DeviceRegistry` lookup 2.2 already built, plus opt-out/override
+  handling. Natural next branch: stack on this one, same reasoning as 2.2 stacking on 2.1.
+  **Superseded in turn on `feature/vpp-dispatcher`: see that branch's own entry.**
+- `2026-12-19T07:30Z` [CODE] **Supersedes every stale "next unstarted item" entry below** (they
+  stop around `PLAN.md` 0.3; Phase 0 and 1 are long complete on `develop`, see "Current state").
+  On this branch (`feature/vpp-ingest`), 2.1 is done (see [DECISIONS]); **next unstarted item is
+  `PLAN-phase2.md` 2.2 (fleet state)** - per-device freshness/confidence decay, rebuild from
+  TimescaleDB on restart. 2.2 can read `device_readings` directly once this branch's schema lands
+  somewhere both branches share.
+
+  **Merge note (`2026-12-19T11:30Z` [TOOL]): the block below (Phase 1.12-1.15 entries) was found
+  missing from this branch's copy during the merge with `feature/vpp-ingest` post-#30 - restored
+  from that side rather than left dropped, per `AGENTS.md`'s supersede-don't-rewrite rule. Exactly
+  how it went missing from this side was not tracked down; flagging the restoration is more
+  useful than the root cause at this point.**
 - `2026-12-14T01:50Z` [CODE] Phase 1.15 starts with a serial city-scale baseline. Remaining PLAN items
   include isolated step, event queue and publisher benchmarks, live metrics and the profiling
   guide, timing gates calibrated on runners, and publish lag under a citywide dispatch burst.
@@ -123,6 +241,139 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [DECISIONS]
 
+- `2026-12-19T12:40Z` [TOOL] **`FacilitySnapshot`'s seven fields with no direct `Contracts`
+  counterpart were mapped by checking `Sim.Core`, not assumed** - see decision
+  [0056](../docs/decisions/0056-eligibility-engine.md). The one that mattered: grepped
+  `Sim.Core.Communications.DeviceCommunications` and found it allocates a dispatch-command table
+  only for `DeviceKind.Battery` (`table.Kind == DeviceKind.Battery ? new BatteryDispatch[...] :
+  []`) - every other kind has no control path in the simulation at all today. So
+  `DispatchableOnSignal` is `true` only for `Battery`, even though `FacilityEligibility`'s
+  resource-type rules would admit an `EvCharger` or a thermostat-flagged `HeatPump`/`WaterHeater`
+  as an eligible resource *type*. Same "modelling gap, not a judgement" pattern as 2.0's
+  fuel-cell/generator gap - flagged in both the decision record and `PLAN-phase2.md`, not left
+  implicit. `SecondsToDeliver` is `0` always for the same reason (no ramp-time telemetry exists to
+  measure it from); `RatedKw`/`DeliverableKw` read `MaxDischargeKw`/`AvailableDischargeKw` (the
+  export direction decision 0052 already read "deliver electricity" as); `BehindRetailMeter` and
+  `HasSettlementGradeMetering` are `true` always (nothing in this fleet varies either yet);
+  `Enrolled` reads `DeviceInfo.Enrolled` only, deliberately NOT combined with decision 0055's
+  reactive `KnownOptedOut` tracking - eligibility (does it qualify for the program) and dispatch
+  admission (should we send this command right now) are kept separate on purpose.
+- `2026-12-19T12:40Z` [TOOL] **`Vpp.Rules` cannot build its own `FacilitySnapshot`** -
+  `Architecture.Tests`'s `VppRules_references_nothing_but_contracts` forbids it from referencing
+  `Vpp.Fleet`. New project `Vpp.Eligibility` (Contracts + `Vpp.Fleet` + `Vpp.Rules` only, same bar
+  as `Vpp.Dispatch`) holds the builder and the engine instead, exactly where
+  `FacilitySnapshot`'s own doc comment already said it belonged ("2.2 and 2.3 own populating
+  this").
+
+- `2026-12-19T10:30Z` [USER] **2.3's real scoping finding, surfaced before building rather than
+  guessed past: occupant override/opt-out is only discoverable via a `DispatchAck` rejection, so
+  "stops using a device immediately" cannot be built without 2.6's dispatcher.** Asked the owner
+  rather than deciding alone given how much it reorders the plan; chose "skip ahead and scaffold
+  2.6's dispatcher now" over building a synthetic stand-in or stopping to wait. Resulting scope
+  (decision [0055](../docs/decisions/0055-dispatcher-and-enrollment-enforcement.md)) is
+  deliberately minimal: no pools, no `RulesProfile` eligibility, no ramp coordination or
+  backfill - exactly enough to make both halves of 2.3 real (proactive enrollment-term
+  enforcement; reactive opt-out tracking from real acks).
+- `2026-12-19T10:30Z` [CODE] **`DeviceInfo` has no comfort-band temperature range and no EV
+  departure deadline fields at all**, though PLAN.md 2.3's prose names both. Neither is enforced
+  here - stated as a modelling absence (same pattern as 2.0's fuel-cell/generator gap), not
+  silently skipped. If Phase 1 devices ever gain those fields, `EnrollmentValidator` gains those
+  checks.
+- `2026-12-19T10:30Z` [TOOL] **A genuine floating-point boundary bug, caught by running the exact
+  tests rather than reasoning about the math.** The reserve-floor check (`projectedSoc <
+  device.ReserveFloorFraction`) failed a case that should land *exactly* on the floor (0.4 SoC,
+  10 kWh, 0.3 floor, 2 kW for 1800 s) because float/double arithmetic put the computed value a
+  few ULPs under 0.3 rather than exactly on it. Fixed with a 1e-6 tolerance in both
+  `EnrollmentValidator` and the independent property-test check that re-derives the same bound -
+  the tolerance belongs in both or the property test would no longer be independent verification.
+- `2026-12-19T11:30Z` [TOOL] **Merge-conflict note: this [DECISIONS] section had been missing
+  everything from `2026-12-15T16:22Z` back to `2026-12-11T23:54Z` on this branch's copy of the
+  file** - found while merging `feature/vpp-ingest` (post-#30+#31) into this branch and seeing a
+  large, unexpected diff here. Restored below rather than left dropped, per `AGENTS.md`'s
+  supersede-don't-rewrite rule; exactly which earlier edit caused the loss was not tracked down.
+  Ordering seam: entries below are two runs each sorted newest-first internally, concatenated
+  rather than fully interleaved by timestamp - a minor cosmetic imperfection, not a content gap.
+- `2026-12-19T09:30Z` [USER] **The GitHub MCP's auto-mode classifier refuses merge/review actions
+  for this session's own PRs ("Self-Approval" / sometimes "Merge Without Review"), even on
+  explicit owner instruction to merge on their behalf.** Not worked around (force-pushing to
+  `develop` would both violate the branching policy and defeat the same safety intent) - PR #30
+  and #31 still need the owner to merge them by hand. Unaffected: read-only GitHub calls
+  (`list_branches`, `pull_request_read` on already-merged PRs) work fine; it is specifically
+  merge-adjacent write actions on this session's own open PRs that are blocked.
+- `2026-12-19T09:30Z` [USER] **Six already-merged feature branches cleaned up** (confirmed via
+  their closed PR, not assumed, before deleting anything): `feature/telemetry` (#23),
+  `feature/spokane-inputs` (#24), `feature/scenario-clock` (#25), `feature/validation` (#26),
+  `feature/event-driven` (#27), `feature/performance` (#28). Deleted on `origin` and locally,
+  including their worktrees (each checked clean - no uncommitted changes - first).
+  `feature/comms`, `feature/grid`, `feature/spokane-data`, `feature/weather` were deliberately
+  left alone: never pushed to GitHub, and an earlier session's decision (see history below)
+  preserved them after `feature/spokane-inputs` (#24) folded their content in, rather than
+  deleting the originals.
+- `2026-12-19T09:30Z` [CODE] **2.2 (fleet state) built: `src/Vpp.Fleet` (new project), decision
+  [0054](../docs/decisions/0054-fleet-state-decay-and-registry.md).** `FleetState` computes
+  confidence lazily against a caller-supplied sim time rather than ticking a background timer -
+  pure function of (recorded readings, query time), Docker-free, correct under the simulation's
+  own clock (decision 0003) rather than wall time. Per-device-kind decay horizons are directional
+  defaults (no vendor telemetry to calibrate against, same caveat decision 0048 already carries).
+  "Availability never exceeds device ratings" holds by construction - `confidence * nameplate`,
+  never derived from the (possibly glitched) reading itself - verified by a deterministic sweep
+  over kinds/ratings/readings/query-times rather than a randomized property test (no
+  property-testing library in this repo, and `System.Random` is CA5394 even seeded). `DeviceRegistry`
+  is the minimal `sim/registry` lookup 2.2 needs; 2.3 extends it with enrollment-term enforcement
+  rather than building a second one. Wired into `Vpp.Ingest`: `ClockSubscriber` (new),
+  `RegistrySubscriber` (new), a `/fleet` endpoint, a startup rebuild from `device_readings` before
+  any subscriber starts accepting live messages, and `TelemetrySubscriber` now also feeds
+  `FleetState` live (Phase 0.6's `IngestState`/`/stats` contract untouched - reran `EndToEnd.Tests`
+  green). Extracted `MqttConnection.ConnectWithRetryAsync` once a third and fourth subscriber were
+  about to duplicate the connect-retry loop `TelemetrySubscriber`/`MeterSubscriber` already had
+  identically.
+- `2026-12-19T09:30Z` [TOOL] **Integration.Tests is flaky under this session's own concurrent
+  local load, not from anything this session's code changed.** Running all 18 `Integration.Tests`
+  together intermittently times out one real-broker/real-database test (a different one each
+  run: `IngestPipelineTests`, or the new `ClockSubscriber` test) at a 20-30 s wait budget; every
+  one of them passes reliably when run alone or in the 3-test `FleetStateIntegrationTests` subset.
+  This matches the pattern `MqttRoundTripTests`' `IdleBudget` comment already documents
+  ("competing for Docker... exactly the combination CI's docker-tests job runs") - a pre-existing,
+  known characteristic of this suite under heavy concurrent container load, not a new regression.
+  Bumped the two new wait budgets from 20s to 30s to match that file's convention; did not chase
+  it further than that.
+- `2026-12-19T07:30Z` [CODE] **2.1 (ingest) built: Channels pipeline, batched TimescaleDB writes,
+  gap detection, backpressure - see [0053](../docs/decisions/0053-ingest-storage-and-backpressure.md).**
+  Two hypertables (`device_readings`, `meter_intervals`) partitioned on sim time via `by_range` on
+  a plain bigint column with a numeric chunk interval - **verified against a real TimescaleDB
+  2.17.2 container**, not just docs, because the official `by_range` examples are all timestamp
+  columns. `GapDetector` (pure, `tests/Vpp.Ingest.Tests/GapDetectorTests.cs`, 18 cases) classifies
+  each circuit's next sequence as Normal/Gap/Duplicate/OutOfOrder - correct because decision 0048
+  already established every circuit publishes every interval including empty ones, so the next
+  sequence is always exactly `last + 1`. `BatchDrain<TRow>` (generic, Docker-free) drains a bounded
+  `IngestChannel<T>` (capacity 50,000, `BoundedChannelFullMode.Wait` - the backpressure point) into
+  500-row/200ms batches; a concurrency test with 8 producers interleaving 2,400 writes against a
+  real channel + fake store confirms "every reading stored exactly once under any interleaving"
+  (PLAN-phase2.md 2.1's own wording). `TelemetrySubscriber` (extended, not replaced - keeps Phase
+  0.6's `IngestState`/`/stats` contract intact, confirmed by rerunning `EndToEnd.Tests` green) and a
+  new `MeterSubscriber` feed separate channels/stores for operational vs settlement data, per the
+  plan's "separate paths" requirement. Stores upsert via `unnest(...) ON CONFLICT DO NOTHING`
+  keyed on the data's own business key, not `COPY` - simpler, and COPY cannot express the conflict
+  handling retried QoS-1 deliveries need; upgrade to COPY only if a Load test shows unnest is the
+  bottleneck (not measured - Load tests at 100k/1M homes are NOT done, see below).
+- `2026-12-19T07:30Z` [TOOL] **Real-container verification found and fixed a test-harness bug, not
+  a production one.** `IngestStorageTests`' per-test schema isolation set `search_path` to only the
+  test's own schema, which made `by_range`/`create_hypertable` (living in `public`) unresolvable -
+  `function by_range(unknown, integer) does not exist`. Fixed by keeping `public` on the search
+  path alongside the test schema; `TimescaleSchema.cs` itself was never wrong. Caught by actually
+  running against Docker (had to start Docker Desktop first - it was not running), not by review.
+  A separate `IngestPipelineTests` assembles the real `TelemetrySubscriber`/`MeterSubscriber`/
+  writer services by hand (not through DI) against a real Mosquitto + real TimescaleDB and proves
+  one published `TelemetryBatch` and `MeterBatch` actually land as rows - the one test in this
+  increment that exercises the full wiring rather than a layer in isolation. All 15
+  `Integration.Tests`, all 3 `EndToEnd.Tests`, and 503 Docker-free solution tests green throughout;
+  `dotnet format --verify-no-changes` clean.
+- `2026-12-19T07:30Z` [CODE] **NOT done, stated rather than left to be discovered later:** Load
+  tests at 100,000/1,000,000 homes (PLAN-phase2.md 2.1's own requirement) were not attempted this
+  session - out of scope for the time available, and NBomber is not yet wired into this project at
+  all. The `unnest`-upsert-vs-`COPY` tradeoff in 0053 is explicitly provisional until one runs.
+  2.2-2.8 (fleet state, registry, eligibility, pooling, dispatcher, utility constraints, closed
+  loop) remain entirely unstarted.
 - `2026-12-19T08:10Z` [USER] **Two unmerged Phase-2 branches reconciled in documentation; "newer
   rules/changes are preferential over older ones" when anything conflicts.** `feature/phase-2-rules`
   (2.0, PR #30) and `feature/vpp-ingest` (2.1, now open as **PR #31** into `develop` as part of
@@ -530,6 +781,24 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
   not asked for one.
 
 ## [PROGRESS]
+
+- `2026-12-19T12:40Z` [TOOL] **Built Phase 2.4 (eligibility engine) directly on `feature/vpp-ingest`'s
+  tip** (`888642a`, after the #34 reconciliation - see the [DECISIONS] correction above), rather
+  than wait for the owner to merge #34. New project `src/Vpp.Eligibility`
+  (`FacilitySnapshotBuilder`, `EligibilityEngine`) plus `tests/Vpp.Eligibility.Tests` (19 tests:
+  `Unit` on the builder's field mappings, `Regulatory` on the engine - staleness losing/regaining
+  eligibility exactly at decision 0054's decay horizon, determinism, every ineligible device in a
+  mixed fleet carrying a reason). `Vpp.Ingest` wired `EligibilityEngine` as a singleton, added a
+  config-driven active profile (`RULES_PROFILE`, default `SpokaneToday`), and a `GET /eligibility`
+  endpoint. See decision [0056](../docs/decisions/0056-eligibility-engine.md).
+  **Verified:** solution-wide Docker-free 710 tests (709 passed, 1 skipped, the same pre-existing
+  `Regenerate_the_stored_trace` skip); `dotnet format --verify-no-changes` clean after one
+  auto-fix pass; 3 `EndToEnd` tests green against real Docker (Aspire-orchestrated Mosquitto +
+  TimescaleDB); `Integration` 18/19 green with one `FleetStateIntegrationTests` timeout that
+  passed on its own re-run in isolation - the same pre-existing concurrent-Docker-load flakiness
+  this session has seen before, not a regression. `PLAN-phase2.md`'s 2.4 section updated to
+  ✅ complete, with the `DispatchableOnSignal`/`SecondsToDeliver` modelling gaps stated inline
+  rather than left implicit.
 
 - `2026-12-14T08:18Z` [TOOL] Phase 1 acceptance: native Ubuntu-24.04 WSL .NET 11.0.100 against
   Docker Mosquitto avoided Windows socket forwarding. The same complete Spokane broker
