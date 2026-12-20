@@ -13,6 +13,14 @@ internal sealed class ClockTracker
     public long SimTimeSeconds => Interlocked.Read(ref _simTimeSeconds);
 
     /// <summary>
+    /// Raised after an actual advance, with the new time - decision 0060's
+    /// <see cref="ClosedLoopDriver"/> subscribes to this rather than polling, so a scheduled
+    /// dispatch fires as soon as sim time reaches it rather than up to a poll interval late.
+    /// Never raised for an out-of-order delivery that <see cref="Advance"/> drops.
+    /// </summary>
+    public event Action<long>? Advanced;
+
+    /// <summary>
     /// Advances the tracked time. Takes the higher of the two values: decision 0048 notes
     /// deliveries can arrive out of order, and reported progress must not go backwards.
     /// </summary>
@@ -28,5 +36,7 @@ internal sealed class ClockTracker
             }
         }
         while (Interlocked.CompareExchange(ref _simTimeSeconds, simTimeSeconds, current) != current);
+
+        Advanced?.Invoke(simTimeSeconds);
     }
 }

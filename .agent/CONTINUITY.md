@@ -4,7 +4,7 @@ Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for t
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
 **Current state:** **PLAN.md Phase 0 and Phase 1 are COMPLETE. Phase 2 steps 2.0-2.7 are COMPLETE
-and merged to `develop`**, currently at `d9d0b37` (PR #36). In order: 2.0 rules (`Vpp.Rules`,
+and merged to `develop`**, currently at `30f46b6` (PR #37). In order: 2.0 rules (`Vpp.Rules`,
 decision [0052](../docs/decisions/0052-enacted-baaja-2108.md)) via PR #30; 2.1 ingest
 (`Vpp.Ingest`, decision [0053](../docs/decisions/0053-ingest-storage-and-backpressure.md)) via
 PR #31; 2.2 fleet state (`Vpp.Fleet`, decision
@@ -16,23 +16,34 @@ PR #31; 2.2 fleet state (`Vpp.Fleet`, decision
 below for that saga); 2.5 pooling (`Vpp.Pooling`, decision
 [0057](../docs/decisions/0057-pooling-engine.md)) via PR #35; the rest of 2.6 - target
 allocation and backfill (decision
-[0058](../docs/decisions/0058-target-dispatch-allocation-and-backfill.md)) - via PR #36; **2.7
-utility constraints (decision [0059](../docs/decisions/0059-utility-constraint-vetoes.md)) is
-now also COMPLETE, on `feature/vpp-utility-constraints`** (cut from `develop` at `d9d0b37`, not
-yet pushed/PR'd as of this entry): `EnrollmentValidator`/`Dispatcher` now refuse any device on a
-circuit known constrained via `GridConstraint` - closing a real gap pooling's own constraint
-check never covered, since `POST /dispatch` lets a caller name devices directly, bypassing pools
-entirely. `CircuitConstraintTracker` moved from `Vpp.Pooling` to `Vpp.Fleet` so both
-`Vpp.Dispatch` and `Vpp.Pooling` can use it without a dependency either shouldn't have. First use
-of the `Oracle` test category anywhere in this solution, comparing VPP belief against a real
-`Sim.Grid.GridMonitor`'s sim truth rather than a hand-built flag.
-**2.8 (closed loop) is unstarted.** `src/Market.Sim` is still a bare stub (`AssemblyMarker.cs`
-only). Two Phase 1 partials stand by design (1.2 parallel-path allocations; 1.4 ResStock
-provenance). **This file has a gap: PRs #25-#29 were done in other worktrees and never recorded
-here**; the entries below stop at #24. History retained below this point is superseded by the
-above but kept for provenance - it also still carries the PR #30-#36 blow-by-blow (squash-merge
-conflicts, CI investigations, the premature-merge mixup between #35 and #36) in full, not
-repeated here:
+[0058](../docs/decisions/0058-target-dispatch-allocation-and-backfill.md)) - via PR #36; 2.7
+utility constraints (decision [0059](../docs/decisions/0059-utility-constraint-vetoes.md)) via
+PR #37 (owner squash-merged directly; CI was green on all three jobs before the merge).
+**2.8 (closed loop, decision [0060](../docs/decisions/0060-closed-loop-dispatch-driver.md)) is
+now also COMPLETE, on `feature/vpp-closed-loop`** (cut from `develop` at `30f46b6`, not yet
+pushed/PR'd as of this entry): `ClockTracker` gained an `Advanced` event; a new
+`ClosedLoopDriver` reacts to it by asking a new `DispatchSchedule` (loaded from
+`DISPATCH_SCHEDULE_PATH`, opt-in, unset by default) what's due and issuing it through a new
+`DispatchPublisherService.DispatchToPoolAsync` - extracted from `POST /dispatch/pool/{circuitId}`'s
+own inline logic so both callers decide "is this pool dispatchable" in exactly one place.
+Comms-outage catch-up needed no special-case code: the driver scans every entry due by the new
+sim time on each tick, not just entries due since the last one, so a gap in `sim/clock` messages
+is handled for free. **Verified: 773/774 Docker-free tests (1 deliberately skipped golden
+regen), 21/21 Integration, 3/3 new `ClosedLoop` Integration tests (real broker), 3/3 EndToEnd,
+`dotnet format --verify-no-changes` clean.** Not yet committed/pushed/PR'd as of this entry.
+**The plan's own "full Aspire app runs a short scenario healthy end to end" test was deliberately
+not built**: reading `CityRun.cs`/`TelemetryPublisher.cs` confirmed `Sim.Host`'s city mode never
+publishes a `Registry` message at all (only `TelemetryBatch`/`ClockState`/`GridConstraint`), so a
+real Aspire-orchestrated city run would leave `DeviceRegistry` permanently empty and prove
+nothing beyond what the broker-free unit tests already prove - a pre-existing Sim.Host/Phase-1
+gap, flagged in decision 0060 and `PLAN-phase2.md`, not fixed here (out of scope: it's about the
+city publishing its own device roster, unrelated to deciding when to dispatch).
+`src/Market.Sim` is still a bare stub (`AssemblyMarker.cs` only). Two Phase 1 partials stand by
+design (1.2 parallel-path allocations; 1.4 ResStock provenance). **This file has a gap: PRs
+#25-#29 were done in other worktrees and never recorded here**; the entries below stop at #24.
+History retained below this point is superseded by the above but kept for provenance - it also
+still carries the PR #30-#37 blow-by-blow (squash-merge conflicts, CI investigations, the
+premature-merge mixup between #35 and #36) in full, not repeated here:
 
 **`feature/vpp-ingest` (cut from `develop` at `24dcde4`) has 2.1 (ingest) built and tested** - see
 decision [0053](../docs/decisions/0053-ingest-storage-and-backpressure.md). Pushed, open as **PR
@@ -270,6 +281,18 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [DECISIONS]
 
+- `2026-12-20T00:20Z` [TOOL] **2.8's own "full Aspire app runs a short scenario" test was
+  deliberately not built, after checking - not assuming - that it would prove anything.** Reading
+  `Sim.Host/CityRun.cs` and `TelemetryPublisher.cs` end to end confirmed city mode never publishes
+  a `Registry` message on `sim/registry` - only `TelemetryBatch`, `ClockState`, and
+  `GridConstraint`. Wiring `AppHost` to run a real city against the closed loop would therefore
+  leave `DeviceRegistry` permanently empty and every firing would take the
+  `NoEligibleDeviceOnCircuit` path regardless of the schedule - proving nothing beyond what
+  `ClosedLoopDriverTests` (broker-free, empty registry by design) already proves. That gap is
+  `Sim.Host`'s Phase-1 city mode, not 2.8's; flagged in decision 0060 and `PLAN-phase2.md` rather
+  than silently dropped or worked around with a risky rewrite of the shared `AppHostFixture` (used
+  by every other `EndToEnd` test, including hardcoded assumptions about the stub's circuit/device
+  count that a city-mode switch would have broken).
 - `2026-12-19T23:10Z` [TOOL] **2.5/2.6 looked like they might have already finished 2.7 as a side
   effect - checked directly rather than assumed, and they had not.** Pooling (decision 0057) and
   pool-target dispatch (decision 0058) both already refuse a constrained circuit, but only on the
@@ -979,6 +1002,23 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [PROGRESS]
 
+- `2026-12-20T00:20Z` [USER] **PR #37 squash-merged to `develop` by the owner** (`30f46b6`) -
+  confirmed via CI check runs (all three jobs green) before the user's own message said it was
+  already done. Built 2.8 (closed loop) on a fresh `feature/vpp-closed-loop`, cut from `develop`
+  at `30f46b6`: `ClockTracker.Advanced` event; `DispatchSchedule`/`DispatchScheduleEntry`
+  (VPP-side JSON schedule); `ClosedLoopDriver` (event-driven, fire-and-forget, scans every overdue
+  entry on each tick so a comms outage needs no special-case catch-up code);
+  `DispatchPublisherService.DispatchToPoolAsync` (extracted from `POST /dispatch/pool/{circuitId}`'s
+  inline logic so the HTTP endpoint and the driver share one "is this pool dispatchable" decision);
+  `GET /closed-loop`; `DISPATCH_SCHEDULE_PATH` env var, opt-in, unset by default. See decision
+  [0060](../docs/decisions/0060-closed-loop-dispatch-driver.md). Tests: 7 unit
+  (`DispatchScheduleTests`), 5 unit broker-free (`ClosedLoopDriverTests`, against an empty
+  registry so every firing takes the never-touches-MQTT refusal path), 3 real-broker `ClosedLoop`
+  integration tests (normal day, peak-event refusal, comms-outage catch-up) - all new. **Verified:
+  773/774 Docker-free (1 deliberate skip), 21/21 Integration, 3/3 `ClosedLoop`, 3/3 EndToEnd,
+  `dotnet format --verify-no-changes` clean.** The literal "through Aspire" test from the plan's
+  own 2.8 test list was not built - see the [DECISIONS] entry above for why. Not yet
+  committed/pushed/PR'd as of this entry.
 - `2026-12-19T23:10Z` [USER] **PR #36 squash-merged to `develop` by the owner** (`d9d0b37`) -
   but note the [DECISIONS] entry two below about #35/#36: the owner had already merged #35
   *before* the 2.6 commit was pushed to it, so 2.6 needed its own follow-up PR (#36) rather than

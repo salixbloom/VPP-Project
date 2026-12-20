@@ -68,6 +68,17 @@ builder.Services.AddSingleton<EligibilityEngine>();
 builder.Services.AddSingleton<CircuitConstraintTracker>();
 builder.Services.AddSingleton<PoolingEngine>();
 
+// PLAN-phase2.md 2.8 (decision 0060): the scripted driver that actually closes the loop, issuing
+// dispatch targets on a schedule read from a file. Opt-in: an unset path leaves every behaviour
+// above exactly as it already was, the same "preserve prior behaviour" shape 2.7's own new
+// parameters used.
+string? dispatchSchedulePath = builder.Configuration["DISPATCH_SCHEDULE_PATH"];
+if (!string.IsNullOrWhiteSpace(dispatchSchedulePath))
+{
+    builder.Services.AddSingleton(DispatchSchedule.Load(dispatchSchedulePath));
+    builder.Services.AddSingleton<ClosedLoopDriver>();
+}
+
 builder.Services.AddHostedService<TelemetrySubscriber>();
 builder.Services.AddHostedService<MeterSubscriber>();
 builder.Services.AddHostedService<ClockSubscriber>();
@@ -121,44 +132,41 @@ app.MapPost("/dispatch", async (
 });
 
 // PLAN-phase2.md 2.6 (decision 0058): "deliver X kW from this circuit" - the pool, not the
-// caller, names the devices. Refuses outright, without trying any device, when the circuit's
-// pool is not poolable at all (constrained, an ineligible aggregation, or no eligible device).
+// caller, names the devices. Decision 0060 moved the actual decision into
+// DispatchPublisherService.DispatchToPoolAsync so this endpoint and ClosedLoopDriver cannot
+// drift into checking "poolable" two different ways.
 app.MapPost("/dispatch/pool/{circuitId}", async (
     uint circuitId, DispatchTargetRequest request, PoolingEngine poolingEngine, ClockTracker clock,
     RulesProfile profile, DispatchPublisherService dispatch, CancellationToken ct) =>
 {
-    Pool? pool = poolingEngine.BuildPools(clock.SimTimeSeconds, profile)
-        .Where(p => p.CircuitId == circuitId)
-        .Select(p => (Pool?)p)
-        .FirstOrDefault();
-
-    if (pool is null)
-    {
-        return Results.Json(
-            DispatchTargetResponse.Refused(circuitId, request.TargetKw, "NoEligibleDeviceOnCircuit"));
-    }
-
-    if (!pool.Value.IsPoolable)
-    {
-        string reason = pool.Value.CircuitConstrained ? "CircuitConstrained" : "AggregationIneligible";
-
-        // PLAN-phase2.md 2.7 (decision 0059): "log every utility veto with its reason" - this is
-        // the whole-pool veto, refused before any device was ever tried, distinct from the
-        // per-device vetoes DispatchPublisherService logs for the POST /dispatch path.
-        if (pool.Value.CircuitConstrained)
-        {
-            dispatch.LogPoolConstraintVeto(circuitId, request.TargetKw);
-        }
-
-        return Results.Json(DispatchTargetResponse.Refused(circuitId, request.TargetKw, reason));
-    }
-
-    DispatchTargetResult result = await dispatch.DispatchTargetAsync(
-        pool.Value.DeviceIds, request.TargetKw, request.StartTimeSeconds, request.DurationSeconds, ct)
+    PoolDispatchAttempt attempt = await dispatch.DispatchToPoolAsync(
+        circuitId, request.TargetKw, request.StartTimeSeconds, request.DurationSeconds,
+        poolingEngine, profile, clock.SimTimeSeconds, ct)
         .ConfigureAwait(false);
 
-    return Results.Json(DispatchTargetResponse.From(circuitId, result));
+    return attempt.Attempted
+        ? Results.Json(DispatchTargetResponse.From(circuitId, attempt.Result!.Value))
+        : Results.Json(DispatchTargetResponse.Refused(circuitId, request.TargetKw, attempt.RefusalReason!));
 });
+
+// PLAN-phase2.md 2.8 (decision 0060): what the closed-loop driver has fired so far, if one is
+// configured at all. Empty, not missing, when DISPATCH_SCHEDULE_PATH is unset - a caller should
+// not need to know whether the feature is active to ask about it.
+app.MapGet("/closed-loop", (IServiceProvider services) =>
+{
+    ClosedLoopDriver? driver = services.GetService<ClosedLoopDriver>();
+    return Results.Json(driver is null
+        ? []
+        : driver.History.Select(ClosedLoopFiringResponse.From).ToArray());
+});
+
+// Decision 0060: wired after Build() so the driver is only hooked up once DI has actually
+// constructed it - subscribing a not-yet-built driver's method would be impossible anyway, but
+// doing this here keeps the "is a schedule configured at all" check in one place rather than two.
+if (app.Services.GetService<ClosedLoopDriver>() is { } closedLoopDriver)
+{
+    app.Services.GetRequiredService<ClockTracker>().Advanced += closedLoopDriver.OnClockAdvanced;
+}
 
 NpgsqlDataSource dataSource = app.Services.GetRequiredService<NpgsqlDataSource>();
 await TimescaleSchema.EnsureCreatedAsync(dataSource, CancellationToken.None).ConfigureAwait(false);

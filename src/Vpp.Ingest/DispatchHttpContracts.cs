@@ -48,3 +48,23 @@ internal sealed record DispatchTargetResponse(
         result.ShortfallKw,
         [.. result.Outcomes.Select(DispatchOutcomeResponse.From)]);
 }
+
+/// <summary>HTTP-facing projection of <see cref="ClosedLoopFiring"/> - decision 0060.</summary>
+internal sealed record ClosedLoopFiringResponse(
+    uint CircuitId,
+    long TriggerSimTimeSeconds,
+    float TargetKw,
+    uint DurationSeconds,
+    bool Attempted,
+    string? RefusalReason,
+    float? AchievedKw)
+{
+    public static ClosedLoopFiringResponse From(ClosedLoopFiring firing) => new(
+        firing.Entry.CircuitId,
+        firing.Entry.TriggerSimTimeSeconds,
+        firing.Entry.TargetKw,
+        firing.Entry.DurationSeconds,
+        firing.Attempt.Attempted,
+        firing.Attempt.RefusalReason,
+        firing.Attempt.Result?.AchievedKw);
+}
