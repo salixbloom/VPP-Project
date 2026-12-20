@@ -1,0 +1,116 @@
+using Microsoft.Extensions.Logging;
+using Vpp.Pooling;
+using Vpp.Rules;
+
+namespace Vpp.Ingest;
+
+/// <summary>One scheduled dispatch attempt and what actually happened - decision 0060.</summary>
+internal sealed record ClosedLoopFiring(DispatchScheduleEntry Entry, PoolDispatchAttempt Attempt);
+
+/// <summary>
+/// Closes the loop: hooked to <see cref="ClockTracker.Advanced"/>, fires every
+/// <see cref="DispatchScheduleEntry"/> as sim time reaches it, through the same
+/// <see cref="DispatchPublisherService.DispatchToPoolAsync"/> <c>POST /dispatch/pool/{circuitId}</c>
+/// uses - <c>PLAN-phase2.md</c> 2.8, decision 0060.
+/// <para>
+/// Event-driven rather than polled on a timer: a comms outage that stops <c>sim/clock</c> from
+/// arriving for a while does not need special handling here, because the very next clock
+/// broadcast - whatever it reports - makes every entry scheduled during the gap due at once, in
+/// order, exactly as if nothing had been missed.
+/// </para>
+/// </summary>
+internal sealed partial class ClosedLoopDriver
+{
+    private readonly ILogger<ClosedLoopDriver> _logger;
+    private readonly DispatchSchedule _schedule;
+    private readonly DispatchPublisherService _dispatch;
+    private readonly PoolingEngine _poolingEngine;
+    private readonly RulesProfile _profile;
+    private readonly Lock _gate = new();
+    private readonly List<ClosedLoopFiring> _history = [];
+    private int _firedCount;
+
+    public ClosedLoopDriver(
+        ILogger<ClosedLoopDriver> logger,
+        DispatchSchedule schedule,
+        DispatchPublisherService dispatch,
+        PoolingEngine poolingEngine,
+        RulesProfile profile)
+    {
+        _logger = logger;
+        _schedule = schedule;
+        _dispatch = dispatch;
+        _poolingEngine = poolingEngine;
+        _profile = profile;
+    }
+
+    /// <summary>Every entry fired so far, in order.</summary>
+    public IReadOnlyList<ClosedLoopFiring> History
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _history];
+            }
+        }
+    }
+
+    /// <summary>
+    /// Hooked to <see cref="ClockTracker.Advanced"/>. Fires every newly-due entry exactly once -
+    /// never re-evaluates one already fired, even if its pool's own state changes afterward.
+    /// </summary>
+    public void OnClockAdvanced(long simTimeSeconds)
+    {
+        IReadOnlyList<DispatchScheduleEntry> due;
+        lock (_gate)
+        {
+            due = _schedule.DueSince(simTimeSeconds, _firedCount);
+            _firedCount += due.Count;
+        }
+
+        foreach (DispatchScheduleEntry entry in due)
+        {
+            _ = FireAsync(entry, simTimeSeconds);
+        }
+    }
+
+    /// <summary>
+    /// Fire-and-forget from <see cref="OnClockAdvanced"/>, a synchronous event raised on the MQTT
+    /// client's own callback thread - awaiting here would block the clock subscription itself.
+    /// Any exception must therefore be caught and logged here: an unobserved one on a detached
+    /// task would otherwise vanish rather than surface anywhere.
+    /// </summary>
+    private async Task FireAsync(DispatchScheduleEntry entry, long nowSimTimeSeconds)
+    {
+        try
+        {
+            PoolDispatchAttempt attempt = await _dispatch.DispatchToPoolAsync(
+                entry.CircuitId, entry.TargetKw, entry.TriggerSimTimeSeconds, entry.DurationSeconds,
+                _poolingEngine, _profile, nowSimTimeSeconds, CancellationToken.None)
+                .ConfigureAwait(false);
+
+            lock (_gate)
+            {
+                _history.Add(new ClosedLoopFiring(entry, attempt));
+            }
+
+            LogFired(entry.CircuitId, entry.TargetKw, attempt.Attempted,
+                attempt.Result?.AchievedKw ?? 0f, attempt.RefusalReason);
+        }
+#pragma warning disable CA1031 // Fire-and-forget from a sync event: this is the only backstop.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            LogFiringFailed(entry.CircuitId, entry.TriggerSimTimeSeconds, ex.Message);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Closed-loop fired circuit {CircuitId} for {TargetKw} kW: attempted={Attempted} achieved={AchievedKw} kW refusal={RefusalReason}")]
+    private partial void LogFired(uint circuitId, float targetKw, bool attempted, float achievedKw, string? refusalReason);
+
+    [LoggerMessage(Level = LogLevel.Error,
+        Message = "Closed-loop firing for circuit {CircuitId} scheduled at {TriggerSimTimeSeconds}s failed: {Reason}")]
+    private partial void LogFiringFailed(uint circuitId, long triggerSimTimeSeconds, string reason);
+}

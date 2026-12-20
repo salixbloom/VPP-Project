@@ -5,8 +5,23 @@ using Microsoft.Extensions.Logging;
 using MQTTnet;
 using MQTTnet.Formatter;
 using Vpp.Dispatch;
+using Vpp.Pooling;
+using Vpp.Rules;
 
 namespace Vpp.Ingest;
+
+/// <summary>
+/// The outcome of attempting to dispatch a target against one circuit's pool - decision 0060.
+/// </summary>
+/// <param name="Attempted">
+/// Whether any device was actually tried. <c>false</c> means the whole pool was refused before
+/// that - no eligible device on the circuit, an ineligible aggregation, or a utility veto
+/// (decision 0059's <c>CircuitConstrained</c>) - in which case <see cref="Result"/> is null.
+/// </param>
+/// <param name="RefusalReason">Why the pool itself was refused, or null if <see cref="Attempted"/>.</param>
+/// <param name="Result">The per-device split and outcomes, or null if never attempted.</param>
+internal readonly record struct PoolDispatchAttempt(
+    bool Attempted, string? RefusalReason, DispatchTargetResult? Result);
 
 /// <summary>
 /// Owns the one long-lived MQTT connection used to publish <c>DispatchCommand</c>s, and exposes
@@ -120,6 +135,49 @@ internal sealed partial class DispatchPublisherService : BackgroundService
         await PublishAsync(result.Outcomes, cancellationToken).ConfigureAwait(false);
 
         return result;
+    }
+
+    /// <summary>
+    /// Decision 0060: the one place that decides whether a circuit's pool may be dispatched at
+    /// all, shared by <c>POST /dispatch/pool/{circuitId}</c> and <see cref="ClosedLoopDriver"/> so
+    /// the two callers cannot drift into checking "poolable" differently.
+    /// </summary>
+    public async Task<PoolDispatchAttempt> DispatchToPoolAsync(
+        uint circuitId,
+        float targetKw,
+        long startTimeSeconds,
+        uint durationSeconds,
+        PoolingEngine poolingEngine,
+        RulesProfile profile,
+        long nowSimTimeSeconds,
+        CancellationToken cancellationToken)
+    {
+        Pool? pool = poolingEngine.BuildPools(nowSimTimeSeconds, profile)
+            .Where(p => p.CircuitId == circuitId)
+            .Select(p => (Pool?)p)
+            .FirstOrDefault();
+
+        if (pool is null)
+        {
+            return new PoolDispatchAttempt(false, "NoEligibleDeviceOnCircuit", null);
+        }
+
+        if (!pool.Value.IsPoolable)
+        {
+            string reason = pool.Value.CircuitConstrained ? "CircuitConstrained" : "AggregationIneligible";
+            if (pool.Value.CircuitConstrained)
+            {
+                LogPoolConstraintVeto(circuitId, targetKw);
+            }
+
+            return new PoolDispatchAttempt(false, reason, null);
+        }
+
+        DispatchTargetResult result = await DispatchTargetAsync(
+            pool.Value.DeviceIds, targetKw, startTimeSeconds, durationSeconds, cancellationToken)
+            .ConfigureAwait(false);
+
+        return new PoolDispatchAttempt(true, null, result);
     }
 
     private async Task PublishAsync(IReadOnlyList<DispatchOutcome> outcomes, CancellationToken cancellationToken)
