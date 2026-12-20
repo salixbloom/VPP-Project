@@ -337,6 +337,12 @@
           "Sim.Core": "[1.0.0, )"
         }
       },
+      "vpp.bidding": {
+        "type": "Project",
+        "dependencies": {
+          "Contracts": "[1.0.0, )"
+        }
+      },
       "vpp.dispatch": {
         "type": "Project",
         "dependencies": {

@@ -227,18 +227,18 @@ Keep it to four products:
 
 **Tests:** `Backtest` — validated against a deterministic historical sample (never `System.Random`, matching this solution's Property-test convention) rather than a full simulated year: a nearest-rank P90 over N evenly spaced values is exceeded by an exactly computable fraction, checked at three sample sizes plus a deterministically constructed non-uniform distribution. Forecasts never exceed the total rating of eligible devices — direct clamp assertion. More devices offline or worse weather never increases the forecast — the clamp-monotonicity case, and a constructed-monotonic-history case proving the algorithm does not invert a real relationship when the data has one (not a claim that reality itself is monotonic, which this function has no way to know).
 
-### 3.5 Bidding (rule-based first)
+### 3.5 Bidding (rule-based first) ✅ complete, as pure bidders not yet wired to live forecast/price/pool data
 
-- [ ] Capacity: commit the season's P90 availability during stress hours, minus a safety margin (config).
-- [ ] Reserves: offer remaining P90 headroom in hours not committed elsewhere.
-- [ ] Energy: charge batteries in the cheapest forecast hours, discharge in the most expensive, within state-of-charge, comfort and EV-deadline limits.
-- [ ] Upgrade to an OR-Tools optimizer only if studies show the rules leave meaningful money on the table.
+- [x] Capacity: commit the season's P90 availability during stress hours, minus a safety margin (config) — new `Vpp.Bidding` project (references only `Contracts` — the narrowest bar any `Vpp.*` project has needed yet): `CapacityBidder.Bid` prices at $0.00 (a price-taker — no marginal cost to stand by, so any nonnegative clearing price is worth accepting) and bids `p90Kw × (1 - safetyMargin)`.
+- [x] Reserves: offer remaining P90 headroom in hours not committed elsewhere — `ReservesBidder.Bid`, same price-taker rule, quantity `max(0, p90Kw - alreadyCommittedKw) × (1 - safetyMargin)`.
+- [x] Energy: charge batteries in the cheapest forecast hours, discharge in the most expensive, within state-of-charge, comfort and EV-deadline limits — `EnergyBidder.Plan` selects whole hours at full nameplate rate (never a partial amount per hour): `floor(availableEnergyKwh / nameplateKw)` of the most expensive hours for discharge, `floor(headroomKwh / nameplateKw)` of the cheapest *remaining* hours for charge. Discharge becomes a `Bid` (day-ahead energy, decision 0062's sell-only `MarketClearing.Clear`); **charge becomes a plain `ChargeHour`, not a `Bid`** — there is no wholesale buy-side mechanism in this solution to bid a purchase into, so charging is scheduled as an internal operational decision against the retail rate, stated rather than silently assumed.
+- [x] Upgrade to an OR-Tools optimizer only if studies show the rules leave meaningful money on the table — not triggered; no study has run yet.
 
-**Tests:**
-- [ ] Every bid respects device limits, state-of-charge limits, comfort bands, EV deadlines and circuit headroom (property test, checked independently of the bidder).
-- [ ] Total committed kW never exceeds the P90 forecast.
-- [ ] Higher prices for a product never reduce the quantity offered into it.
-- [ ] Higher penalties never increase committed capacity.
+**A constrained circuit produces no bid at all** (`null`, or an empty plan) — not a zero-quantity bid, the same "reduced to zero" stance decision 0059 already took for dispatch. **Comfort bands and EV deadlines are not enforced, carried forward from decision 0055's existing finding**, not a new gap: `Contracts.V1.DeviceInfo` has never carried those fields, for any `Vpp.*` project to read. See decision [0065](docs/decisions/0065-rule-based-bidding.md).
+
+**Not yet done: wiring any bidder to a live `Pool`, `AvailabilityForecaster` result, `EventHistory`, or `IPriceEngine`.** Every bidder takes plain parameters a caller already has from 2.x's and 3.1-3.4's own engines — the same deferred-wiring status every prior Phase 3 sub-phase has left for a future `Market.Sim` host or 3.7's "full loop."
+
+**Tests:** Every bid respects device limits, state-of-charge limits, and circuit headroom (`Property`, deterministic sweep, checked against bounds independent of each bidder's own formula — a nameplate ceiling, an energy-budget ceiling, the constrained-circuit flag) — comfort bands and EV deadlines excluded for the reason above, not silently dropped from the description. Total committed kW never exceeds the P90 forecast — swept across P90/margin/already-committed combinations for capacity and reserves. Higher prices for a product never reduce the quantity offered into it — trivially true for capacity/reserves (price-independent by design) and a deterministic monotonicity sweep for energy (raising one hour's price can only move it into the budgeted discharge set, never out). Higher penalties never increase committed capacity — trivially true: capacity bidding never takes a penalty as an input at all.
 
 ### 3.6 Settlement ledger
 
