@@ -119,10 +119,34 @@ plus a deterministically constructed non-uniform distribution - a full simulated
 considered and rejected as disproportionate for validating a property of the quantile function
 itself. **Verified: 846/847 Docker-free tests (1 deliberate skip; 18 new `Vpp.Forecast.Tests` + 1
 new `Architecture.Tests` rule), 21/21 Integration, 3/3 EndToEnd, `dotnet format
---verify-no-changes` clean.** Not yet committed/pushed/PR'd as of this entry.
+--verify-no-changes` clean.** Landed via PR #42 (owner squash-merged directly; CI green on all
+three jobs).
+
+**PLAN-phase2.md Phase 3.5 (rule-based bidding, decision
+[0065](../docs/decisions/0065-rule-based-bidding.md)) is now also COMPLETE, on
+`feature/bidding`** (cut from `develop` at `a3ef468`, not yet pushed/PR'd as of this entry). New
+project `Vpp.Bidding` (references only `Contracts` - the narrowest bar any `Vpp.*` project has
+needed yet): `CapacityBidder`/`ReservesBidder` price every bid at $0.00 (a price-taker - no
+marginal cost to stand by, so any nonnegative clearing price is worth accepting), which also
+makes two of 3.5's own monotonicity tests trivially and correctly true (quantity never depends on
+price or penalty, so neither can ever reduce or increase it). `EnergyBidder.Plan` selects whole
+hours at full nameplate rate - never a partial amount per hour - specifically so "higher prices
+never reduce the quantity offered" is provable: raising one hour's price can only move it into
+the budget-limited discharge set, never out. **Discharge becomes a `Bid`; charge becomes a plain
+`ChargeHour`, not a `Bid`** - decision 0062's `MarketClearing.Clear` only ever awards a *supply*
+bid, and there is no wholesale buy-side mechanism in this solution, so charging is scheduled
+against the retail rate instead, stated rather than assumed. **Comfort bands and EV deadlines are
+not enforced - carried forward from decision 0055's existing finding, not a new gap**:
+`Contracts.V1.DeviceInfo` has never carried those fields for any `Vpp.*` project to read. A
+constrained circuit produces no bid at all (`null`/empty plan), the same "reduced to zero" stance
+as decision 0059. **Not yet wired to a live `Pool`/`AvailabilityForecaster`/`EventHistory`/
+`IPriceEngine`** - every bidder takes plain parameters, same deferred-wiring status as every
+prior Phase 3 sub-phase. **Verified: 880/881 Docker-free tests (1 deliberate skip; 33 new
+`Vpp.Bidding.Tests` + 1 new `Architecture.Tests` rule), 21/21 Integration, 3/3 EndToEnd, `dotnet
+format --verify-no-changes` clean.** Not yet committed/pushed/PR'd as of this entry.
 
 `src/Market.Sim` is still a bare stub (`AssemblyMarker.cs` only) - the next natural increment is
-3.5 (bidding) or wiring 3.1-3.4's engines into a running host. Two Phase 1
+3.6 (settlement ledger) or wiring 3.1-3.5's engines into a running host. Two Phase 1
 partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance). **This file
 has a gap: PRs
 #25-#29 were done in other worktrees and never recorded here**; the entries below stop at #24.
@@ -366,6 +390,21 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [DECISIONS]
 
+- `2026-12-20T06:00Z` [TOOL] **3.5's energy bidder selects whole hours at full nameplate rate
+  specifically to make a required test provable, not merely plausible.** A running, order-
+  dependent greedy allocation (discharge the priciest hours first, tracking state of charge
+  hour by hour) was the first design considered - more physically realistic, but it makes
+  "higher prices never reduce the quantity offered" much harder to prove in general, since a
+  later hour's allocation depends on exactly how earlier hours consumed the energy budget.
+  Switching to "how many hours, not how much per hour" (`floor(energy / nameplate)` hours at full
+  rate) makes the monotonicity argument direct: raising one hour's price only ever moves its
+  rank up, so it can only enter the budgeted top set, never leave it.
+- `2026-12-20T06:00Z` [TOOL] **Every 3.5 bid prices at $0.00 (a pure price-taker) - deliberate,
+  not a placeholder.** The VPP has no marginal cost to stand by or to discharge a battery with no
+  fuel cost, so any nonnegative clearing price is worth accepting, and this also makes two of
+  3.5's own monotonicity tests ("higher price never reduces quantity," "higher penalty never
+  increases capacity") trivially and correctly true, since neither bid quantity depends on price
+  or penalty at all.
 - `2026-12-20T05:30Z` [TOOL] **3.4's "adjusted for forecast temperature" is a historical-matching
   filter, not a fitted coefficient - a deliberate choice, not an oversight.** Considered building
   a temperature-sensitivity slope (deliverable kW per degree C) and rejected it: nothing in this
@@ -1125,6 +1164,18 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [PROGRESS]
 
+- `2026-12-20T06:00Z` [USER] **PR #42 squash-merged to `develop` by the owner** (`a3ef468`) -
+  completing Phase 3.4. User then said "continue". Built Phase 3.5 (rule-based bidding) on a
+  fresh `feature/bidding`, cut from `develop` at `a3ef468`: new project `Vpp.Bidding`
+  (`Contracts` only), `CapacityBidder`/`ReservesBidder` (price-taker at $0.00),
+  `EnergyBidder.Plan` (nameplate-or-nothing per hour, provably monotonic in price). See decision
+  [0065](../docs/decisions/0065-rule-based-bidding.md). Tests: 6 new `CapacityBidderTests`, 6 new
+  `ReservesBidderTests`, 11 new `EnergyBidderTests` (including a deterministic price-monotonicity
+  sweep), 5 new `BidderLimitPropertyTests` (`Property`, deterministic sweep, device/energy/
+  circuit limits checked independently - comfort bands and EV deadlines excluded, carrying
+  forward decision 0055's existing `DeviceInfo` schema gap rather than treating it as new).
+  **Verified: 880/881 Docker-free tests (1 deliberate skip), 21/21 Integration, 3/3 EndToEnd,
+  `dotnet format --verify-no-changes` clean.** Not yet committed/pushed/PR'd as of this entry.
 - `2026-12-20T05:30Z` [USER] **PR #41 squash-merged to `develop` by the owner** (`82ec67b`) -
   completing Phase 3.3. User then said "Continue onto the next phase" (read as the next
   sub-phase, consistent with every prior "continue" in this session - Phase 3 itself is far from

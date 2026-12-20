@@ -31,6 +31,7 @@ public sealed class DependencyRuleTests
     private static readonly Assembly VppMarket = typeof(global::Vpp.Market.AssemblyMarker).Assembly;
     private static readonly Assembly VppSettlement = typeof(global::Vpp.Settlement.AssemblyMarker).Assembly;
     private static readonly Assembly VppForecast = typeof(global::Vpp.Forecast.AssemblyMarker).Assembly;
+    private static readonly Assembly VppBidding = typeof(global::Vpp.Bidding.AssemblyMarker).Assembly;
     private static readonly Assembly MarketSim = typeof(global::Market.Sim.AssemblyMarker).Assembly;
     private static readonly Assembly Dashboard = typeof(global::Dashboard.AssemblyMarker).Assembly;
     private static readonly Assembly ServiceDefaults = typeof(global::ServiceDefaults.AssemblyMarker).Assembly;
@@ -54,7 +55,7 @@ public sealed class DependencyRuleTests
         [
             Contracts, SimCore, SimGrid, SimWeather, SimCityBuilder,
             SimHost, VppIngest, VppFleet, VppDispatch, VppRules, VppEligibility, VppPooling,
-            VppMarket, VppSettlement, VppForecast, MarketSim, Dashboard, ServiceDefaults,
+            VppMarket, VppSettlement, VppForecast, VppBidding, MarketSim, Dashboard, ServiceDefaults,
         ];
 
         foreach (Assembly assembly in all)
@@ -96,7 +97,8 @@ public sealed class DependencyRuleTests
                 .ShouldNot()
                 .HaveDependencyOnAny(
                     "Vpp.Ingest", "Vpp.Fleet", "Vpp.Dispatch", "Vpp.Rules", "Vpp.Eligibility",
-                    "Vpp.Pooling", "Vpp.Market", "Vpp.Settlement", "Vpp.Forecast", "Market.Sim", "Dashboard")
+                    "Vpp.Pooling", "Vpp.Market", "Vpp.Settlement", "Vpp.Forecast", "Vpp.Bidding",
+                    "Market.Sim", "Dashboard")
                 .GetResult();
 
             result.IsSuccessful.ShouldBeTrue(
@@ -313,6 +315,29 @@ public sealed class DependencyRuleTests
     }
 
     /// <summary>
+    /// Decision 0065: <c>Vpp.Bidding</c> (PLAN-phase2.md 3.5's rule-based bidder) references only
+    /// <c>Contracts</c> - it constructs <c>Bid</c> messages directly, the same way
+    /// <c>Vpp.Dispatch</c> constructs <c>DispatchCommand</c> directly, but needs no price lookup
+    /// (every bid prices at $0.00, a price-taker) and no pool/fleet state of its own: every
+    /// number it needs (P90, already-committed kW, nameplate rates, available energy, whether a
+    /// circuit is constrained) is a plain parameter the caller already has from 3.1-3.4 and
+    /// 2.x's own engines.
+    /// </summary>
+    [Fact]
+    public void VppBidding_references_nothing_but_contracts()
+    {
+        TestResult result = Types.InAssembly(VppBidding)
+            .ShouldNot()
+            .HaveDependencyOnAny(
+                "Sim.Core", "Sim.Grid", "Sim.Weather", "Sim.CityBuilder", "Sim.Host",
+                "Vpp.Ingest", "Vpp.Fleet", "Vpp.Dispatch", "Vpp.Rules", "Vpp.Eligibility", "Vpp.Pooling",
+                "Vpp.Market", "Vpp.Settlement", "Vpp.Forecast", "Market.Sim", "Dashboard", "ServiceDefaults")
+            .GetResult();
+
+        result.IsSuccessful.ShouldBeTrue(Explain(result));
+    }
+
+    /// <summary>
     /// Record 0033 permits <c>Vpp.Ingest</c> to reference <c>ServiceDefaults</c>. That carve-out
     /// is only sound while <c>ServiceDefaults</c> stays pure infrastructure: if it ever referenced
     /// <c>Sim.Core</c>, the VPP side would depend on the simulation transitively and
@@ -336,7 +361,7 @@ public sealed class DependencyRuleTests
                 "Contracts",
                 "Sim.Core", "Sim.Grid", "Sim.Weather", "Sim.CityBuilder", "Sim.Host",
                 "Vpp.Ingest", "Vpp.Fleet", "Vpp.Dispatch", "Vpp.Eligibility", "Vpp.Pooling", "Vpp.Market",
-                "Vpp.Settlement", "Vpp.Forecast", "Market.Sim", "Dashboard")
+                "Vpp.Settlement", "Vpp.Forecast", "Vpp.Bidding", "Market.Sim", "Dashboard")
             .GetResult();
 
         result.IsSuccessful.ShouldBeTrue(Explain(result));
