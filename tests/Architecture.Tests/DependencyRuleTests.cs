@@ -29,6 +29,7 @@ public sealed class DependencyRuleTests
     private static readonly Assembly VppEligibility = typeof(global::Vpp.Eligibility.AssemblyMarker).Assembly;
     private static readonly Assembly VppPooling = typeof(global::Vpp.Pooling.AssemblyMarker).Assembly;
     private static readonly Assembly VppMarket = typeof(global::Vpp.Market.AssemblyMarker).Assembly;
+    private static readonly Assembly VppSettlement = typeof(global::Vpp.Settlement.AssemblyMarker).Assembly;
     private static readonly Assembly MarketSim = typeof(global::Market.Sim.AssemblyMarker).Assembly;
     private static readonly Assembly Dashboard = typeof(global::Dashboard.AssemblyMarker).Assembly;
     private static readonly Assembly ServiceDefaults = typeof(global::ServiceDefaults.AssemblyMarker).Assembly;
@@ -52,7 +53,7 @@ public sealed class DependencyRuleTests
         [
             Contracts, SimCore, SimGrid, SimWeather, SimCityBuilder,
             SimHost, VppIngest, VppFleet, VppDispatch, VppRules, VppEligibility, VppPooling,
-            VppMarket, MarketSim, Dashboard, ServiceDefaults,
+            VppMarket, VppSettlement, MarketSim, Dashboard, ServiceDefaults,
         ];
 
         foreach (Assembly assembly in all)
@@ -255,6 +256,30 @@ public sealed class DependencyRuleTests
     }
 
     /// <summary>
+    /// Decision 0062: <c>Vpp.Settlement</c> (PLAN-phase2.md 3.2's market clearing and settlement
+    /// math) may reference <c>Contracts</c> (it clears and settles <c>Bid</c>/<c>Award</c>/
+    /// <c>MeterInterval</c> messages directly, the same way <c>Vpp.Dispatch</c> constructs
+    /// <c>DispatchCommand</c> directly) and <c>Vpp.Market</c> (it looks up clearing prices
+    /// through <c>IPriceEngine</c>), and nothing else - no infrastructure, no <c>Vpp.Ingest</c>,
+    /// no device-level projects. A market-clearing decision and a settlement statement are pure
+    /// functions of (bids, prices, measured delivery); nothing about them needs fleet state,
+    /// eligibility, or pooling.
+    /// </summary>
+    [Fact]
+    public void VppSettlement_references_nothing_but_contracts_and_market()
+    {
+        TestResult result = Types.InAssembly(VppSettlement)
+            .ShouldNot()
+            .HaveDependencyOnAny(
+                "Sim.Core", "Sim.Grid", "Sim.Weather", "Sim.CityBuilder", "Sim.Host",
+                "Vpp.Ingest", "Vpp.Fleet", "Vpp.Dispatch", "Vpp.Rules", "Vpp.Eligibility", "Vpp.Pooling",
+                "Market.Sim", "Dashboard", "ServiceDefaults")
+            .GetResult();
+
+        result.IsSuccessful.ShouldBeTrue(Explain(result));
+    }
+
+    /// <summary>
     /// Record 0033 permits <c>Vpp.Ingest</c> to reference <c>ServiceDefaults</c>. That carve-out
     /// is only sound while <c>ServiceDefaults</c> stays pure infrastructure: if it ever referenced
     /// <c>Sim.Core</c>, the VPP side would depend on the simulation transitively and
@@ -278,7 +303,7 @@ public sealed class DependencyRuleTests
                 "Contracts",
                 "Sim.Core", "Sim.Grid", "Sim.Weather", "Sim.CityBuilder", "Sim.Host",
                 "Vpp.Ingest", "Vpp.Fleet", "Vpp.Dispatch", "Vpp.Eligibility", "Vpp.Pooling", "Vpp.Market",
-                "Market.Sim", "Dashboard")
+                "Vpp.Settlement", "Market.Sim", "Dashboard")
             .GetResult();
 
         result.IsSuccessful.ShouldBeTrue(Explain(result));
