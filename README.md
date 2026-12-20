@@ -1,0 +1,107 @@
+# Spokane VPP
+
+A C#/.NET simulation of a Spokane-scale city (~100,000 homes, scaling to 1,000,000) with
+behind-the-meter devices (batteries, EVs, solar, heat pumps, water heaters), plus a virtual power
+plant (VPP) server that pools those devices and sells grid services under BAAJA Section
+2108-style rules, and an operator dashboard over the whole thing.
+
+This is a private, non-commercial project. Full design and rationale live in `PLAN.md`,
+`PLAN-phase2.md` and `docs/decisions/` — this file only covers getting it running.
+
+## Status
+
+| Phase | Scope | Status |
+| --- | --- | --- |
+| 0 — Foundations | Repo, orchestration, contracts, conventions, test infrastructure | Complete |
+| 1 — Simulation | City, device physics, occupants, grid, comms, telemetry, event-driven engine | Complete |
+| 2 — VPP server | Ingest, fleet state, eligibility, pooling, dispatch, utility constraints, closed loop | Complete |
+| 3 — Market and money | Price engines, clearing, settlement, forecasting, bidding, the full loop | Complete |
+| 4 — Dashboard | Blazor dashboard: live map, five views, replay, sim controls | Complete, except Playwright and the `Load` test (decision 0069) |
+| 5 — Scale and studies | Large-scale runs, a study runner, headline studies | Not started |
+
+See `PLAN.md` (Phases 0–1) and `PLAN-phase2.md` (Phases 2–5) for the checklist behind each row,
+and `docs/decisions/` for the numbered decision records explaining non-obvious choices.
+
+## Prerequisites
+
+- **.NET SDK 11.0.100**, pinned exactly in `global.json` (`rollForward: disable`) — install that
+  version; the build refuses to roll forward to a newer one.
+- **Docker Desktop**, Linux containers, running. Required for: Aspire-orchestrated infrastructure
+  (Mosquitto, TimescaleDB) when running the app, `Integration`/`EndToEnd` tests, and the `data/`
+  pipelines. Not required for `Unit`/`Property`/`Architecture`/most other test categories.
+- One-time, only if running `AppHost` via `dotnet run` (not needed under test harnesses):
+  ```
+  dotnet dev-certs https --trust
+  ```
+
+Never install non-.NET tooling on the host (no `pip`/`npm -g`/etc. for project tooling) — anything
+else runs in a pinned container. See `AGENTS.md` "Toolchain policy."
+
+## Build
+
+```
+dotnet restore SpokaneVpp.sln --locked-mode
+dotnet build SpokaneVpp.sln
+```
+
+## Run
+
+```
+dotnet run --project src/AppHost
+```
+
+Brings up Mosquitto, TimescaleDB, `Sim.Host`, `Vpp.Ingest`, `Market.Sim` and `Dashboard` under
+Aspire, and opens the Aspire dashboard with links to each resource, including the Blazor
+`Dashboard` itself.
+
+## Test
+
+Docker-free categories (`Unit`, `Property`, `Architecture`, and most others — matches CI's push
+tier):
+
+```
+dotnet test SpokaneVpp.sln --configuration Release -- --filter-not-trait "Category=Integration" --filter-not-trait "Category=EndToEnd" --filter-not-trait "Category=Validation" --filter-not-trait "Category=Performance"
+```
+
+`Integration` and `EndToEnd` (need Docker running; CI runs these on PRs and on `develop`/`main`
+pushes, sequentially — not combined, so the two don't fight for the runner):
+
+```
+dotnet test SpokaneVpp.sln --configuration Release -- --filter-trait "Category=EndToEnd"
+dotnet test SpokaneVpp.sln --configuration Release -- --filter-trait "Category=Integration"
+```
+
+Format check (CI gates on this):
+
+```
+dotnet format SpokaneVpp.sln --verify-no-changes
+```
+
+xunit.v3 runs on Microsoft.Testing.Platform, so filters go after a bare `--` and use
+`--filter-trait`/`--filter-not-trait`, not VSTest's `--filter`.
+
+## Repository layout
+
+| Area | Contents |
+| --- | --- |
+| `src/Sim.*` | The simulated city: `Sim.Core` (device physics, both engines), `Sim.CityBuilder`, `Sim.Grid`, `Sim.Weather`, `Sim.Host` (the process that runs and publishes a city) |
+| `src/Vpp.*` | The VPP server's pure engines: `Vpp.Rules`, `Vpp.Ingest`, `Vpp.Fleet`, `Vpp.Eligibility`, `Vpp.Pooling`, `Vpp.Dispatch`, `Vpp.Market`, `Vpp.Settlement`, `Vpp.Forecast`, `Vpp.Bidding`, `Vpp.ClosedLoop` |
+| `src/Market.Sim` | The market/settlement host |
+| `src/Dashboard` | The Blazor Server operator dashboard |
+| `src/Contracts` | Protobuf message schemas shared by every service |
+| `src/AppHost`, `src/ServiceDefaults` | Aspire orchestration and shared service wiring (OpenTelemetry, health checks) |
+| `tests/` | One xunit.v3 test project per `src/` project, plus `Architecture.Tests`, `Integration.Tests`, `EndToEnd.Tests`, `Tests.Shared` |
+| `docs/decisions/` | Numbered, append-only decision records — the "why" behind non-obvious choices |
+| `data/` | Real external data pipelines (Census, NREL ResStock, NOAA, NSRDB, PJM, EIA, Mid-C); see `data/README.md` |
+| `scripts/` | Coverage, mutation testing, benchmark gates, and validation scripts used by CI and locally |
+| `benchmarks/` | BenchmarkDotNet projects for step-kernel performance |
+
+## Documentation map
+
+- **`PLAN.md`** — what Phases 0–1 build and the project-wide testing strategy.
+- **`PLAN-phase2.md`** — what Phases 2–5 build.
+- **`AGENTS.md`** — how work on this repo proceeds: toolchain policy, hard invariants (sign
+  conventions, units, determinism), branching and merge policy, testing obligations.
+- **`docs/decisions/`** — one numbered Markdown file per non-trivial design decision.
+- **`.agent/CONTINUITY.md`** — the living build log: what's been done, in what order, and why.
+- **`data/README.md`** — how to fetch and rebuild the real source data.
