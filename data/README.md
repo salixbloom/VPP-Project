@@ -196,6 +196,34 @@ space heating in the original peak hour fell to 72,593 kW. The revised June peak
 occurred on June 29 at 18:00 PDT, two hours after Avista's heat-dome peak.
 See [0050](../docs/decisions/0050-spokane-thermostat-profiles.md) for schedule and clock details.
 
+## PJM market prices (Phase 3.1)
+
+Capacity auction clearing prices are genuinely public - PJM posts the RPM Base Residual Auction
+summary spreadsheet with no API key. Day-ahead hourly energy, real-time energy, and reserve
+clearing prices are not: they live behind PJM's Data Miner 2 API, which rejects anonymous calls
+and needs a free account's subscription key. `download` fetches capacity unconditionally; it
+fetches the other three only when `PJM_API_KEY` is set in the environment, and prints why it
+skipped them otherwise.
+
+```powershell
+$data = (Resolve-Path -LiteralPath data).Path
+$image = 'python@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f'
+
+docker run --rm --mount "type=bind,source=$data,target=/data" --workdir /data $image python -B pjm.py download
+docker run --rm --network none --mount "type=bind,source=$data,target=/data" --workdir /data $image python -B pjm.py build
+```
+
+| Output | Source and interpretation |
+| --- | --- |
+| `pjm-capacity-rto.csv` | PJM's [RPM auction clearing price summary](https://www.pjm.com/markets-and-operations/rpm.aspx) (`rpm-auctions-resource-clearing-price-summary.xlsx`, SHA-256 `a3085c23f498b3fa7ed3909d254e14ac3353dc616249efdef7546faba1e05e12`, fetched 2026-12-19). The first Base Residual Auction row's RTO-zone price for each of the 22 delivery years DY 07/08 through DY 28/29, one row per year, June 1 to the next June 1, in PLAN-phase2.md 3.1's normalized `product,interval_start_utc,interval_length_seconds,price_usd` format. $/MW-day. |
+
+Day-ahead energy, real-time energy, and reserves have no real data yet and no raw-file parser:
+`build` raises `NotImplementedError` if it ever finds a keyed-feed cache file, rather than
+normalizing against a column schema nobody here has verified against a real response. See
+decision [0061](../docs/decisions/0061-market-price-engine.md) for the full reasoning, and
+`tests/Vpp.Market.Tests/GoldenFiles/pjm-capacity-rto.csv` for the committed copy the Docker-free
+test suite parses without running this pipeline.
+
 ## Sources
 
 - [2024 ACS table-based summary file](https://www.census.gov/programs-surveys/acs/data/summary-file.2024.html)
@@ -206,3 +234,4 @@ See [0050](../docs/decisions/0050-spokane-thermostat-profiles.md) for schedule a
 - [ResStock release catalog](https://resstock.nlr.gov/datasets)
 - [NOAA Integrated Surface Database](https://www.ncei.noaa.gov/products/land-based-station/integrated-surface-database)
 - [NSRDB public data archive](https://registry.opendata.aws/nrel-pds-nsrdb/)
+- [PJM RPM capacity market](https://www.pjm.com/markets-and-operations/rpm.aspx)

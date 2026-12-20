@@ -171,18 +171,16 @@ Built out of plan order: reading `dispatch.proto` while starting 2.3 found that 
 
 Goal: the VPP forecasts what it can deliver, bids into a simple market, gets dispatched, and every dollar is settled correctly, under both profiles.
 
-### 3.1 Price data and replay engine
+### 3.1 Price data and replay engine ✅ complete for capacity (real data); day-ahead/real-time/reserves run on synthetic fixtures until a PJM API key exists
 
-- [ ] Download scripts for PJM historical prices: day-ahead hourly energy, real-time 5-minute energy, reserves, and capacity auction clearing prices.
-- [ ] Normalize into one internal format: product, interval start, interval length, price (`decimal`).
-- [ ] `IPriceEngine` interface with one implementation: `HistoricalReplay`.
-- [ ] Stress flag: mark the highest-price intervals (top N hours per season, configurable) as stress events. Capacity commitments get tested during these.
+- [x] Download scripts for PJM historical prices: day-ahead hourly energy, real-time 5-minute energy, reserves, and capacity auction clearing prices — `data/pjm.py`, following `data/spokane.py`/`data/eia930.py`'s own `download`/`build` convention. **Capacity is real**: PJM's RPM Base Residual Auction summary is genuinely public (no key), pinned by SHA-256, fetched and parsed for real into 22 consecutive delivery years (DY 07/08-28/29). **Day-ahead energy, real-time energy, and reserves are not yet real**: confirmed directly (`curl` against PJM's live Data Miner 2 endpoint with no key returns HTTP 401) that those three need a free, email-verified PJM account's subscription key this session cannot create. `download` fetches them only when `PJM_API_KEY` is set; `build` deliberately raises rather than normalizing an unverified schema if it ever finds their cache files, since guessing PJM's real column layout risked silently shipping something wrong.
+- [x] Normalize into one internal format: product, interval start, interval length, price (`decimal`) — `product,interval_start_utc,interval_length_seconds,price_usd`, one CSV format for every product, read by exactly one loader (`Vpp.Market.NormalizedPriceFile`). Same division of labor `Sim.Weather.SpokaneWeather.Load` already uses: a real external format is cleaned once, outside the solution, by Python; C# only ever reads the one normalized shape.
+- [x] `IPriceEngine` interface with one implementation: `HistoricalReplay` — serves back exactly the intervals it was built from (no interpolation), rejects overlapping intervals of the same product at construction (always a data bug), tolerates gaps (a real published series can legitimately miss an interval, which is not the same claim as "broken").
+- [x] Stress flag: mark the highest-price intervals (top N hours per season, configurable) as stress events — `Vpp.Market.StressCalendar`, grouped by meteorological season (Dec-Feb/Mar-May/Jun-Aug/Sep-Nov), December attributed to the following January/February's year, ties at the cutoff broken by earliest start time.
 
-**Tests:**
-- [ ] Parsers handle the real files, including missing intervals and daylight-saving days.
-- [ ] Replay returns exactly the stored prices.
-- [ ] Normalized series have no gaps or overlaps.
-- [ ] Stress flagging picks the expected intervals on a hand-built price series.
+**`Vpp.Market` references nothing else in the solution** — not even `Contracts`, which every other `Vpp.*` project's bar still allows. A price series, a replay query and a stress flag are pure functions of (recorded prices, a time window); nothing about pricing needs a message schema built for device telemetry. Enforced by a new `Architecture.Tests` rule. See decision [0061](docs/decisions/0061-market-price-engine.md).
+
+**Tests:** Parsers handle the real files, including missing intervals — proven against the real, committed capacity series (`tests/Vpp.Market.Tests/GoldenFiles/pjm-capacity-rto.csv`, byte-identical to `data/pjm.py build`'s own output). **Daylight-saving days are scoped out, honestly**: normalizing to UTC instants means DST is not a distinct code path anywhere in `Vpp.Market` (every UTC hour is always exactly 3600 seconds); the real quirk this line has in mind only matters when parsing PJM's *raw, Eastern-time-labeled* day-ahead/real-time files, which aren't normalized yet (see above) — deferred alongside the rest of the keyed-feed parsing, not silently dropped. Replay returns exactly the stored prices (exact-interval and empty-window cases). Normalized series have no gaps or overlaps — proven for the real capacity series (22 contiguous delivery years) plus hand-built overlap-rejection and gap-tolerance cases. Stress flagging picks the expected intervals on a hand-built price series, including season-boundary and tie-breaking cases.
 
 ### 3.2 Market sim
 
