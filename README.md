@@ -16,7 +16,7 @@ This is a private, non-commercial project. Full design and rationale live in `PL
 | 1 — Simulation | City, device physics, occupants, grid, comms, telemetry, event-driven engine | Complete |
 | 2 — VPP server | Ingest, fleet state, eligibility, pooling, dispatch, utility constraints, closed loop | Complete |
 | 3 — Market and money | Price engines, clearing, settlement, forecasting, bidding, the full loop | Complete |
-| 4 — Dashboard | Blazor dashboard: live map, five views, replay, sim controls | Complete, except Playwright and the `Load` test (decision 0069) |
+| 4 — Dashboard | Blazor dashboard: live map, five views, replay, sim controls | Complete |
 | 5 — Scale and studies | Large-scale runs, a study runner, headline studies | Not started |
 
 See `PLAN.md` (Phases 0–1) and `PLAN-phase2.md` (Phases 2–5) for the checklist behind each row,
@@ -51,8 +51,25 @@ dotnet run --project src/AppHost
 ```
 
 Brings up Mosquitto, TimescaleDB, `Sim.Host`, `Vpp.Ingest`, `Market.Sim` and `Dashboard` under
-Aspire, and opens the Aspire dashboard with links to each resource, including the Blazor
-`Dashboard` itself.
+Aspire, and opens the **Aspire dashboard** (its own separate UI, not the project's `Dashboard`) in
+your browser — its URL, including a login token, is printed to the console as
+`dotnet run` starts.
+
+### Viewing the fleet map
+
+The operator dashboard — the WebGL fleet map, Fleet/Events/Forecast/Money/Health views, replay,
+and sim controls — is the `dashboard` resource:
+
+1. In the Aspire dashboard's resource list, find `dashboard` and wait for its state to turn
+   **Running**.
+2. Click its endpoint URL (shown in the **Endpoints** column, or opened via the link icon) to open
+   it in a new tab. This loads the dashboard's home page at `/`, with the fleet map at the top.
+
+The map starts empty (`Sim.Host` runs its telemetry stub by default, publishing two synthetic
+devices on one circuit every 2s) and fills in as `Vpp.Ingest` receives data — give it a few
+seconds after the resources go healthy. Use the **Controls** section to pause/resume the sim,
+change its speed, or inject a comms outage, and **Replay** to scrub a stored window of past
+readings.
 
 ## Test
 
