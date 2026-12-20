@@ -215,16 +215,17 @@ Keep it to four products:
 
 **Tests:** Events fire on the configured trigger — `PeakEventDetectorTests`, including exactly-at-threshold and multiple-separate-events cases. Payments = delivered energy × rate, exactly — `Financial`-tagged `SpokaneTodayProgramTests`, exact `decimal` assertions. Switching profiles on the same seed changes only the market layer, sim physics up to the first dispatch is identical — demonstrated two ways: the now-exhaustive architecture rule (`Sim.*` is structurally incapable of seeing any `Vpp.*` profile type), and a new `Vpp.Eligibility.Tests.ProfileIsolationTests` feeding the identical `DeviceRegistry`/`FleetState` *instances* into `EligibilityEngine` under both profiles, confirming eligibility (not anything upstream) is the first point of divergence. A full two-profile simulation run was considered and rejected as redundant with what the architecture rule already guarantees.
 
-### 3.4 Availability forecast (simple)
+### 3.4 Availability forecast (simple) ✅ complete, as a pure forecaster not yet wired to a live pool
 
-- [ ] For each pool and hour of the next day: a P50 and a P90 estimate of deliverable kW.
-- [ ] Baseline method: recent history for the same hour and day type, adjusted for forecast temperature, minus the observed override/opt-out rate.
-- [ ] Commitments use P90 (conservative).
+- [x] For each pool and hour of the next day: a P50 and a P90 estimate of deliverable kW — new `Vpp.Forecast` project (references nothing in the solution, the same bar as `Vpp.Market`): `AvailabilityForecaster.Forecast` returns both via the standard nearest-rank exceedance quantile, monotonically ordered (P90 ≤ P50) by construction.
+- [x] Baseline method: recent history for the same hour and day type, adjusted for forecast temperature, minus the observed override/opt-out rate — filters historical observations to the same hour/day-type within a configurable temperature tolerance of the forecast (selecting from what actually happened on similarly-cold-or-hot days, not a fitted temperature-sensitivity coefficient nothing in this solution has measured), then scales by `(1 - overrideRate)`.
+- [x] Commitments use P90 (conservative) — the caller's choice to make (3.5's job); the forecaster returns both and takes no position on which one a commitment uses.
 
-**Tests:**
-- [ ] `Backtest`: over a simulated year, P90 is exceeded about 90% of the time and error is within target.
-- [ ] Forecasts never exceed the total rating of eligible devices.
-- [ ] More devices offline or worse weather never increases the forecast.
+**Clamped to the pool's currently eligible rated kW**, which is also what makes "more devices offline never increases the forecast" hold without extra logic: a smaller eligible fleet is a smaller clamp bound, and the clamp is monotonic in that bound by definition. **No history for the requested hour/day-type/temperature window throws rather than guessing** — the same "unrepresentable, not wrong" stance taken everywhere else a genuine absence of data exists. See decision [0064](docs/decisions/0064-availability-forecast.md).
+
+**Not yet done: wiring this to a live `Pool`, `EventHistory`, or a real weather forecast.** `AvailabilityForecaster` takes plain historical observations and configuration numbers; converting `Vpp.Pooling`'s real pools and `Vpp.Dispatch`'s real override history into those inputs is a `Market.Sim`-host-level concern for a later increment, the same deferred-wiring status 3.1's keyed PJM feeds and 3.2's `MarketCall` are already in.
+
+**Tests:** `Backtest` — validated against a deterministic historical sample (never `System.Random`, matching this solution's Property-test convention) rather than a full simulated year: a nearest-rank P90 over N evenly spaced values is exceeded by an exactly computable fraction, checked at three sample sizes plus a deterministically constructed non-uniform distribution. Forecasts never exceed the total rating of eligible devices — direct clamp assertion. More devices offline or worse weather never increases the forecast — the clamp-monotonicity case, and a constructed-monotonic-history case proving the algorithm does not invert a real relationship when the data has one (not a claim that reality itself is monotonic, which this function has no way to know).
 
 ### 3.5 Bidding (rule-based first)
 
