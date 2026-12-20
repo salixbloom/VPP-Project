@@ -4,6 +4,8 @@
     <ProjectReference Include="..\..\src\ServiceDefaults\ServiceDefaults.csproj" />
     <ProjectReference Include="..\..\src\Sim.Host\Sim.Host.csproj" />
     <ProjectReference Include="..\..\src\Vpp.Ingest\Vpp.Ingest.csproj" />
+    <ProjectReference Include="..\..\src\Market.Sim\Market.Sim.csproj" />
+    <ProjectReference Include="..\..\src\Vpp.Settlement\Vpp.Settlement.csproj" />
     <ProjectReference Include="..\Tests.Shared\Tests.Shared.csproj" />
   </ItemGroup>
   <ItemGroup>

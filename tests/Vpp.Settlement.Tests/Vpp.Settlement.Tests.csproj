@@ -3,4 +3,7 @@
     <ProjectReference Include="..\..\src\Vpp.Settlement\Vpp.Settlement.csproj" />
     <ProjectReference Include="..\Tests.Shared\Tests.Shared.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Update="GoldenFiles\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

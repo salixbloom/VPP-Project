@@ -1,0 +1,3 @@
+device_id,service,interval_start_seconds,interval_duration_seconds,customer_share_usd,vpp_share_usd
+1,Capacity,0,31536000,700.00,300.00
+2,Reserves,3600,3600,35.00,15.00

@@ -21,6 +21,7 @@
     <ProjectReference Include="..\..\src\Vpp.Settlement\Vpp.Settlement.csproj" />
     <ProjectReference Include="..\..\src\Vpp.Forecast\Vpp.Forecast.csproj" />
     <ProjectReference Include="..\..\src\Vpp.Bidding\Vpp.Bidding.csproj" />
+    <ProjectReference Include="..\..\src\Vpp.ClosedLoop\Vpp.ClosedLoop.csproj" />
     <ProjectReference Include="..\..\src\Market.Sim\Market.Sim.csproj" />
     <ProjectReference Include="..\..\src\Dashboard\Dashboard.csproj" />
     <ProjectReference Include="..\..\src\ServiceDefaults\ServiceDefaults.csproj" />

@@ -32,6 +32,7 @@ public sealed class DependencyRuleTests
     private static readonly Assembly VppSettlement = typeof(global::Vpp.Settlement.AssemblyMarker).Assembly;
     private static readonly Assembly VppForecast = typeof(global::Vpp.Forecast.AssemblyMarker).Assembly;
     private static readonly Assembly VppBidding = typeof(global::Vpp.Bidding.AssemblyMarker).Assembly;
+    private static readonly Assembly VppClosedLoop = typeof(global::Vpp.ClosedLoop.AssemblyMarker).Assembly;
     private static readonly Assembly MarketSim = typeof(global::Market.Sim.AssemblyMarker).Assembly;
     private static readonly Assembly Dashboard = typeof(global::Dashboard.AssemblyMarker).Assembly;
     private static readonly Assembly ServiceDefaults = typeof(global::ServiceDefaults.AssemblyMarker).Assembly;
@@ -55,7 +56,7 @@ public sealed class DependencyRuleTests
         [
             Contracts, SimCore, SimGrid, SimWeather, SimCityBuilder,
             SimHost, VppIngest, VppFleet, VppDispatch, VppRules, VppEligibility, VppPooling,
-            VppMarket, VppSettlement, VppForecast, VppBidding, MarketSim, Dashboard, ServiceDefaults,
+            VppMarket, VppSettlement, VppForecast, VppBidding, VppClosedLoop, MarketSim, Dashboard, ServiceDefaults,
         ];
 
         foreach (Assembly assembly in all)
@@ -97,7 +98,7 @@ public sealed class DependencyRuleTests
                 .ShouldNot()
                 .HaveDependencyOnAny(
                     "Vpp.Ingest", "Vpp.Fleet", "Vpp.Dispatch", "Vpp.Rules", "Vpp.Eligibility",
-                    "Vpp.Pooling", "Vpp.Market", "Vpp.Settlement", "Vpp.Forecast", "Vpp.Bidding",
+                    "Vpp.Pooling", "Vpp.Market", "Vpp.Settlement", "Vpp.Forecast", "Vpp.Bidding", "Vpp.ClosedLoop",
                     "Market.Sim", "Dashboard")
                 .GetResult();
 
@@ -338,6 +339,31 @@ public sealed class DependencyRuleTests
     }
 
     /// <summary>
+    /// Decision 0068: <c>Vpp.ClosedLoop</c> (PLAN-phase2.md 3.7's full-loop orchestrator) may reference
+    /// <c>Contracts</c>, <c>Vpp.Rules</c> (it reads <c>RulesProfile.WholesaleMarketAccess</c> to
+    /// choose which pipeline to run), and every other pure Phase 3 engine it chains
+    /// (<c>Vpp.Market</c>, <c>Vpp.Settlement</c>, <c>Vpp.Forecast</c>, <c>Vpp.Bidding</c>) - and
+    /// nothing else. No <c>Vpp.Fleet</c>/<c>Vpp.Dispatch</c>/<c>Vpp.Eligibility</c>/
+    /// <c>Vpp.Pooling</c>, no infrastructure, no <c>Market.Sim</c>: it returns
+    /// <c>LedgerEntry</c> records rather than writing them anywhere, so it needs no
+    /// <c>ISettlementLedger</c> implementation, and it takes live fleet/pool state as plain
+    /// parameters rather than reaching into the projects that track it live.
+    /// </summary>
+    [Fact]
+    public void VppClosedLoop_references_only_contracts_rules_and_the_pure_phase3_engines()
+    {
+        TestResult result = Types.InAssembly(VppClosedLoop)
+            .ShouldNot()
+            .HaveDependencyOnAny(
+                "Sim.Core", "Sim.Grid", "Sim.Weather", "Sim.CityBuilder", "Sim.Host",
+                "Vpp.Ingest", "Vpp.Fleet", "Vpp.Dispatch", "Vpp.Eligibility", "Vpp.Pooling",
+                "Market.Sim", "Dashboard", "ServiceDefaults")
+            .GetResult();
+
+        result.IsSuccessful.ShouldBeTrue(Explain(result));
+    }
+
+    /// <summary>
     /// Record 0033 permits <c>Vpp.Ingest</c> to reference <c>ServiceDefaults</c>. That carve-out
     /// is only sound while <c>ServiceDefaults</c> stays pure infrastructure: if it ever referenced
     /// <c>Sim.Core</c>, the VPP side would depend on the simulation transitively and
@@ -361,7 +387,7 @@ public sealed class DependencyRuleTests
                 "Contracts",
                 "Sim.Core", "Sim.Grid", "Sim.Weather", "Sim.CityBuilder", "Sim.Host",
                 "Vpp.Ingest", "Vpp.Fleet", "Vpp.Dispatch", "Vpp.Eligibility", "Vpp.Pooling", "Vpp.Market",
-                "Vpp.Settlement", "Vpp.Forecast", "Vpp.Bidding", "Market.Sim", "Dashboard")
+                "Vpp.Settlement", "Vpp.Forecast", "Vpp.Bidding", "Vpp.ClosedLoop", "Market.Sim", "Dashboard")
             .GetResult();
 
         result.IsSuccessful.ShouldBeTrue(Explain(result));
