@@ -81,10 +81,12 @@ jobs:
       #
       # Expressed as exclusions of the NON-push categories, per PLAN.md's
       # "Test categories" table, so this tier is everything except:
-      #   Integration, EndToEnd -> every PR (need a container runtime)
-      #   Validation            -> nightly
-      #   Performance           -> smoke on PR, full nightly
-      # Multiple --filter-not-trait flags AND together (verified), so all four
+      #   Integration, EndToEnd       -> every PR (need a container runtime)
+      #   Validation                  -> nightly
+      #   Performance                 -> smoke on PR, full nightly
+      #   Playwright, Load            -> every PR (PLAN-phase2.md 4; need Docker
+      #                                  and a real browser, neither present here)
+      # Multiple --filter-not-trait flags AND together (verified), so all six
       # are excluded.
       #
       # KNOWN GAP: the table splits Equivalence and Statistical into "every push
@@ -113,6 +115,8 @@ jobs:
           --filter-not-trait "Category=EndToEnd"
           --filter-not-trait "Category=Validation"
           --filter-not-trait "Category=Performance"
+          --filter-not-trait "Category=Playwright"
+          --filter-not-trait "Category=Load"
 
       # PLAN.md 0.7: coverage thresholds. The logic lives in scripts/coverage.sh so it can be
       # run identically on a developer machine - a gate that only exists inside a workflow is one
@@ -210,6 +214,29 @@ jobs:
           --no-build --configuration Release
           --
           --filter-trait "Category=Integration"
+
+      # Microsoft.Playwright needs its own browser binaries, which are not NuGet
+      # packages - the "playwright.ps1" script the package writes next to the
+      # built test assembly downloads them. pwsh is preinstalled on GitHub-hosted
+      # ubuntu runners, so this needs nothing extra beyond the build that already
+      # ran above.
+      - name: Install Playwright browsers
+        run: pwsh tests/Dashboard.E2E.Tests/bin/Release/net11.0/playwright.ps1 install chromium --with-deps
+
+      # Dashboard.E2E.Tests (PLAN-phase2.md 4's Playwright and Load tests) disables
+      # its own internal collection parallelism - every collection in it is a full
+      # isolated Aspire stack, a real browser, or both, and running two at once
+      # starves each other for CPU on exactly this kind of runner (see the
+      # assembly's own AssemblyInfo.cs). That makes one combined invocation safe
+      # here, unlike EndToEnd/Integration above, which still run sequentially for
+      # the same underlying reason but across different assemblies.
+      - name: Test (Playwright and Load)
+        run: >
+          dotnet test SpokaneVpp.sln
+          --no-build --configuration Release
+          --
+          --filter-trait "Category=Playwright"
+          --filter-trait "Category=Load"
 
   # ---------------------------------------------------------------------------
   # PR only. Smoke, not measurement - PLAN.md 1.15 owns the real suites.

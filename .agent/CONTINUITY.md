@@ -259,12 +259,51 @@ inputs are fixed at scenario build time and no live-injection surface for it exi
 **Verified: 959/960 Docker-free tests (1 deliberate skip, unrelated to this work; 27 new in
 `Dashboard.Tests`, 8 of them `SyntheticLayoutTests`), 37/37 Integration (2 new
 `SimControlIntegrationTests`, plus `TelemetryHistoryReaderTests` and
-`SettlementLedgerReaderTests`), 3/3 EndToEnd, `dotnet format --verify-no-changes` clean.** Not yet
+`SettlementLedgerReaderTests`), 3/3 EndToEnd, `dotnet format --verify-no-changes` clean.** Merged
+to `develop` as `e1b05d9` (PR #45, owner-merged). A standalone top-level `README.md` (project
+overview, status table, build/run/test instructions) followed as its own small increment, merged
+as `a4f26fd` (PR #46).
+
+**PLAN-phase2.md Phase 4's previously-deferred Playwright and `Load` tests (decision
+[0070](../docs/decisions/0070-dashboard-playwright-and-load.md)) are now also built, on
+`feature/dashboard-playwright-load`** (cut from `develop` at `a4f26fd`, not yet pushed/PR'd as of
+this entry) - the owner asked to pick decision 0069's deferred items back up. New
+`Dashboard.E2E.Tests` using `Microsoft.Playwright` (the .NET package, not Node, per `AGENTS.md`'s
+toolchain policy) and `Microsoft.AspNetCore.SignalR.Client`.
+
+**Three real bugs found by building these tests, none in the dashboard's own logic:** (1) a Blazor
+Server circuit never ran at all under `DistributedApplicationTestingBuilder`'s default
+environment - confirmed directly (every backend answered fine when queried directly; the page's
+own `Blazor-Configuration` comment read `"environmentName":"Production"`) and fixed by forcing
+`ASPNETCORE_ENVIRONMENT=Development` for the `dashboard` resource specifically
+(`InteractiveAppHostFixture`, a copy of `EndToEnd.Tests.AppHostFixture` with that one addition;
+`AppHostFixture` itself untouched since its own tests never load a live interactive page). (2) A
+click against the still-prerendered page (before that circuit attaches) does nothing and is never
+replayed - `OpenDashboardAsync` now waits for the first real `Status` before returning anything.
+(3) Passing 100,000 points to `Page.EvaluateAsync` as one argument (structured, or one big JSON
+string) produced an empty array on the JS side *often enough to matter, not always* - fixed by
+passing only the point count and building the snapshot inside the page instead, which has no
+transfer-size question to hit at all.
+
+**`Dashboard.E2E.Tests` disables its own collection parallelism**
+(`[assembly: Parallelization(Mode = ParallelMode.None)]`) - every collection in it is a full
+isolated Aspire stack, a real browser, or both, and running two at once starves the other for CPU:
+observed directly, the point-count test (no Aspire needed at all) came back empty exactly once,
+only when all three collections ran together. Same category of problem as the already-documented
+EndToEnd/Integration CPU contention (PR #34), applied within one assembly rather than across two.
+`ci.yml`'s `docker-tests` job now installs Chromium (`playwright.ps1`, via `pwsh`, preinstalled on
+GitHub-hosted runners) and runs `Category=Playwright`/`Category=Load` as one more sequential step
+after Integration - safe to combine into one invocation precisely because `ParallelMode.None`
+already serializes everything inside that one assembly.
+
+**Verified: solution builds clean; 959/960 Docker-free (unchanged), 37/37 Integration
+(unchanged), 3/3 EndToEnd (unchanged), 5/5 `Dashboard.E2E.Tests` (3 Playwright, 1 of them the
+100,000-point render test, 1 `Load`), `dotnet format --verify-no-changes` clean.** Not yet
 committed/pushed/PR'd as of this entry.
 
 Two Phase 1 partials stand by design (1.2 parallel-path allocations; 1.4 ResStock
-provenance). A live `Market.Sim`/`AppHost` wiring for Phase 3's engines, Playwright, the `Load`
-test, and a live weather-injection surface are the natural next increments if this work is
+provenance). A live `Market.Sim`/`AppHost` wiring for Phase 3's engines and a live
+weather-injection surface ("heat spike") are the natural next increments if this work is
 revisited. **This file has a gap: PRs
 #25-#29 were done in other worktrees and never recorded here**; the entries below stop at #24.
 History retained below this point is superseded by the above but kept for provenance - it also

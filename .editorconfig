@@ -137,6 +137,14 @@ dotnet_diagnostic.CA1812.severity = none
 # services' diagnostics endpoints. The serializer constructs them by reflection.
 dotnet_diagnostic.CA1812.severity = none
 
+[tests/Dashboard.E2E.Tests/{BrowserFixture,StandaloneDashboardFixture,InteractiveAppHostFixture,MapResponsivenessTests,ReplayAndControlsTests,DashboardLoadTests}.cs]
+# Same reasoning as the ContainerCollections/AppHostFixture suppression above, plus PipelineTests'
+# CA1812 one: every fixture and [CollectionDefinition] here must be public for xunit's reflection
+# to find it, and the nested IngestStats records in the last two files exist only as
+# System.Text.Json deserialization targets, constructed by reflection the analyzer cannot see.
+dotnet_diagnostic.CA1515.severity = none
+dotnet_diagnostic.CA1812.severity = none
+
 [src/Dashboard/Services/{BackendDtos,MapSnapshot,DashboardHub,SyntheticLayout}.cs]
 # CA1515 wants these internal, but a Razor component parameter can never be less accessible than
 # the (always public) component class that declares it, and DashboardHub's client method name
