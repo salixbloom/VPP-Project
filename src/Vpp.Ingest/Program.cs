@@ -32,6 +32,7 @@ string telemetryDbConnectionString = builder.Configuration.GetConnectionString("
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(telemetryDbConnectionString));
 builder.Services.AddSingleton<ITelemetryStore, TimescaleTelemetryStore>();
 builder.Services.AddSingleton<IMeterStore, TimescaleMeterStore>();
+builder.Services.AddSingleton<ITelemetryHistoryReader, TimescaleTelemetryHistoryReader>();
 
 // A fresh Meter instance per channel, same name - consistent with TelemetrySubscriber and
 // MeterSubscriber, which each already do the same for their own counters. OpenTelemetry
@@ -118,6 +119,15 @@ app.MapGet("/pools", (PoolingEngine engine, ClockTracker clock, RulesProfile pro
     Results.Json(engine.BuildPools(clock.SimTimeSeconds, profile)
         .Select(PoolResponse.From)
         .ToArray()));
+
+// PLAN-phase2.md 4's replay view: every reading decision 0053 already stored durably, over a
+// sim-time window - the first thing that reads device_readings back rather than only writing it.
+app.MapGet("/history", async (
+    long from, long to, ITelemetryHistoryReader reader, CancellationToken ct) =>
+{
+    IReadOnlyList<DeviceReadingRow> rows = await reader.ReadAsync(from, to, ct).ConfigureAwait(false);
+    return Results.Json(rows.Select(HistoricalReadingResponse.From).ToArray());
+});
 
 // Decision 0055's scripted-test-driver surface: "deliver X kW" from outside the process, since
 // there is no market (Phase 3) or dashboard (Phase 4) driver yet.

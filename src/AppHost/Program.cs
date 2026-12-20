@@ -85,7 +85,7 @@ IResourceBuilder<PostgresDatabaseResource> telemetryDb = builder
 // ---------------------------------------------------------------------------------------------
 
 // Publishes the stub TelemetryBatch each interval.
-builder.AddDotnetProject("sim-host", SimHostProject)
+var simHost = builder.AddDotnetProject("sim-host", SimHostProject)
     .WithHttpEndpoint()
     .WithHttpHealthCheck(HealthPath)
     .WithEnvironment("MQTT_BROKER_HOST", mqtt.Property(EndpointProperty.Host))
@@ -93,7 +93,7 @@ builder.AddDotnetProject("sim-host", SimHostProject)
     .WaitFor(mosquitto);
 
 // Receives it. The VPP side: messages only, no simulation types (PLAN.md 0.1, decision 0033).
-builder.AddDotnetProject("vpp-ingest", VppIngestProject)
+var vppIngest = builder.AddDotnetProject("vpp-ingest", VppIngestProject)
     .WithHttpEndpoint()
     .WithHttpHealthCheck(HealthPath)
     .WithEnvironment("MQTT_BROKER_HOST", mqtt.Property(EndpointProperty.Host))
@@ -105,7 +105,7 @@ builder.AddDotnetProject("vpp-ingest", VppIngestProject)
 // Stub market behaviour until PLAN.md 1.13 and 4.x - but PLAN-phase2.md 3.6 gives it a real
 // settlement ledger table to own, in the same Postgres instance telemetry and meters already
 // use (decision 0053's "separate tables, not separate databases" shape).
-builder.AddDotnetProject("market-sim", MarketSimProject)
+var marketSim = builder.AddDotnetProject("market-sim", MarketSimProject)
     .WithHttpEndpoint()
     .WithHttpHealthCheck(HealthPath)
     .WithEnvironment("MQTT_BROKER_HOST", mqtt.Property(EndpointProperty.Host))
@@ -114,9 +114,21 @@ builder.AddDotnetProject("market-sim", MarketSimProject)
     .WaitFor(mosquitto)
     .WaitFor(telemetryDb);
 
+// PLAN-phase2.md 4: the dashboard polls these three over HTTP (decision 0069) rather than
+// subscribing to MQTT itself - it is an operator view, not another VPP-side message consumer, so
+// decision 0033's carve-out for infrastructure-only Vpp.* dependencies does not need to stretch
+// to cover it. WithReference injects the services__<name>__http__0-shaped config each one's HTTP
+// endpoint resolves to, which Dashboard reads directly (no Microsoft.Extensions.ServiceDiscovery
+// dependency needed for three fixed, known names).
 builder.AddDotnetProject("dashboard", DashboardProject)
     .WithHttpEndpoint()
     .WithHttpHealthCheck(HealthPath)
+    .WithReference(simHost)
+    .WithReference(vppIngest)
+    .WithReference(marketSim)
+    .WaitFor(simHost)
+    .WaitFor(vppIngest)
+    .WaitFor(marketSim)
     .WithExternalHttpEndpoints();
 
 await builder.Build().RunAsync().ConfigureAwait(false);

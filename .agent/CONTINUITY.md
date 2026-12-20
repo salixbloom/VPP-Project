@@ -149,9 +149,9 @@ all three jobs).
 **PLAN-phase2.md Phase 3.6-3.8 (settlement ledger, the full loop, and Mid-C-anchored prices -
 decisions [0066](../docs/decisions/0066-settlement-ledger.md),
 [0068](../docs/decisions/0068-closed-loop-orchestrator.md) and
-[0067](../docs/decisions/0067-midc-anchored-prices.md)) are now all COMPLETE together, on
-`feature/settlement-ledger-and-full-loop`** (cut from `develop` at `902f4cf`, not yet pushed/PR'd
-as of this entry) - **the owner explicitly asked for these three to be grouped into one PR**
+[0067](../docs/decisions/0067-midc-anchored-prices.md)) are now all COMPLETE and merged to
+`develop` as `4ac80ef` (PR #44, owner-merged)** - **the owner explicitly asked for these three to
+be grouped into one PR**
 rather than the one-sub-phase-per-PR rhythm every earlier Phase 3 increment used. This is the
 single largest increment of the whole session: two new real external data sources, a new durable
 storage layer, and a new orchestrator chaining every prior Phase 3 engine together.
@@ -198,14 +198,74 @@ identical bids clear and settle for a materially different amount on a stress da
 **Verified: 932/933 Docker-free tests (1 deliberate skip; roughly 100 new tests across
 `Vpp.Settlement.Tests`, `Vpp.Market.Tests`, the new `Vpp.ClosedLoop.Tests`, and 2 new
 `Architecture.Tests` rules), 25/25 Integration (4 new real-Postgres ledger tests, including a
-restart-durability test), 3/3 EndToEnd, `dotnet format --verify-no-changes` clean.** Not yet
+restart-durability test), 3/3 EndToEnd, `dotnet format --verify-no-changes` clean.**
+
+**PLAN-phase2.md Phase 4 (dashboard, decision [0069](../docs/decisions/0069-dashboard.md)) is now
+also COMPLETE except Playwright and the `Load` test, on `feature/dashboard`** (cut from `develop`
+at `4ac80ef`, not yet pushed/PR'd as of this entry). New Blazor Server project `Dashboard`: a
+`DashboardHub` SignalR hub fed by `MapBroadcastService` (a fast 500 ms internal poll loop and a
+separate, fixed-rate 1 s broadcast loop run concurrently, so what clients see is decoupled from
+both the poll rate and how many dashboards are open), a plain-WebGL2 map (`wwwroot/map.js`) over a
+deterministic synthetic circuit/device layout (`SyntheticLayout.PositionOf`) rather than a real
+basemap - nothing in this solution has ever recorded a home's latitude/longitude, checked directly
+rather than assumed, so a basemap would visually claim geography that does not exist - and five
+views (Fleet/Events/Forecast/Money/Health), replay, and sim controls, all reading the three
+backends' own HTTP endpoints rather than subscribing to MQTT directly. Two new narrow read
+endpoints made this possible: `Vpp.Ingest` `GET /history` (`ITelemetryHistoryReader`, the first
+read-back of `device_readings` in this solution) and `Market.Sim` `GET /ledger`
+(`ISettlementLedgerReader`, deliberately separate from the append-only `ISettlementLedger`).
+`Sim.Host` gained a real control surface, `SimControlState` (pause/resume, comms outage, speed),
+wired into `TelemetryPublisher.PublishStubAsync`'s loop and exposed as `POST /control/*`.
+
+**Two CA1812 "apparently never instantiated" errors on `BackendClient`/`MapBroadcastService`
+were fixed with the same factory-lambda DI registration already used for `Market.Sim`'s
+`TimescaleSettlementLedger` earlier this session** - `AddSingleton<BackendClient>(services => new
+BackendClient(...))` instead of the generic one-type-arg form. One BL0016 (an unguarded JS
+interop call in `MapView.razor`'s `OnAfterRenderAsync`) was fixed with a
+`try/catch (JSDisconnectedException)`, matching the style its own `DisposeAsync` already used.
+
+**New `Dashboard.Tests` is this solution's first use of `bunit`** (2.15.2 - added by hand to
+`Directory.Packages.props` after discovering `dotnet add package` and this SDK's central-package-
+management handling disagree on who writes the `PackageVersion` entry for a brand-new package;
+confirmed the real resolved version against the live NuGet feed rather than guessing it from
+memory). bUnit 2.x renamed `TestContext`→`BunitContext` and `RenderComponent`→`Render`
+(`TestContext` is now also ambiguous with xunit.v3's own type of the same name) - neither is
+documented by the package description, found by building against the version actually resolved
+rather than assumed from older bUnit 1.x idioms. 27 tests render every view component for normal
+and edge-case data (empty fleet, all devices stale, missing health stats) and drive
+`SimControls`/`ReplayControls` against a real `BackendClient` whose `IHttpClientFactory` is
+swapped for a recording `HttpMessageHandler` double - no mocking library, matching this project's
+"real over mocked" stance elsewhere. `SyntheticLayoutTests` (8 tests) checks determinism, the
+unit-square bound, and that distinct circuits/devices never collide.
+
+**The Integration test for "injected events take effect in the sim at the right sim time" is
+built, against a real broker** (`SimControlIntegrationTests`, 2 tests) - and had to resolve a real
+tension with `AGENTS.md`'s "no wall-clock time in tests" rule, because `TelemetryPublisher`'s stub
+loop paces itself with a real `Task.Delay` and no injectable clock. Resolved by making the proof
+about *content*, not elapsed time: pause means the next delivered batch's sequence number is
+exactly one higher; a comms outage means it arrives several higher, because sim time and the
+sequence counter kept advancing internally while nothing was published. A short real wait is used
+only as staging to let the production loop's own real-time pacing do something observable - never
+as the assertion itself.
+
+**Deliberately deferred, not attempted: Playwright (100,000-home WebGL responsiveness; replay and
+controls against a live browser) and the `Load` test (several open dashboards don't slow ingest
+or dispatch).** Both need the full Aspire stack running a real-scale city, and Playwright also
+needs a live browser driver - the same disproportionate-scope call decision 0068 made for 3.7's
+live `Market.Sim` host. Also named rather than silently skipped: "heat spike" (PLAN's other
+example injectable event, alongside comms outage) is not implemented, since `Sim.Weather`'s
+inputs are fixed at scenario build time and no live-injection surface for it exists yet.
+
+**Verified: 959/960 Docker-free tests (1 deliberate skip, unrelated to this work; 27 new in
+`Dashboard.Tests`, 8 of them `SyntheticLayoutTests`), 37/37 Integration (2 new
+`SimControlIntegrationTests`, plus `TelemetryHistoryReaderTests` and
+`SettlementLedgerReaderTests`), 3/3 EndToEnd, `dotnet format --verify-no-changes` clean.** Not yet
 committed/pushed/PR'd as of this entry.
 
-`src/Market.Sim` has its first real infrastructure (the settlement ledger) but is still far from
-a live host - the next natural increment is either Phase 4 (dashboard) or finally building that
-live `Market.Sim`/`AppHost` wiring for 3.6-3.8's engines, now that all of Phase 3's own pure logic
-exists. Two Phase 1 partials stand by design (1.2 parallel-path allocations; 1.4 ResStock
-provenance). **This file has a gap: PRs
+Two Phase 1 partials stand by design (1.2 parallel-path allocations; 1.4 ResStock
+provenance). A live `Market.Sim`/`AppHost` wiring for Phase 3's engines, Playwright, the `Load`
+test, and a live weather-injection surface are the natural next increments if this work is
+revisited. **This file has a gap: PRs
 #25-#29 were done in other worktrees and never recorded here**; the entries below stop at #24.
 History retained below this point is superseded by the above but kept for provenance - it also
 still carries the PR #30-#37 blow-by-blow (squash-merge conflicts, CI investigations, the

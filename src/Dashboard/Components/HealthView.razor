@@ -1,0 +1,29 @@
+@namespace Dashboard.Components
+@using Dashboard.Services
+
+<section class="view" aria-label="System health">
+    <h2>System health</h2>
+    <dl>
+        <dt>Telemetry batches received</dt>
+        <dd>@(IngestStats?.Batches.ToString() ?? "-")</dd>
+        <dt>Readings received</dt>
+        <dd>@(IngestStats?.Readings.ToString() ?? "-")</dd>
+        <dt>Batches published by sim</dt>
+        <dd>@(PublishStats?.Batches.ToString() ?? "-")</dd>
+        <dt>Publish lag (batches behind)</dt>
+        <dd>@Lag</dd>
+    </dl>
+</section>
+
+@code {
+    [Parameter]
+    public IngestStatsDto? IngestStats { get; set; }
+
+    [Parameter]
+    public PublishStatsDto? PublishStats { get; set; }
+
+    private long Lag =>
+        PublishStats is null || IngestStats is null
+            ? 0
+            : Math.Max(0, (long)PublishStats.Batches - IngestStats.Batches);
+}

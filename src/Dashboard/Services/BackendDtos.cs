@@ -1,0 +1,57 @@
+namespace Dashboard.Services;
+
+/// <summary>
+/// Client-side mirrors of each backend's own HTTP response shapes - property names matching
+/// theirs exactly (case-insensitive deserialization handles the PascalCase/camelCase
+/// difference). Public, not internal: Razor components are generated as public classes, and a
+/// component parameter can never be less accessible than the component itself.
+/// </summary>
+public sealed record DeviceSnapshotDto(
+    uint DeviceId,
+    long LastSimTimeSeconds,
+    float LastPowerKw,
+    float LastStateOfChargeFraction,
+    float LastTemperatureC,
+    float Confidence,
+    float AvailableDischargeKw,
+    float AvailableChargeKw);
+
+public sealed record EligibilityResultDto(uint DeviceId, bool IsEligible, IReadOnlyList<string> Reasons);
+
+public sealed record PoolDto(
+    uint CircuitId,
+    IReadOnlyList<uint> DeviceIds,
+    int EligibleFacilityCount,
+    double EligibleCapacityKw,
+    bool AggregationEligible,
+    IReadOnlyList<string> AggregationReasons,
+    bool CircuitConstrained,
+    bool AtRisk,
+    bool IsPoolable);
+
+public sealed record ClosedLoopFiringDto(
+    uint CircuitId,
+    long TriggerSimTimeSeconds,
+    float TargetKw,
+    uint DurationSeconds,
+    bool Attempted,
+    string? RefusalReason,
+    float? AchievedKw);
+
+public sealed record IngestStatsDto(long Batches, long Readings, IReadOnlyList<CircuitStatsDto> Circuits);
+
+public sealed record CircuitStatsDto(uint CircuitId, long Batches, ulong LastSequence, long LastSimTimeSeconds);
+
+public sealed record PublishStatsDto(long Batches, ulong LastSequence);
+
+public sealed record LedgerEntryDto(
+    uint DeviceId, string Service, long IntervalStartSeconds, uint IntervalDurationSeconds,
+    decimal CustomerShareUsd, decimal VppShareUsd)
+{
+    public decimal TotalUsd => CustomerShareUsd + VppShareUsd;
+}
+
+public sealed record HistoricalReadingDto(
+    uint DeviceId, uint CircuitId, long SimTimeSeconds, float PowerKw, float StateOfChargeFraction);
+
+public sealed record SimControlStatusDto(bool Paused, bool CommsOutage, double SpeedMultiplier);

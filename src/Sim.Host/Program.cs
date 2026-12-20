@@ -15,6 +15,7 @@ builder.AddServiceDefaults("sim-host");
 builder.Services.AddSingleton<PublishLog>();
 builder.Services.AddSingleton(new PublishLag(TimeProvider.System));
 builder.Services.AddSingleton<SimulationMetrics>();
+builder.Services.AddSingleton<SimControlState>();
 builder.Services.AddHostedService<TelemetryPublisher>();
 
 WebApplication app = builder.Build();
@@ -25,5 +26,25 @@ app.MapDefaultEndpoints();
 // across two processes.
 app.MapGet("/published", (PublishLog log) => Results.Json(log.Snapshot()));
 app.MapGet("/publish-lag", (PublishLag lag) => Results.Json(lag.Snapshot()));
+
+// PLAN-phase2.md 4's dashboard controls.
+app.MapPost("/control/pause", (SimControlState control) => { control.Pause(); return Results.Ok(); });
+app.MapPost("/control/resume", (SimControlState control) => { control.Resume(); return Results.Ok(); });
+app.MapPost("/control/speed", (double multiplier, SimControlState control) =>
+{
+    try
+    {
+        control.SetSpeed(multiplier);
+        return Results.Ok();
+    }
+    catch (ArgumentOutOfRangeException exception)
+    {
+        return Results.BadRequest(exception.Message);
+    }
+});
+app.MapPost("/control/comms-outage/start", (SimControlState control) => { control.StartCommsOutage(); return Results.Ok(); });
+app.MapPost("/control/comms-outage/end", (SimControlState control) => { control.EndCommsOutage(); return Results.Ok(); });
+app.MapGet("/control", (SimControlState control) => Results.Json(
+    new { control.Paused, control.CommsOutage, control.SpeedMultiplier }));
 
 await app.RunAsync().ConfigureAwait(false);

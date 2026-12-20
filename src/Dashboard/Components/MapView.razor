@@ -1,0 +1,54 @@
+@namespace Dashboard.Components
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<section class="view map-view" aria-label="Map">
+    <h2>Fleet map (synthetic layout - decision 0069)</h2>
+    <p class="caption">
+        Positions are a synthetic circuit/device grid, not real Spokane geography - this
+        solution has never recorded a home's coordinates.
+    </p>
+    <canvas id="fleet-map" width="640" height="640"></canvas>
+</section>
+
+@code {
+    private IJSObjectReference? _module;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                _module = await JS.InvokeAsync<IJSObjectReference>("import", "./map.js");
+                await _module.InvokeVoidAsync("startFleetMap", "fleet-map", DashboardHubPath);
+            }
+            catch (JSDisconnectedException)
+            {
+                // The circuit is already gone (page navigated away/closed) before the module loaded.
+            }
+        }
+    }
+
+    private const string DashboardHubPath = Dashboard.Services.DashboardHub.Path;
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is not null)
+        {
+            try
+            {
+                await _module.InvokeVoidAsync("stopFleetMap");
+            }
+            catch (JSDisconnectedException)
+            {
+                // The circuit is already gone (page navigated away/closed) - nothing left to tell.
+            }
+
+            await _module.DisposeAsync();
+        }
+
+        GC.SuppressFinalize(this);
+    }
+}

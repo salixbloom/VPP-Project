@@ -1,0 +1,52 @@
+@namespace Dashboard.Components
+@using Dashboard.Services
+@inject BackendClient Backend
+
+<section class="view" aria-label="Controls">
+    <h2>Controls</h2>
+    <p>
+        Status:
+        @if (Status is null)
+        {
+            <span>unknown</span>
+        }
+        else
+        {
+            <span>@(Status.Paused ? "Paused" : "Running") · speed @Status.SpeedMultiplier.ToString("F1")x
+                @(Status.CommsOutage ? "· comms outage" : "")</span>
+        }
+    </p>
+    <div class="controls-row">
+        <button type="button" @onclick="PauseAsync" disabled="@(Status?.Paused == true)">Pause</button>
+        <button type="button" @onclick="ResumeAsync" disabled="@(Status?.Paused == false)">Resume</button>
+        <button type="button" @onclick="() => SetSpeedAsync(0.5)">0.5x</button>
+        <button type="button" @onclick="() => SetSpeedAsync(1.0)">1x</button>
+        <button type="button" @onclick="() => SetSpeedAsync(5.0)">5x</button>
+        <button type="button" @onclick="StartCommsOutageAsync" disabled="@(Status?.CommsOutage == true)">Inject comms outage</button>
+        <button type="button" @onclick="EndCommsOutageAsync" disabled="@(Status?.CommsOutage == false)">End comms outage</button>
+    </div>
+</section>
+
+@code {
+    [Parameter]
+    public SimControlStatusDto? Status { get; set; }
+
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    private async Task PauseAsync() => await SendAsync("/control/pause");
+
+    private async Task ResumeAsync() => await SendAsync("/control/resume");
+
+    private async Task StartCommsOutageAsync() => await SendAsync("/control/comms-outage/start");
+
+    private async Task EndCommsOutageAsync() => await SendAsync("/control/comms-outage/end");
+
+    private async Task SetSpeedAsync(double multiplier) => await SendAsync($"/control/speed?multiplier={multiplier}");
+
+    private async Task SendAsync(string path)
+    {
+        await Backend.PostControlAsync(path, CancellationToken.None);
+        await OnChanged.InvokeAsync();
+    }
+}

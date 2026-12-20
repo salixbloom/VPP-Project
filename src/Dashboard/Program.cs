@@ -1,15 +1,46 @@
-// Dashboard: Operator dashboard. Stub in Phase 0/1 (PLAN.md 0.6).
-//
-// Behaviour comes later (PLAN.md 4.x). What it needs now is to come up healthy, because
-// PLAN.md's Phase 0 exit criterion is "dotnet run --project src/AppHost brings everything up
-// healthy" - a stub that exits immediately would make the AppHost report a crashed resource.
+// Dashboard: operator dashboard (PLAN.md 0.6, PLAN-phase2.md 4).
+// A Blazor Server app: SignalR hub with server-side downsampling feeding a WebGL point-cloud
+// view (decision 0069 - MapLibre/deck.gl need real geographic coordinates this solution has
+// never had, so the map renders a synthetic circuit/device layout, not fake Spokane geography),
+// plus Fleet/Events/Forecast/Money/System-health views, replay and sim controls.
+using Dashboard.Components;
+using Dashboard.Services;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using ServiceDefaults;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults("dashboard");
 
+builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+
+// Aspire's WithReference injects services__<name>__http__0 for each referenced project -
+// resolved here directly rather than through Microsoft.Extensions.ServiceDiscovery, since there
+// are exactly three fixed, known names to reach and nothing resolves a logical name dynamically.
+foreach (string serviceName in (string[])["sim-host", "vpp-ingest", "market-sim"])
+{
+    string baseAddress = builder.Configuration[$"services:{serviceName}:http:0"]
+        ?? throw new InvalidOperationException(
+            $"Missing services:{serviceName}:http:0 - the AppHost must reference '{serviceName}'.");
+    builder.Services.AddHttpClient(serviceName, client => client.BaseAddress = new Uri(baseAddress));
+}
+
+builder.Services.AddSingleton<BackendClient>(
+    services => new BackendClient(services.GetRequiredService<IHttpClientFactory>()));
+builder.Services.AddSingleton<SyntheticLayout>();
+builder.Services.AddHostedService<MapBroadcastService>(
+    services => new MapBroadcastService(
+        services.GetRequiredService<BackendClient>(),
+        services.GetRequiredService<SyntheticLayout>(),
+        services.GetRequiredService<IHubContext<DashboardHub>>()));
+
 WebApplication app = builder.Build();
 app.MapDefaultEndpoints();
+
+app.MapStaticAssets();
+app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
+app.MapHub<DashboardHub>(DashboardHub.Path);
 
 await app.RunAsync().ConfigureAwait(false);

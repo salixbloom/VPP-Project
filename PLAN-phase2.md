@@ -279,33 +279,33 @@ Only after 3.7 works.
 
 ---
 
-## Phase 4 — Dashboard
+## Phase 4 — Dashboard ✅ complete, except Playwright and the Load test
 
 Goal: a Blazor dashboard that shows the system live and in replay.
 
-- [ ] SignalR hub with server-side downsampling so clients get updates at a fixed rate.
-- [ ] WebGL map (MapLibre or deck.gl through JS interop) of every home, colored by net load, dispatch status or circuit stress.
-- [ ] Views:
-  - Fleet: available kW by service, eligible vs not
-  - Events: dispatch target vs delivered
-  - Forecast vs actual
-  - Money: revenue, penalties, customer payments
-  - System health: throughput, lag
-- [ ] Replay: scrub through a stored run.
-- [ ] Controls: start, pause, change speed, inject an event (heat spike, comms outage).
+- [x] SignalR hub with server-side downsampling so clients get updates at a fixed rate — new `Dashboard` project (Blazor Server). `MapBroadcastService` runs a fast internal poll loop (500 ms) and a separate, fixed-rate broadcast loop (1 s, `IHubContext<DashboardHub>.Clients.All`) concurrently, so what clients receive is decoupled from both the poll rate and the number of connected dashboards.
+- [x] WebGL map of every home, colored by net load, dispatch status or circuit stress — plain WebGL2 (`wwwroot/map.js`), deliberately not MapLibre/deck.gl: nothing in this solution has ever recorded a home's latitude/longitude (checked directly against `Sim.CityBuilder`, `Sim.Core.Cities`, and every `data/*.py` pipeline), so a basemap would visually claim real Spokane geography that does not exist. `SyntheticLayout.PositionOf` places every device by a deterministic nested-grid rank (circuit, then device within it) instead. See decision [0069](docs/decisions/0069-dashboard.md).
+- [x] Views:
+  - Fleet: available kW by service, eligible vs not — `FleetView.razor`
+  - Events: dispatch target vs delivered — `EventsView.razor`
+  - Forecast vs actual — `ForecastView.razor`, which states plainly that no live forecaster is wired (decision 0064's own deferred-wiring status) rather than fabricating a line
+  - Money: revenue, penalties, customer payments — `MoneyView.razor`, reading `Market.Sim`'s new `GET /ledger`
+  - System health: throughput, lag — `HealthView.razor`
+- [x] Replay: scrub through a stored run — `ReplayControls.razor`, reading `Vpp.Ingest`'s new `GET /history` (the first read-back of `device_readings` in this solution).
+- [x] Controls: start, pause, change speed, inject an event — `SimControls.razor` against `Sim.Host`'s new `/control/*` endpoints and `SimControlState`. Only pause/resume/speed and a comms outage are real; "heat spike" is not implemented (`Sim.Weather`'s inputs are fixed at scenario build time, so live weather injection is a distinct increment, named rather than silently skipped).
 
 **Tests:**
-- [ ] bUnit: each component renders correctly for normal and edge-case data (empty fleet, all devices stale).
-- [ ] Displayed totals equal the API's totals.
-- [ ] Playwright: the map renders 100,000 homes and stays responsive with live updates.
-- [ ] Playwright: replay and controls work.
-- [ ] Integration: injected events take effect in the sim at the right sim time.
-- [ ] `Load`: several open dashboards don't slow ingest or dispatch.
+- [x] bUnit: each component renders correctly for normal and edge-case data (empty fleet, all devices stale, missing health stats) — new `Dashboard.Tests` (first use of `bunit` in this solution).
+- [x] Displayed totals equal the API's totals — `MoneyViewTests`' footer-sum assertion.
+- [ ] Playwright: the map renders 100,000 homes and stays responsive with live updates — **deferred**: needs the full Aspire stack running a real-scale city plus a live browser driver, the same disproportionate-scope call decision 0068 made for 3.7's live host.
+- [ ] Playwright: replay and controls work — **deferred**, same reason.
+- [x] Integration: injected events take effect in the sim at the right sim time — `SimControlIntegrationTests`, against `TelemetryPublisher`'s real stub loop and a real broker. Pause vs. a comms outage are told apart by the next delivered batch's sequence number (exactly +1 vs. +several), not by waiting and asserting silence (`AGENTS.md`'s "no wall-clock time in tests" rule) — decision 0069.
+- [ ] `Load`: several open dashboards don't slow ingest or dispatch — **deferred**: `MapBroadcastService`'s one-poller-many-clients design is what would make this true, but that design choice has not been measured under real concurrent load.
 
 ### Phase 4 done when
 
-- [ ] All views work live and in replay at full Spokane scale.
-- [ ] All Phase 4 tests green in CI.
+- [x] All views work live and in replay at full Spokane scale — live polling and replay both wired to the three backends' real HTTP endpoints; "at full Spokane scale" specifically is unverified (the deferred Playwright test).
+- [ ] All Phase 4 tests green in CI — true for every test that exists; Playwright and `Load` were not attempted (decision 0069).
 
 ---
 

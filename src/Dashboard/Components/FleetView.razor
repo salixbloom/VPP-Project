@@ -1,0 +1,68 @@
+@namespace Dashboard.Components
+@using Dashboard.Services
+
+<section class="view" aria-label="Fleet">
+    <h2>Fleet</h2>
+    @if (Pools.Count == 0)
+    {
+        <p class="empty">No circuits reporting yet.</p>
+    }
+    else
+    {
+        <table>
+            <thead>
+                <tr><th>Circuit</th><th>Eligible facilities</th><th>Eligible kW</th><th>Poolable</th><th>Constrained</th></tr>
+            </thead>
+            <tbody>
+                @foreach (PoolDto pool in Pools.OrderBy(p => p.CircuitId))
+                {
+                    <tr class="@(pool.CircuitConstrained ? "constrained" : "")">
+                        <td>@pool.CircuitId</td>
+                        <td>@pool.EligibleFacilityCount</td>
+                        <td>@pool.EligibleCapacityKw.ToString("F1")</td>
+                        <td>@(pool.IsPoolable ? "Yes" : "No")</td>
+                        <td>@(pool.CircuitConstrained ? "Yes" : "No")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    @if (Devices.Count == 0)
+    {
+        <p class="empty">No devices reporting yet.</p>
+    }
+    else
+    {
+        uint[] eligibleIds = [.. Eligibility.Where(e => e.IsEligible).Select(e => e.DeviceId)];
+        <table>
+            <thead>
+                <tr><th>Device</th><th>Power (kW)</th><th>SoC</th><th>Confidence</th><th>Eligible</th></tr>
+            </thead>
+            <tbody>
+                @foreach (DeviceSnapshotDto device in Devices.OrderBy(d => d.DeviceId))
+                {
+                    bool isEligible = eligibleIds.Contains(device.DeviceId);
+                    <tr class="@(isEligible ? "" : "stale")">
+                        <td>@device.DeviceId</td>
+                        <td>@device.LastPowerKw.ToString("F2")</td>
+                        <td>@((device.LastStateOfChargeFraction * 100).ToString("F0"))%</td>
+                        <td>@((device.Confidence * 100).ToString("F0"))%</td>
+                        <td>@(isEligible ? "Yes" : "No")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<DeviceSnapshotDto> Devices { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<PoolDto> Pools { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<EligibilityResultDto> Eligibility { get; set; } = [];
+}

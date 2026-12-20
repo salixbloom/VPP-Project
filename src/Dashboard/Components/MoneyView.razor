@@ -1,0 +1,42 @@
+@namespace Dashboard.Components
+@using Dashboard.Services
+
+<section class="view" aria-label="Money">
+    <h2>Money</h2>
+    @if (Entries.Count == 0)
+    {
+        <p class="empty">No settlement entries yet.</p>
+    }
+    else
+    {
+        <table>
+            <thead>
+                <tr><th>Device</th><th>Service</th><th>Interval start</th><th>Customer</th><th>VPP</th><th>Total</th></tr>
+            </thead>
+            <tbody>
+                @foreach (LedgerEntryDto entry in Entries.OrderByDescending(e => e.IntervalStartSeconds))
+                {
+                    <tr>
+                        <td>@entry.DeviceId</td>
+                        <td>@entry.Service</td>
+                        <td>@entry.IntervalStartSeconds</td>
+                        <td>$@entry.CustomerShareUsd.ToString("F2")</td>
+                        <td>$@entry.VppShareUsd.ToString("F2")</td>
+                        <td>$@entry.TotalUsd.ToString("F2")</td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="5">Total</td>
+                    <td>$@Entries.Sum(e => e.TotalUsd).ToString("F2")</td>
+                </tr>
+            </tfoot>
+        </table>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<LedgerEntryDto> Entries { get; set; } = [];
+}
