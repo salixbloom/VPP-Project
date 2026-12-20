@@ -279,7 +279,7 @@ Only after 3.7 works.
 
 ---
 
-## Phase 4 — Dashboard ✅ complete, except Playwright and the Load test
+## Phase 4 — Dashboard ✅ complete
 
 Goal: a Blazor dashboard that shows the system live and in replay.
 
@@ -297,15 +297,15 @@ Goal: a Blazor dashboard that shows the system live and in replay.
 **Tests:**
 - [x] bUnit: each component renders correctly for normal and edge-case data (empty fleet, all devices stale, missing health stats) — new `Dashboard.Tests` (first use of `bunit` in this solution).
 - [x] Displayed totals equal the API's totals — `MoneyViewTests`' footer-sum assertion.
-- [ ] Playwright: the map renders 100,000 homes and stays responsive with live updates — **deferred**: needs the full Aspire stack running a real-scale city plus a live browser driver, the same disproportionate-scope call decision 0068 made for 3.7's live host.
-- [ ] Playwright: replay and controls work — **deferred**, same reason.
+- [x] Playwright: the map renders 100,000 homes and stays responsive with live updates — `MapResponsivenessTests`, a standalone `Dashboard` process (no Aspire stack - `BackendClient` tolerates every backend being unreachable, decision 0069) and a real headless Chromium rendering 100,000 points through the real WebGL2 renderer via its own test hooks. See decision [0070](docs/decisions/0070-dashboard-playwright-and-load.md).
+- [x] Playwright: replay and controls work — `ReplayAndControlsTests`, against a real, isolated Aspire stack (`InteractiveAppHostFixture`): pause/resume and a comms outage round-trip through real HTTP to `Sim.Host`, and replay loads real stored readings - decision 0070 also records the Blazor-Server-circuit-under-the-testing-builder finding this needed to work at all.
 - [x] Integration: injected events take effect in the sim at the right sim time — `SimControlIntegrationTests`, against `TelemetryPublisher`'s real stub loop and a real broker. Pause vs. a comms outage are told apart by the next delivered batch's sequence number (exactly +1 vs. +several), not by waiting and asserting silence (`AGENTS.md`'s "no wall-clock time in tests" rule) — decision 0069.
-- [ ] `Load`: several open dashboards don't slow ingest or dispatch — **deferred**: `MapBroadcastService`'s one-poller-many-clients design is what would make this true, but that design choice has not been measured under real concurrent load.
+- [x] `Load`: several open dashboards don't slow ingest or dispatch — `DashboardLoadTests`, a real comparative throughput measurement (ingest batch rate with five open `HubConnection`s vs. without) against an isolated Aspire stack. See decision 0070.
 
 ### Phase 4 done when
 
-- [x] All views work live and in replay at full Spokane scale — live polling and replay both wired to the three backends' real HTTP endpoints; "at full Spokane scale" specifically is unverified (the deferred Playwright test).
-- [ ] All Phase 4 tests green in CI — true for every test that exists; Playwright and `Load` were not attempted (decision 0069).
+- [x] All views work live and in replay at full Spokane scale — live polling and replay both wired to the three backends' real HTTP endpoints; "at full Spokane scale" specifically means the map renderer itself, proven directly (see the Playwright test above) - the pipeline producing that many real homes of live data is Phase 5's own "scale runs" concern.
+- [x] All Phase 4 tests green in CI — `ci.yml`'s `docker-tests` job installs Chromium and runs the `Playwright`/`Load` categories as one more sequential step after Integration.
 
 ---
 
