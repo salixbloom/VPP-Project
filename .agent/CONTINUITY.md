@@ -73,13 +73,32 @@ kept visible rather than hidden in one generic function; `SettleCapacity` distin
 into a running `Market.Sim` host** - `src/Market.Sim` stays the Phase-0 stub; this sub-phase is
 the market's own pure mechanics, mirroring how 2.0 built pure regulatory logic before 2.1-2.8
 wired it in. `MarketCall`'s translation into an actual dispatch (via 2.6-2.8's existing
-`DispatchPublisherService`/`ClosedLoopDriver`) is 3.7's "full loop" job. **Verified: 816/817
-Docker-free tests (1 deliberate skip; 23 new `Vpp.Settlement.Tests` + 1 new `Architecture.Tests`
-rule), 21/21 Integration, 3/3 EndToEnd, `dotnet format --verify-no-changes` clean.** Not yet
-committed/pushed/PR'd as of this entry.
+`DispatchPublisherService`/`ClosedLoopDriver`) is 3.7's "full loop" job. Landed via PR #40 (owner
+squash-merged directly; CI green on all four jobs, including `buf lint and breaking` for
+`market.proto` - the first proto change this session, confirmed clean both times).
+
+**PLAN-phase2.md Phase 3.3 (`SpokaneToday` program, decision
+[0063](../docs/decisions/0063-spokane-today-program.md)) is now also COMPLETE, on
+`feature/spokane-today`** (cut from `develop` at `7982264`, not yet pushed/PR'd as of this
+entry). `Vpp.Settlement` gained `PeakEventDetector` (a load threshold against
+`GridConstraint.LoadingFraction`, not `Vpp.Market.StressCalendar`'s stress flag - `SpokaneToday`
+has no price series for that flag to rank, since it has no market access at all) and
+`SpokaneTodayProgram.Pay` (delivered kWh × a configured flat rate, exact `decimal`), with its own
+`UtilityEventPayment` type rather than reusing `SettlementStatement`'s `MarketProduct`-tagged
+shape, which would misrepresent a non-wholesale program as one of the four wholesale products.
+**Closed a real, now-relevant gap in `Architecture.Tests`**: `Sim_never_depends_on_vpp_market_or_dashboard`'s
+forbidden list had fallen behind - it named only the four `Vpp.*` projects that existed when
+first written, missing `Vpp.Rules` (the profile type itself), `Vpp.Eligibility`, `Vpp.Pooling`,
+and 3.1/3.2's new `Vpp.Market`/`Vpp.Settlement` - now exhaustive, which is what actually backs
+3.3's own "switching profiles changes only the market layer" claim. New
+`Vpp.Eligibility.Tests.ProfileIsolationTests` demonstrates the other half: the identical
+`DeviceRegistry`/`FleetState` instances fed to `EligibilityEngine` under both profiles diverge
+first and only at eligibility. **Verified: 827/828 Docker-free tests (1 deliberate skip; 10 new
+`Vpp.Settlement.Tests` + 1 new `Vpp.Eligibility.Tests` test), 21/21 Integration, 3/3 EndToEnd,
+`dotnet format --verify-no-changes` clean.** Not yet committed/pushed/PR'd as of this entry.
 
 `src/Market.Sim` is still a bare stub (`AssemblyMarker.cs` only) - the next natural increment is
-either 3.3 (`SpokaneToday` program) or wiring 3.1/3.2's engines into a running host. Two Phase 1
+3.4 (availability forecast) or wiring 3.1-3.3's engines into a running host. Two Phase 1
 partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance). **This file
 has a gap: PRs
 #25-#29 were done in other worktrees and never recorded here**; the entries below stop at #24.
@@ -323,6 +342,20 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [DECISIONS]
 
+- `2026-12-20T04:50Z` [TOOL] **Closed a stale `Architecture.Tests` rule rather than working
+  around it.** `Sim_never_depends_on_vpp_market_or_dashboard`'s forbidden list had not been
+  updated since it was first written - it named `Vpp.Ingest`/`Vpp.Fleet`/`Vpp.Dispatch` but not
+  `Vpp.Rules`, `Vpp.Eligibility`, `Vpp.Pooling`, or 3.1/3.2's new `Vpp.Market`/`Vpp.Settlement`.
+  Harmless on its own (nothing in `Sim.*` actually referenced any of them), but PLAN 3.3's own
+  third test explicitly needs this exact guarantee ("sim physics is identical" regardless of
+  profile), so leaving the gap and writing a passing test anyway would have been testing an
+  accident, not an enforced rule. Fixed by making the list exhaustive over every `Vpp.*` project
+  rather than adding a one-off assertion elsewhere.
+- `2026-12-20T04:50Z` [TOOL] **`SpokaneToday`'s peak-event payment is its own type
+  (`UtilityEventPayment`), not `SettlementStatement` with a repurposed `MarketProduct` tag** -
+  considered and rejected, since `SettlementStatement.Product` is specifically one of the four
+  wholesale products this profile has zero access to; reusing it would contradict 3.3's own
+  premise in the type system, not just in a comment.
 - `2026-12-20T01:10Z` [USER] **For Phase 3.1's PJM price data, the owner chose "fetch real data
   now via WebFetch" when offered three options** (synthetic fixtures now/real later, bring your
   own files, fetch real data now) - then, once investigation split the four products into
@@ -1060,6 +1093,17 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [PROGRESS]
 
+- `2026-12-20T04:50Z` [USER] **PR #40 squash-merged to `develop` by the owner** (`7982264`) -
+  completing Phase 3.2. User then said "continue". Built Phase 3.3 (`SpokaneToday` program) on a
+  fresh `feature/spokane-today`, cut from `develop` at `7982264`: `Vpp.Settlement` gained
+  `PeakEventDetector` (load-threshold event spans) and `SpokaneTodayProgram.Pay` (flat $/kWh,
+  exact decimal), plus closed a stale `Architecture.Tests` gap (see [DECISIONS]) and added
+  `Vpp.Eligibility.Tests.ProfileIsolationTests` proving the identical fleet state diverges only
+  at eligibility between `SpokaneToday` and `RtoBaaja2108`. See decision
+  [0063](../docs/decisions/0063-spokane-today-program.md). Tests: 6 new `PeakEventDetectorTests`,
+  4 new `SpokaneTodayProgramTests` (both `Vpp.Settlement.Tests`), 1 new `ProfileIsolationTests`.
+  **Verified: 827/828 Docker-free tests (1 deliberate skip), 21/21 Integration, 3/3 EndToEnd,
+  `dotnet format --verify-no-changes` clean.** Not yet committed/pushed/PR'd as of this entry.
 - `2026-12-20T01:10Z` [USER] **PR #38 squash-merged to `develop` by the owner** (`e0faff3`) -
   completing all of Phase 2 (2.0-2.8). User then said "continue onto phase 3". Built Phase 3.1
   (price data and replay engine) on a fresh `feature/market-price-engine`, cut from `develop` at

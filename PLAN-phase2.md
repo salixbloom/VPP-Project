@@ -203,16 +203,17 @@ Keep it to four products:
 
 **Tests:** Acceptance and rejection at, below and above the clearing price — `MarketClearingTests`, including an exact-interval-match requirement and real-time's rejection. The market never awards more than was bid — trivially by construction (full award or none), asserted directly. Shortfall during a stress event produces exactly the configured penalty — `SettlementsTests`, including the no-stress-event (`null`) and over-delivery (no negative penalty) cases. Delivery measurement is correct on hand-built meter data — `DeliveryMeasurementTests`. `Financial`: settlement statements reconcile exactly with awards and measured delivery — every `SettlementsTests` amount is hand-computed and asserted as an exact `decimal`, not a tolerance. New messages round-trip and pass backward-compatibility checks — covered for free by `Contracts.Tests`' reflection-based `SchemaCoverageTests` (PLAN.md 0.4) and CI's `buf breaking` check, since `market.proto` only adds messages and fields.
 
-### 3.3 `SpokaneToday` program
+### 3.3 `SpokaneToday` program ✅ complete
 
-- [ ] Utility calls peak events (the same stress flag, or its own load threshold).
-- [ ] Pays customers a flat $/kWh for energy delivered during events (config value).
-- [ ] No wholesale market access in this profile.
+- [x] Utility calls peak events (the same stress flag, or its own load threshold) — `Vpp.Settlement.PeakEventDetector`, a load threshold against circuit loading fraction (`GridConstraint.LoadingFraction`, decision 0057), not `Vpp.Market.StressCalendar`'s stress flag: `SpokaneToday` has no market price series for that flag to rank, since it has no market access at all. Opens a `PeakEvent` span the instant a sample meets or exceeds the threshold, closes it the instant a later sample drops back below.
+- [x] Pays customers a flat $/kWh for energy delivered during events (config value) — `Vpp.Settlement.SpokaneTodayProgram.Pay`, a one-line exact-decimal multiplication (delivered kWh × configured rate), composed with 3.2's `DeliveryMeasurement.MeasuredDeliveryKwh` by the caller rather than reaching into it directly, so the payment formula itself stays provably exact independent of how delivery was measured.
+- [x] No wholesale market access in this profile — already true since decision 0056 (`RulesProfile.SpokaneToday.WholesaleMarketAccess = false`); this sub-phase added nothing new here, only the program built on top of that existing fact.
 
-**Tests:**
-- [ ] Events fire on the configured trigger.
-- [ ] Payments = delivered energy × rate, exactly.
-- [ ] Switching profiles on the same seed changes only the market layer: sim physics up to the first dispatch is identical.
+**`UtilityEventPayment` is its own type, not a `SettlementStatement`** — that type's `Product` field is a `Contracts.V1.MarketProduct`, one of the four wholesale products this profile explicitly has no access to; tagging a `SpokaneToday` payment with one would contradict the premise. See decision [0063](docs/decisions/0063-spokane-today-program.md).
+
+**The `Architecture.Tests` rule enforcing "`Sim.*` never sees `Vpp.*`" is now exhaustive over every `Vpp.*` project**, not just the four it named when first written — closing a real gap this sub-phase's own third test depends on: if `Sim.*` cannot reference `Vpp.Rules` (the profile type itself) even transitively, no simulated physics can possibly depend on which profile is active, which is exactly PLAN's own "sim physics is identical" claim.
+
+**Tests:** Events fire on the configured trigger — `PeakEventDetectorTests`, including exactly-at-threshold and multiple-separate-events cases. Payments = delivered energy × rate, exactly — `Financial`-tagged `SpokaneTodayProgramTests`, exact `decimal` assertions. Switching profiles on the same seed changes only the market layer, sim physics up to the first dispatch is identical — demonstrated two ways: the now-exhaustive architecture rule (`Sim.*` is structurally incapable of seeing any `Vpp.*` profile type), and a new `Vpp.Eligibility.Tests.ProfileIsolationTests` feeding the identical `DeviceRegistry`/`FleetState` *instances* into `EligibilityEngine` under both profiles, confirming eligibility (not anything upstream) is the first point of divergence. A full two-profile simulation run was considered and rejected as redundant with what the architecture rule already guarantees.
 
 ### 3.4 Availability forecast (simple)
 
