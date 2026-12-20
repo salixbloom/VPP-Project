@@ -77,7 +77,15 @@ public sealed class DependencyRuleTests
         result.IsSuccessful.ShouldBeTrue(Explain(result));
     }
 
-    /// <summary>PLAN.md 0.1: "Sim.* never references Vpp.*, Market.* or Dashboard."</summary>
+    /// <summary>
+    /// PLAN.md 0.1: "Sim.* never references Vpp.*, Market.* or Dashboard." Now explicitly
+    /// exhaustive over every <c>Vpp.*</c> project rather than the four that existed when this
+    /// rule was first written: PLAN-phase2.md 3.3's "switching profiles on the same seed changes
+    /// only the market layer, sim physics is identical" rests on exactly this guarantee, so
+    /// `Vpp.Rules` (the profile itself), `Vpp.Eligibility`, `Vpp.Pooling`, `Vpp.Market` and
+    /// `Vpp.Settlement` needed to be on this list for that claim to be airtight rather than
+    /// merely likely.
+    /// </summary>
     [Fact]
     public void Sim_never_depends_on_vpp_market_or_dashboard()
     {
@@ -85,7 +93,9 @@ public sealed class DependencyRuleTests
         {
             TestResult result = Types.InAssembly(assembly)
                 .ShouldNot()
-                .HaveDependencyOnAny("Vpp.Ingest", "Vpp.Fleet", "Vpp.Dispatch", "Market.Sim", "Dashboard")
+                .HaveDependencyOnAny(
+                    "Vpp.Ingest", "Vpp.Fleet", "Vpp.Dispatch", "Vpp.Rules", "Vpp.Eligibility",
+                    "Vpp.Pooling", "Vpp.Market", "Vpp.Settlement", "Market.Sim", "Dashboard")
                 .GetResult();
 
             result.IsSuccessful.ShouldBeTrue(
