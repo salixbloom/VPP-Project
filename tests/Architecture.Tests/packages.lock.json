@@ -284,7 +284,8 @@
         "type": "Project",
         "dependencies": {
           "Contracts": "[1.0.0, )",
-          "ServiceDefaults": "[1.0.0, )"
+          "ServiceDefaults": "[1.0.0, )",
+          "Vpp.Settlement": "[1.0.0, )"
         }
       },
       "market.sim": {

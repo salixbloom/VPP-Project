@@ -1,0 +1,90 @@
+body {
+  font-family: system-ui, sans-serif;
+  margin: 0;
+  background: #14151a;
+  color: #e6e6e6;
+}
+
+.dashboard-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.dashboard-header {
+  padding: 0.75rem 1rem;
+  background: #1d1f26;
+  border-bottom: 1px solid #2c2f3a;
+}
+
+.dashboard-header h1 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.dashboard-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.view {
+  background: #1d1f26;
+  border: 1px solid #2c2f3a;
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+}
+
+.view h2 {
+  margin-top: 0;
+  font-size: 1rem;
+}
+
+.view table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.view th, .view td {
+  text-align: left;
+  padding: 0.25rem 0.4rem;
+  border-bottom: 1px solid #2c2f3a;
+}
+
+.view tr.constrained td, .view tr.refused td {
+  color: #ff8a8a;
+}
+
+.view tr.stale td {
+  color: #8a8a8a;
+}
+
+.view .empty {
+  opacity: 0.7;
+}
+
+.view .caption {
+  font-size: 0.75rem;
+  opacity: 0.7;
+}
+
+.map-view canvas {
+  width: 100%;
+  max-width: 480px;
+  aspect-ratio: 1 / 1;
+  background: #0b0c10;
+  border-radius: 4px;
+}
+
+.controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.controls-row button, .controls-row input {
+  padding: 0.3rem 0.6rem;
+}

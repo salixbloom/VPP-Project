@@ -1,0 +1,35 @@
+@namespace Dashboard.Components
+@using Dashboard.Services
+
+<section class="view" aria-label="Events">
+    <h2>Events</h2>
+    @if (Firings.Count == 0)
+    {
+        <p class="empty">No closed-loop events fired yet.</p>
+    }
+    else
+    {
+        <table>
+            <thead>
+                <tr><th>Circuit</th><th>Trigger (sim s)</th><th>Target (kW)</th><th>Delivered (kW)</th><th>Outcome</th></tr>
+            </thead>
+            <tbody>
+                @foreach (ClosedLoopFiringDto firing in Firings.OrderByDescending(f => f.TriggerSimTimeSeconds))
+                {
+                    <tr class="@(firing.Attempted ? "" : "refused")">
+                        <td>@firing.CircuitId</td>
+                        <td>@firing.TriggerSimTimeSeconds</td>
+                        <td>@firing.TargetKw.ToString("F1")</td>
+                        <td>@(firing.AchievedKw?.ToString("F1") ?? "-")</td>
+                        <td>@(firing.Attempted ? "Delivered" : firing.RefusalReason ?? "Refused")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ClosedLoopFiringDto> Firings { get; set; } = [];
+}

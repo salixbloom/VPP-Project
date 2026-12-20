@@ -42,13 +42,14 @@ internal sealed partial class TelemetryPublisher : BackgroundService
     private readonly PublishLag _lag;
     private readonly SimulationMetrics _metrics;
     private readonly IHostApplicationLifetime _lifetime;
+    private readonly SimControlState _control;
 
     private ulong _sequence;
     private long _simTimeSeconds;
 
     public TelemetryPublisher(
         ILogger<TelemetryPublisher> logger, IConfiguration config, PublishLog log, PublishLag lag,
-        SimulationMetrics metrics, IHostApplicationLifetime lifetime)
+        SimulationMetrics metrics, IHostApplicationLifetime lifetime, SimControlState control)
     {
         _logger = logger;
         _config = config;
@@ -56,6 +57,7 @@ internal sealed partial class TelemetryPublisher : BackgroundService
         _lag = lag;
         _metrics = metrics;
         _lifetime = lifetime;
+        _control = control;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -203,41 +205,65 @@ internal sealed partial class TelemetryPublisher : BackgroundService
 
         while (!stoppingToken.IsCancellationRequested)
         {
+            // PLAN-phase2.md 4's "pause": the sim's own clock stands still, nothing advances,
+            // nothing is checked again until a short wait has passed.
+            if (_control.Paused)
+            {
+                try
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(200), stoppingToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+
+                continue;
+            }
+
             using Activity? activity = Activity.StartActivity("publish telemetry batch");
             TelemetryBatch batch = NextBatch(intervalSeconds);
 
-            activity?.SetTag("circuit.id", batch.CircuitId);
-            activity?.SetTag("batch.sequence", batch.Sequence);
-            activity?.SetTag("batch.readings", batch.Readings.Count);
-
-            byte[] payload = Serialize(batch);
-
-            MqttApplicationMessageBuilder messageBuilder = new MqttApplicationMessageBuilder()
-                .WithTopic(topic)
-                .WithPayload(payload);
-
-            // Attach the trace context so ingest can continue this trace rather than start its
-            // own. MQTT carries nothing like HTTP's traceparent header by itself.
-            Dictionary<string, string> carrier = [];
-            TraceContextCarrier.Inject(carrier);
-            foreach (KeyValuePair<string, string> field in carrier)
+            // PLAN-phase2.md 4's "inject a comms outage": sim time keeps advancing - this batch
+            // was genuinely computed - but nothing reaches the broker, so nothing reaches
+            // Vpp.Ingest either. Decision 0060's closed-loop driver already catches up for free
+            // from exactly this shape once a message does arrive again.
+            if (!_control.CommsOutage)
             {
-                // The string overload is obsolete in MQTTnet 5; trace context is ASCII, and
-                // W3C traceparent is defined over US-ASCII, so the encoding is exact rather than
-                // lossy.
-                messageBuilder.WithUserProperty(
-                    field.Key, new ReadOnlyMemory<byte>(Encoding.ASCII.GetBytes(field.Value)));
+                activity?.SetTag("circuit.id", batch.CircuitId);
+                activity?.SetTag("batch.sequence", batch.Sequence);
+                activity?.SetTag("batch.readings", batch.Readings.Count);
+
+                byte[] payload = Serialize(batch);
+
+                MqttApplicationMessageBuilder messageBuilder = new MqttApplicationMessageBuilder()
+                    .WithTopic(topic)
+                    .WithPayload(payload);
+
+                // Attach the trace context so ingest can continue this trace rather than start
+                // its own. MQTT carries nothing like HTTP's traceparent header by itself.
+                Dictionary<string, string> carrier = [];
+                TraceContextCarrier.Inject(carrier);
+                foreach (KeyValuePair<string, string> field in carrier)
+                {
+                    // The string overload is obsolete in MQTTnet 5; trace context is ASCII, and
+                    // W3C traceparent is defined over US-ASCII, so the encoding is exact rather
+                    // than lossy.
+                    messageBuilder.WithUserProperty(
+                        field.Key, new ReadOnlyMemory<byte>(Encoding.ASCII.GetBytes(field.Value)));
+                }
+
+                await client.PublishAsync(messageBuilder.Build(), stoppingToken)
+                    .ConfigureAwait(false);
+
+                RecordPublished(batch, activity);
+                LogPublished(batch.Sequence, batch.CircuitId, batch.SimTimeSeconds);
             }
-
-            await client.PublishAsync(messageBuilder.Build(), stoppingToken)
-                .ConfigureAwait(false);
-
-            RecordPublished(batch, activity);
-            LogPublished(batch.Sequence, batch.CircuitId, batch.SimTimeSeconds);
 
             try
             {
-                await Task.Delay(TimeSpan.FromSeconds(intervalSeconds), stoppingToken)
+                double pacedSeconds = intervalSeconds / _control.SpeedMultiplier;
+                await Task.Delay(TimeSpan.FromSeconds(pacedSeconds), stoppingToken)
                     .ConfigureAwait(false);
             }
             catch (OperationCanceledException)

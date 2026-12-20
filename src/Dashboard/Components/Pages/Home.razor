@@ -1,0 +1,80 @@
+@page "/"
+@namespace Dashboard.Components.Pages
+@using Dashboard.Services
+@implements IAsyncDisposable
+@inject BackendClient Backend
+
+<MapView />
+<FleetView Devices="_fleet" Pools="_pools" Eligibility="_eligibility" />
+<EventsView Firings="_closedLoop" />
+<ForecastView />
+<MoneyView Entries="_ledger" />
+<HealthView IngestStats="_ingestStats" PublishStats="_publishStats" />
+<SimControls Status="_control" OnChanged="RefreshControlAsync" />
+<ReplayControls />
+
+@code {
+    private IReadOnlyList<DeviceSnapshotDto> _fleet = [];
+    private IReadOnlyList<PoolDto> _pools = [];
+    private IReadOnlyList<EligibilityResultDto> _eligibility = [];
+    private IReadOnlyList<ClosedLoopFiringDto> _closedLoop = [];
+    private IReadOnlyList<LedgerEntryDto> _ledger = [];
+    private IngestStatsDto? _ingestStats;
+    private PublishStatsDto? _publishStats;
+    private SimControlStatusDto? _control;
+
+    private readonly PeriodicTimer _timer = new(TimeSpan.FromSeconds(1));
+    private readonly CancellationTokenSource _cts = new();
+    private Task? _pollTask;
+
+    protected override void OnInitialized() => _pollTask = PollLoopAsync();
+
+    private async Task PollLoopAsync()
+    {
+        do
+        {
+            await RefreshAsync().ConfigureAwait(false);
+            await InvokeAsync(StateHasChanged).ConfigureAwait(false);
+        }
+        while (!_cts.IsCancellationRequested
+            && await _timer.WaitForNextTickAsync(_cts.Token).ConfigureAwait(false));
+    }
+
+    private async Task RefreshAsync()
+    {
+        CancellationToken ct = _cts.Token;
+        _fleet = await Backend.GetFleetAsync(ct).ConfigureAwait(false);
+        _pools = await Backend.GetPoolsAsync(ct).ConfigureAwait(false);
+        _eligibility = await Backend.GetEligibilityAsync(ct).ConfigureAwait(false);
+        _closedLoop = await Backend.GetClosedLoopHistoryAsync(ct).ConfigureAwait(false);
+        _ingestStats = await Backend.GetIngestStatsAsync(ct).ConfigureAwait(false);
+        _publishStats = await Backend.GetPublishStatsAsync(ct).ConfigureAwait(false);
+        _control = await Backend.GetSimControlAsync(ct).ConfigureAwait(false);
+
+        long nowSimTimeSeconds = _ingestStats?.Circuits.Count > 0
+            ? _ingestStats.Circuits.Max(c => c.LastSimTimeSeconds)
+            : 0;
+        _ledger = await Backend.GetLedgerAsync(0, Math.Max(1, nowSimTimeSeconds + 1), ct).ConfigureAwait(false);
+    }
+
+    private Task RefreshControlAsync() => RefreshAsync();
+
+    public async ValueTask DisposeAsync()
+    {
+        await _cts.CancelAsync();
+        _timer.Dispose();
+        if (_pollTask is not null)
+        {
+            try
+            {
+                await _pollTask.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        _cts.Dispose();
+        GC.SuppressFinalize(this);
+    }
+}

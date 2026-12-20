@@ -1,0 +1,50 @@
+@namespace Dashboard.Components
+@using Dashboard.Services
+@inject BackendClient Backend
+
+<section class="view" aria-label="Replay">
+    <h2>Replay</h2>
+    <div class="controls-row">
+        <label>
+            From (sim s)
+            <input type="number" @bind="_from" />
+        </label>
+        <label>
+            To (sim s)
+            <input type="number" @bind="_to" />
+        </label>
+        <button type="button" @onclick="LoadAsync">Load</button>
+    </div>
+
+    @if (_loaded && _readings.Count == 0)
+    {
+        <p class="empty">No readings stored for that window.</p>
+    }
+    else if (_readings.Count > 0)
+    {
+        <p>@_readings.Count readings, sim time @_readings[0].SimTimeSeconds to @_readings[^1].SimTimeSeconds.</p>
+        <input type="range" min="0" max="@(_readings.Count - 1)" @bind="_scrubIndex" @bind:event="oninput" />
+        <p>
+            Sim time @CurrentReading.SimTimeSeconds · device @CurrentReading.DeviceId on circuit @CurrentReading.CircuitId ·
+            @CurrentReading.PowerKw.ToString("F2") kW · SoC @((CurrentReading.StateOfChargeFraction * 100).ToString("F0"))%
+        </p>
+    }
+</section>
+
+@code {
+    private long _from;
+    private long _to = 3600;
+    private bool _loaded;
+    private int _scrubIndex;
+    private IReadOnlyList<HistoricalReadingDto> _readings = [];
+
+    private HistoricalReadingDto CurrentReading =>
+        _readings[Math.Clamp(_scrubIndex, 0, _readings.Count - 1)];
+
+    private async Task LoadAsync()
+    {
+        _readings = await Backend.GetHistoryAsync(_from, _to, CancellationToken.None);
+        _loaded = true;
+        _scrubIndex = 0;
+    }
+}
