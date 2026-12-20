@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Vpp.ClosedLoop\Vpp.ClosedLoop.csproj" />
+    <ProjectReference Include="..\..\src\Vpp.Settlement\Vpp.Settlement.csproj" />
+    <ProjectReference Include="..\..\src\Sim.Core\Sim.Core.csproj" />
+    <ProjectReference Include="..\Tests.Shared\Tests.Shared.csproj" />
+  </ItemGroup>
+</Project>

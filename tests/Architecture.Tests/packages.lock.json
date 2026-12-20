@@ -291,7 +291,9 @@
         "type": "Project",
         "dependencies": {
           "Contracts": "[1.0.0, )",
-          "ServiceDefaults": "[1.0.0, )"
+          "Npgsql": "[11.0.0, )",
+          "ServiceDefaults": "[1.0.0, )",
+          "Vpp.Settlement": "[1.0.0, )"
         }
       },
       "servicedefaults": {
@@ -341,6 +343,17 @@
         "type": "Project",
         "dependencies": {
           "Contracts": "[1.0.0, )"
+        }
+      },
+      "vpp.closedloop": {
+        "type": "Project",
+        "dependencies": {
+          "Contracts": "[1.0.0, )",
+          "Vpp.Bidding": "[1.0.0, )",
+          "Vpp.Forecast": "[1.0.0, )",
+          "Vpp.Market": "[1.0.0, )",
+          "Vpp.Rules": "[1.0.0, )",
+          "Vpp.Settlement": "[1.0.0, )"
         }
       },
       "vpp.dispatch": {

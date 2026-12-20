@@ -365,6 +365,15 @@
           "Google.Protobuf": "[3.36.2, )"
         }
       },
+      "market.sim": {
+        "type": "Project",
+        "dependencies": {
+          "Contracts": "[1.0.0, )",
+          "Npgsql": "[11.0.0, )",
+          "ServiceDefaults": "[1.0.0, )",
+          "Vpp.Settlement": "[1.0.0, )"
+        }
+      },
       "servicedefaults": {
         "type": "Project",
         "dependencies": {
@@ -455,6 +464,9 @@
           "Vpp.Rules": "[1.0.0, )"
         }
       },
+      "vpp.market": {
+        "type": "Project"
+      },
       "vpp.pooling": {
         "type": "Project",
         "dependencies": {
@@ -468,6 +480,13 @@
         "type": "Project",
         "dependencies": {
           "Contracts": "[1.0.0, )"
+        }
+      },
+      "vpp.settlement": {
+        "type": "Project",
+        "dependencies": {
+          "Contracts": "[1.0.0, )",
+          "Vpp.Market": "[1.0.0, )"
         }
       },
       "Google.Protobuf": {

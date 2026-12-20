@@ -224,6 +224,40 @@ decision [0061](../docs/decisions/0061-market-price-engine.md) for the full reas
 `tests/Vpp.Market.Tests/GoldenFiles/pjm-capacity-rto.csv` for the committed copy the Docker-free
 test suite parses without running this pipeline.
 
+## Avista retail rate (Phase 3.6)
+
+EIA-861 ("Sales to Ultimate Customers") is genuinely public - no API key, no account. Same
+`download`/`build` convention as `pjm.py`.
+
+```powershell
+$data = (Resolve-Path -LiteralPath data).Path
+$image = 'python@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f'
+
+docker run --rm --mount "type=bind,source=$data,target=/data" --workdir /data $image python -B eia861.py download
+docker run --rm --network none --mount "type=bind,source=$data,target=/data" --workdir /data $image python -B eia861.py build
+```
+
+| Output | Source and interpretation |
+| --- | --- |
+| `avista-wa-residential-retail-rate.csv` | EIA's [annual EIA-861 archive](https://www.eia.gov/electricity/data/eia861/) (`f8612025.zip`, SHA-256 `f59f6c732bf685fe0a1591b32227f5ce572dc0dfd26bb5caaeed128ac4e3a396`, fetched 2026-12-20), `Sales_Ult_Cust_2025.xlsx` within it. Avista Corp's Washington, Bundled-service, residential row: $384,862,100 revenue over 2,718,096,000 kWh sold in 2025 = $0.141593/kWh. Used by `Vpp.Settlement.NetMeteringRule.RetailCreditUsd` (decision 0066) as the real rate a net-metered device's existing retail credit is worth. |
+
+## Mid-Columbia daily on-peak price (Phase 3.8)
+
+EIA's wholesale electricity markets page republishes ICE's daily price index data, including
+Mid-C Peak, as a plain annual spreadsheet - genuinely public, no key, no account.
+
+```powershell
+$data = (Resolve-Path -LiteralPath data).Path
+$image = 'python@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f'
+
+docker run --rm --mount "type=bind,source=$data,target=/data" --workdir /data $image python -B midc.py download
+docker run --rm --network none --mount "type=bind,source=$data,target=/data" --workdir /data $image python -B midc.py build
+```
+
+| Output | Source and interpretation |
+| --- | --- |
+| `midc-daily-onpeak.csv` | EIA's [wholesale electricity markets page](https://www.eia.gov/electricity/wholesale/) (`ice_electric-2025final.xlsx`, SHA-256 `5890d90e227ddff14e2beadf231a7a5792c6328f697466f4e2383982a600780b`, fetched 2026-12-20). Every "Mid C Peak" row's weighted-average price: 229 real trading days, 2024-12-26 through 2025-12-23 (ICE's own trading calendar has gaps - weekends, holidays - which is why it is 229 days, not a full year). Used by `Vpp.Market.NorthwestAnchoredPrices.Scale` (decision 0067) as the real daily on-peak anchor; the PJM shape it scales remains synthetic until a Data Miner 2 key exists (decision 0061). |
+
 ## Sources
 
 - [2024 ACS table-based summary file](https://www.census.gov/programs-surveys/acs/data/summary-file.2024.html)
@@ -235,3 +269,5 @@ test suite parses without running this pipeline.
 - [NOAA Integrated Surface Database](https://www.ncei.noaa.gov/products/land-based-station/integrated-surface-database)
 - [NSRDB public data archive](https://registry.opendata.aws/nrel-pds-nsrdb/)
 - [PJM RPM capacity market](https://www.pjm.com/markets-and-operations/rpm.aspx)
+- [EIA-861 annual data archive](https://www.eia.gov/electricity/data/eia861/)
+- [EIA wholesale electricity markets page](https://www.eia.gov/electricity/wholesale/)

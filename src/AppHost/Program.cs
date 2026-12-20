@@ -102,14 +102,17 @@ builder.AddDotnetProject("vpp-ingest", VppIngestProject)
     .WaitFor(mosquitto)
     .WaitFor(telemetryDb);
 
-// Stubs until PLAN.md 1.13 and 4.x. Present because 0.6 names all four, and because a service
-// that is absent from the AppHost is a service nobody notices is missing.
+// Stub market behaviour until PLAN.md 1.13 and 4.x - but PLAN-phase2.md 3.6 gives it a real
+// settlement ledger table to own, in the same Postgres instance telemetry and meters already
+// use (decision 0053's "separate tables, not separate databases" shape).
 builder.AddDotnetProject("market-sim", MarketSimProject)
     .WithHttpEndpoint()
     .WithHttpHealthCheck(HealthPath)
     .WithEnvironment("MQTT_BROKER_HOST", mqtt.Property(EndpointProperty.Host))
     .WithEnvironment("MQTT_BROKER_PORT", mqtt.Property(EndpointProperty.Port))
-    .WaitFor(mosquitto);
+    .WithReference(telemetryDb)
+    .WaitFor(mosquitto)
+    .WaitFor(telemetryDb);
 
 builder.AddDotnetProject("dashboard", DashboardProject)
     .WithHttpEndpoint()

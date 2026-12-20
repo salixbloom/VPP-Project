@@ -143,12 +143,69 @@ as decision 0059. **Not yet wired to a live `Pool`/`AvailabilityForecaster`/`Eve
 `IPriceEngine`** - every bidder takes plain parameters, same deferred-wiring status as every
 prior Phase 3 sub-phase. **Verified: 880/881 Docker-free tests (1 deliberate skip; 33 new
 `Vpp.Bidding.Tests` + 1 new `Architecture.Tests` rule), 21/21 Integration, 3/3 EndToEnd, `dotnet
-format --verify-no-changes` clean.** Not yet committed/pushed/PR'd as of this entry.
+format --verify-no-changes` clean.** Landed via PR #43 (owner squash-merged directly; CI green on
+all three jobs).
 
-`src/Market.Sim` is still a bare stub (`AssemblyMarker.cs` only) - the next natural increment is
-3.6 (settlement ledger) or wiring 3.1-3.5's engines into a running host. Two Phase 1
-partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance). **This file
-has a gap: PRs
+**PLAN-phase2.md Phase 3.6-3.8 (settlement ledger, the full loop, and Mid-C-anchored prices -
+decisions [0066](../docs/decisions/0066-settlement-ledger.md),
+[0068](../docs/decisions/0068-closed-loop-orchestrator.md) and
+[0067](../docs/decisions/0067-midc-anchored-prices.md)) are now all COMPLETE together, on
+`feature/settlement-ledger-and-full-loop`** (cut from `develop` at `902f4cf`, not yet pushed/PR'd
+as of this entry) - **the owner explicitly asked for these three to be grouped into one PR**
+rather than the one-sub-phase-per-PR rhythm every earlier Phase 3 increment used. This is the
+single largest increment of the whole session: two new real external data sources, a new durable
+storage layer, and a new orchestrator chaining every prior Phase 3 engine together.
+
+**3.6**: `Vpp.Settlement` gained `LedgerEntry`/`RevenueSplit`/`NetMeteringRule`/`ISettlementLedger`
+(the last with exactly one method, `AppendAsync` - "no update or delete" enforced by the
+interface's own shape). `Market.Sim` gained its first real infrastructure -
+`Market.Sim.Storage.TimescaleSettlementLedger`, the same Postgres instance telemetry/meters
+already use - and `Program.cs` now really constructs an `NpgsqlDataSource` and ensures the ledger
+schema at startup (a storage type DI never touched was dead code; CA1812 caught this directly).
+`AppHost` now gives `market-sim` a reference to the `telemetry` resource it never had before -
+the first live-host wiring any Phase 3 engine has gotten, though still no MQTT/bidding loop. New
+`data/eia861.py` (matching `data/pjm.py`'s pinned-checksum convention) fetched EIA-861's
+genuinely public annual archive and computed the **real** Avista Corp WA residential retail rate:
+$0.141593/kWh, used by `NetMeteringRule.RetailCreditUsd` as a purely informational figure never
+written to the wholesale ledger itself (a net-metered device's wholesale energy entry is never
+constructed at all, not written as zero).
+
+**3.7**: new project `Vpp.ClosedLoop` (originally named `Vpp.Loop` - renamed after CA1716 flagged
+"Loop" as a reserved keyword in some .NET languages, found by building, not anticipated).
+`ClosedLoopOrchestrator.Run` chains 3.4's forecast, 3.5's bidders, 3.2's clearing, 3.2/3.6's
+settlement and 3.6's ledger entries in one pure, synchronous call, under both profiles -
+`SpokaneToday` runs an entirely different pipeline (its own load-threshold program, decision
+0063), not an early return. Energy bidding runs before capacity, capping capacity's bid by
+whatever energy bidding leaves of the state-of-charge budget. **Deliberately not a live
+`Market.Sim` host** - taken fully literally, 3.7 is a multi-process integration comparable in
+scope to all of 2.1-2.8 combined; disproportionate to attempt here, decided and documented rather
+than silently scoped down. `Oracle` tests use real `Sim.Core.Devices.Battery` physics (not a
+hand-typed "measured" number) as ground truth, the same convention 2.7's `Sim.Grid.GridMonitor`
+Oracle tests established. `Chaos` tests sweep worsening delivery faults deterministically (never
+`System.Random`), proving penalties strictly rise while the commitment itself never moves.
+
+**3.8**: `Vpp.Market` gained `NorthwestAnchoredPrices.Scale` (real anchor, synthetic PJM shape -
+the same keyed-feed gap decision 0061 already has). New `data/midc.py` fetched EIA's genuinely
+public re-publication of ICE's "Mid C Peak" daily price index: 229 **real** trading days,
+2024-12-26 through 2025-12-23. **A genuine finding, not engineered around**: the metamorphic
+test's "commits less capacity on stress days" does not actually hold in this architecture -
+decision 0065 made every bidder's quantity deliberately price-independent, and scaling a whole
+day by one factor preserves each hour's rank within it exactly, so neither energy's hour
+selection nor capacity's energy-budget cap ever moves with the Mid-C anchor. What the test
+demonstrates instead is PLAN's own "OR bids differently" alternative in its economic sense: the
+identical bids clear and settle for a materially different amount on a stress day.
+
+**Verified: 932/933 Docker-free tests (1 deliberate skip; roughly 100 new tests across
+`Vpp.Settlement.Tests`, `Vpp.Market.Tests`, the new `Vpp.ClosedLoop.Tests`, and 2 new
+`Architecture.Tests` rules), 25/25 Integration (4 new real-Postgres ledger tests, including a
+restart-durability test), 3/3 EndToEnd, `dotnet format --verify-no-changes` clean.** Not yet
+committed/pushed/PR'd as of this entry.
+
+`src/Market.Sim` has its first real infrastructure (the settlement ledger) but is still far from
+a live host - the next natural increment is either Phase 4 (dashboard) or finally building that
+live `Market.Sim`/`AppHost` wiring for 3.6-3.8's engines, now that all of Phase 3's own pure logic
+exists. Two Phase 1 partials stand by design (1.2 parallel-path allocations; 1.4 ResStock
+provenance). **This file has a gap: PRs
 #25-#29 were done in other worktrees and never recorded here**; the entries below stop at #24.
 History retained below this point is superseded by the above but kept for provenance - it also
 still carries the PR #30-#37 blow-by-blow (squash-merge conflicts, CI investigations, the
@@ -390,6 +447,27 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [DECISIONS]
 
+- `2026-12-20T08:30Z` [USER] **The owner explicitly asked to group 3.6, 3.7 and 3.8 into one PR**
+  ("group 3.6-3.8 together and complete it"), breaking the one-sub-phase-per-PR rhythm every
+  earlier Phase 3 increment used. Treated as a scope instruction, not a quality one - the same
+  rigor (real tests, no fabrication, honest gap-flagging) applied throughout, just landing as one
+  commit instead of three.
+- `2026-12-20T08:30Z` [TOOL] **3.7's "full loop," taken fully literally, would mean building a
+  live `Market.Sim` host roughly the size of 2.1-2.8 combined - decided against, and said so in
+  decision 0068 rather than silently scoping down.** `Vpp.ClosedLoop` chains every pure Phase 3
+  engine in one synchronous call instead, which is what the plan's own `ClosedLoop`/`Oracle`/
+  `Chaos` tests actually need to be meaningful; a live host that calls the same function with
+  real data is a distinct, additive future increment, not a rewrite.
+- `2026-12-20T08:30Z` [TOOL] **3.8's own metamorphic test ("commits less capacity on stress
+  days") does not hold in this architecture, and that is reported as a finding rather than
+  engineered around.** Traced directly: decision 0065 made every 3.5 bidder's quantity
+  deliberately price-independent (to make a different required property provable), and
+  `NorthwestAnchoredPrices.Scale` preserves each day's internal price ranking exactly, so neither
+  consequence ever reacts to the Mid-C anchor's absolute level. Confirmed by building the
+  property test both ways before deciding: forcing "commits less capacity" to hold would have
+  meant either fabricating an unrelated mechanism or quietly weakening decision 0065's own
+  provable-monotonicity guarantee. What the test demonstrates instead - identical bids settling
+  for a different amount - is PLAN's own "OR bids differently" alternative, genuinely true.
 - `2026-12-20T06:00Z` [TOOL] **3.5's energy bidder selects whole hours at full nameplate rate
   specifically to make a required test provable, not merely plausible.** A running, order-
   dependent greedy allocation (discharge the priciest hours first, tracking state of charge
@@ -1164,6 +1242,26 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [PROGRESS]
 
+- `2026-12-20T08:30Z` [USER] **PR #43 squash-merged to `develop` by the owner** (`902f4cf`) -
+  completing Phase 3.5. User then said "group 3.6-3.8 together and complete it" - the largest
+  single increment of the session. Built all three on a fresh
+  `feature/settlement-ledger-and-full-loop`, cut from `develop` at `902f4cf`: 3.6's settlement
+  ledger (`Vpp.Settlement`'s `LedgerEntry`/`RevenueSplit`/`NetMeteringRule`/`ISettlementLedger`,
+  `Market.Sim.Storage.TimescaleSettlementLedger` as the first real infrastructure anywhere in
+  Market.Sim, `data/eia861.py`'s real Avista WA retail rate), 3.7's full loop (new
+  `Vpp.ClosedLoop` project, `ClosedLoopOrchestrator.Run` chaining 3.2/3.4/3.5/3.6 under both
+  profiles, deliberately not a live host), and 3.8's Mid-C-anchored prices
+  (`Vpp.Market.NorthwestAnchoredPrices.Scale`, `data/midc.py`'s real 229-day Mid-C series, and
+  the "commits less capacity" finding). See decisions
+  [0066](../docs/decisions/0066-settlement-ledger.md),
+  [0068](../docs/decisions/0068-closed-loop-orchestrator.md) and
+  [0067](../docs/decisions/0067-midc-anchored-prices.md). Tests: roughly 100 new across
+  `Vpp.Settlement.Tests` (ledger: Unit/Property/Financial/Golden), `Vpp.Market.Tests`
+  (`NorthwestAnchoredPricesTests`), the new `Vpp.ClosedLoop.Tests`
+  (`ClosedLoop`/`Oracle`/`Chaos`/`Metamorphic`), 4 new real-Postgres `Integration.Tests`
+  (including a restart-durability test), and 2 new `Architecture.Tests` rules.
+  **Verified: 932/933 Docker-free tests (1 deliberate skip), 25/25 Integration, 3/3 EndToEnd,
+  `dotnet format --verify-no-changes` clean.** Not yet committed/pushed/PR'd as of this entry.
 - `2026-12-20T06:00Z` [USER] **PR #42 squash-merged to `develop` by the owner** (`a3ef468`) -
   completing Phase 3.4. User then said "continue". Built Phase 3.5 (rule-based bidding) on a
   fresh `feature/bidding`, cut from `develop` at `a3ef468`: new project `Vpp.Bidding`

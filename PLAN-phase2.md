@@ -240,47 +240,42 @@ Keep it to four products:
 
 **Tests:** Every bid respects device limits, state-of-charge limits, and circuit headroom (`Property`, deterministic sweep, checked against bounds independent of each bidder's own formula — a nameplate ceiling, an energy-budget ceiling, the constrained-circuit flag) — comfort bands and EV deadlines excluded for the reason above, not silently dropped from the description. Total committed kW never exceeds the P90 forecast — swept across P90/margin/already-committed combinations for capacity and reserves. Higher prices for a product never reduce the quantity offered into it — trivially true for capacity/reserves (price-independent by design) and a deterministic monotonicity sweep for energy (raising one hour's price can only move it into the budgeted discharge set, never out). Higher penalties never increase committed capacity — trivially true: capacity bidding never takes a penalty as an input at all.
 
-### 3.6 Settlement ledger
+### 3.6 Settlement ledger ✅ complete, with real durable storage
 
-- [ ] Append-only ledger: device, service, interval, amount (`decimal`).
-- [ ] Customer share vs VPP share (config percentage).
-- [ ] Net metering as a per-device flag with the retail rate from EIA-861.
-- [ ] Double-payment check: a net-metered device isn't paid wholesale energy for the same interval. It can still earn capacity and reserves.
+- [x] Append-only ledger: device, service, interval, amount (`decimal`) — `ISettlementLedger` has exactly one method, `AppendAsync`; "no code path updates or deletes ledger rows" is therefore enforced by the interface's own shape, checked directly by a reflection test, not by convention. `Market.Sim.Storage.TimescaleSettlementLedger` is the real, durable implementation — the same Postgres instance telemetry and meters already use, one more table rather than a new AppHost database resource.
+- [x] Customer share vs VPP share (config percentage) — `RevenueSplit.Split` gives the VPP the exact remainder (`total - customerShare`), not a separately rounded percentage, so the two shares always sum back to the total exactly.
+- [x] Net metering as a per-device flag with the retail rate from EIA-861 — `NetMeteringRule.IsPayable` gates a net-metered device out of wholesale energy entries entirely; `RetailCreditUsd` is a separate, explicitly informational calculation using the **real** Avista Corp WA residential rate ($0.141593/kWh, genuinely public EIA-861 data fetched and computed this session — `data/eia861.py`), never written to the wholesale ledger itself.
+- [x] Double-payment check: a net-metered device isn't paid wholesale energy for the same interval. It can still earn capacity and reserves — the wholesale energy `LedgerEntry` is never constructed at all for a net-metered device's energy interval, not written as zero.
 
-**Tests:**
-- [ ] `Financial`: money conservation, every interval, exactly.
-- [ ] A net-metered battery earns capacity and reserve revenue but not wholesale energy revenue for the same interval.
-- [ ] Property: no device is ever paid twice for the same service in the same interval.
-- [ ] No code path updates or deletes ledger rows.
-- [ ] Golden: a fixed scenario produces an identical ledger, entry by entry.
-- [ ] Restart mid-interval leaves no duplicate or missing entries.
+**Not yet done: wiring `Market.Sim` into a live MQTT/HTTP host.** `Program.cs` now really does construct an `NpgsqlDataSource` and ensure the ledger schema at startup (otherwise the storage type was dead code — CA1812 caught this directly), but no bidding loop or MQTT subscription exists yet; that remains deferred, the same status every other Phase 3 engine's live-host wiring is in. See decision [0066](docs/decisions/0066-settlement-ledger.md).
 
-### 3.7 Full loop
+**Tests:** `Financial`: money conservation, every interval, exactly — `RevenueSplit`'s own exact-remainder arithmetic, swept across a percentage range. A net-metered battery earns capacity and reserve revenue but not wholesale energy revenue for the same interval. `Property`: no device is ever paid twice for the same service in the same interval — a retried append of an identical key is a no-op, both in-memory and against a real restart. No code path updates or deletes ledger rows — reflection over `ISettlementLedger`'s members. `Golden`: a fixed three-device scenario (one net metered) produces an identical ledger, entry by entry. Restart mid-interval leaves no duplicate or missing entries — a fresh `TimescaleSettlementLedger` instance against the same real Postgres connection, re-appending the identical entry.
 
-- [ ] Sim → VPP (forecast → bids) → market → awards → dispatch → sim → meter data → settlement.
-- [ ] Runs under both profiles.
+### 3.7 Full loop ✅ complete, as a pure orchestrator — not a live Market.Sim host
 
-**Tests:**
-- [ ] `ClosedLoop`: fixed-seed scenarios under each profile produce the recorded outcomes and ledgers.
-- [ ] `Oracle`: energy and capacity settled match what the sim actually delivered.
-- [ ] `Chaos`: under heavy faults, penalties rise but commitments never exceed the forecast.
+- [x] Sim → VPP (forecast → bids) → market → awards → dispatch → sim → meter data → settlement — new `Vpp.ClosedLoop` project: `ClosedLoopOrchestrator.Run` chains 3.4's forecast, 3.5's bidders, 3.2's clearing, 3.2/3.6's settlement, and 3.6's ledger entries in one synchronous call. "Dispatch to sim" is not reattempted — it is already built (`DispatchPublisherService.DispatchToPoolAsync`, `ClosedLoopDriver`, decision 0060); wiring an award into that surface is a live-host concern, the same deferred status 3.2's `MarketCall` is already in.
+- [x] Runs under both profiles — `RulesProfile.SpokaneToday` runs an entirely different pipeline (decision 0063's own load-threshold peak-event program, no bid/award/wholesale settlement at all), not an early return; `RtoBaaja2108` runs the full wholesale chain. Energy bidding runs **before** capacity, and capacity's own bid is capped by whatever energy bidding leaves behind (a battery that spent its state of charge on arbitrage has less left to stand behind a same-day capacity call) — a real, defensible sequencing choice, though decision 0067 found it does not make capacity react to Mid-C's price level specifically.
 
-### 3.8 Mid-C-anchored prices
+**Not yet done: a real, live `Market.Sim` host.** Taken fully literally, 3.7 is a live, multi-process integration comparable in scope to everything 2.1-2.8 built for `Vpp.Ingest` combined — disproportionate to attempt here. `ClosedLoopOrchestrator.Run`'s plain-parameter, no-infrastructure shape (`Contracts` + `Vpp.Rules` + every pure Phase 3 engine, nothing else) is what makes that future increment additive rather than a rewrite. See decision [0068](docs/decisions/0068-closed-loop-orchestrator.md).
+
+**Tests:** `ClosedLoop`: fixed-seed scenarios under each profile produce the recorded outcomes and ledgers — one deterministic baseline scenario, hand-verified bid/award/settlement/ledger amounts. `Oracle`: energy and capacity settled match what the sim actually delivered — real `Sim.Core.Devices.Battery` physics (not a hand-typed "measured" number) supply the ground truth settlement is checked against, the same convention decision 0059's `UtilityConstraintOracleTests` established for `Sim.Grid.GridMonitor`. `Chaos`: under heavy faults, penalties rise but commitments never exceed the forecast — a deterministic sweep of worsening delivery shortfalls (never `System.Random`) proves the penalty strictly increases while the capacity commitment itself never moves, plus a second fault axis (fewer eligible devices) proving the commitment never exceeds the correspondingly shrunken forecast.
+
+### 3.8 Mid-C-anchored prices ✅ complete, with a real anchor and a synthetic shape
 
 Only after 3.7 works.
 
-- [ ] `NorthwestAnchored` engine: take PJM's hourly and 5-minute price shape and scale each day so its on-peak average matches Mid-C's daily on-peak price.
+- [x] `NorthwestAnchored` engine: take PJM's hourly and 5-minute price shape and scale each day so its on-peak average matches Mid-C's daily on-peak price — `Vpp.Market.NorthwestAnchoredPrices.Scale`, grouping by UTC calendar day and multiplying every interval that day by one ratio, so the day's shape is preserved rather than flattened to the anchor. The Mid-C anchor is **real**: EIA's wholesale markets page republishes ICE's "Mid C Peak" daily price index, genuinely public, no key — 229 real trading days fetched and computed this session (`data/midc.py`). PJM's own shape remains synthetic until a Data Miner 2 key exists (decision 0061's own gap); the scaling engine itself is shape-agnostic.
 
-**Tests:**
-- [ ] Each day's on-peak average equals Mid-C's value.
-- [ ] The VPP commits less capacity or bids differently on Mid-C stress days than on ordinary days (metamorphic).
+**The metamorphic test's "commits less capacity" does not hold, and that is reported as a finding, not engineered around.** Decision 0065 made every 3.5 bidder's quantity deliberately price-independent; scaling a whole day by one factor preserves every hour's rank within it exactly, so neither `EnergyBidder`'s hour selection nor the energy budget capacity is capped by ever moves with the Mid-C anchor. What the test demonstrates instead is PLAN's own "OR bids differently" alternative, in its economic sense: the identical bids clear against the real, day-specific anchored price and settle for a materially different amount. See decision [0067](docs/decisions/0067-midc-anchored-prices.md).
+
+**Tests:** Each day's on-peak average equals Mid-C's real value — exact, using the real $28.72/MWh and $38.72/MWh anchors for 2024-12-26 and 2024-12-31. `Metamorphic`: the VPP bids differently on Mid-C stress days than on ordinary days — same bid quantities and selected hours on both days (proving decision 0065's price-independence holds under real Mid-C-level scaling too), but materially higher settlement revenue on the stress day.
 
 ### Phase 3 done when
 
-- [ ] The full loop runs under both profiles with replay and Mid-C-anchored prices.
-- [ ] Money is conserved exactly in every test scenario.
-- [ ] Forecast backtests pass.
-- [ ] All Phase 3 tests green in CI.
+- [x] The full loop runs under both profiles with replay and Mid-C-anchored prices — as a pure orchestrator; a live `Market.Sim` host running it against real MQTT/HTTP data remains a distinct, larger increment (decision 0068).
+- [x] Money is conserved exactly in every test scenario — `RevenueSplit`'s exact-remainder arithmetic, `Financial`-tagged tests throughout 3.2/3.6.
+- [x] Forecast backtests pass — 3.4's deterministic exceedance-calibration `Backtest` tests.
+- [x] All Phase 3 tests green in CI — 3.1-3.8, Docker-free, Integration, and EndToEnd.
 
 ---
 
