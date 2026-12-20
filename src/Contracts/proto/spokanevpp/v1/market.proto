@@ -1,0 +1,61 @@
+syntax = "proto3";
+
+package spokanevpp.v1;
+
+option csharp_namespace = "Contracts.V1";
+
+// PLAN-phase2.md 3.2: bids, awards and market-driven delivery calls. Decision 0062: money is
+// carried as exact decimal text, never float or double - the same reason DeviceReading's power
+// and MeterInterval's energy use float/double (decision 0007) does not apply to a dollar amount,
+// where a rounding error is a real accounting discrepancy rather than noise in a physical signal.
+
+enum MarketProduct {
+  MARKET_PRODUCT_UNSPECIFIED = 0;
+  MARKET_PRODUCT_DAY_AHEAD_ENERGY = 1;
+  MARKET_PRODUCT_REAL_TIME_ENERGY = 2;
+  MARKET_PRODUCT_CAPACITY = 3;
+  MARKET_PRODUCT_RESERVES = 4;
+}
+
+// An offer to sell quantity_kw of one product over one interval, at or below limit_price_usd.
+// Decision 0004/0007: day-ahead and real-time intervals are hourly/5-minute; capacity and
+// reserves intervals are seasonal/hourly respectively, so interval_duration_seconds is carried
+// per bid rather than fixed.
+message Bid {
+  uint64 bid_id = 1;
+  MarketProduct product = 2;
+  int64 interval_start_seconds = 3;
+  uint32 interval_duration_seconds = 4;
+
+  // Decision 0001/0007: nameplate-scale power, float.
+  float quantity_kw = 5;
+
+  // Exact decimal text, e.g. "42.50". Never float/double - see decision 0062.
+  string limit_price_usd = 6;
+}
+
+// What the market actually accepted of one bid. Never more than the bid's own quantity_kw
+// (PLAN-phase2.md 3.2: "the market never awards more than was bid").
+message Award {
+  uint64 bid_id = 1;
+  MarketProduct product = 2;
+  int64 interval_start_seconds = 3;
+  uint32 interval_duration_seconds = 4;
+  float awarded_kw = 5;
+
+  // The interval's actual clearing price - may differ from the bid's limit_price_usd, which was
+  // only a ceiling. Exact decimal text; see decision 0062.
+  string clearing_price_usd = 6;
+}
+
+// A market-driven instruction to deliver now: a called reserve, or a capacity stress event.
+// Distinct from dispatch.proto's DispatchCommand, which targets one device - this targets
+// whatever the market committed as a whole, leaving the VPP to decide how (PLAN-phase2.md 2.6-2.8
+// already does that translation for a known circuit/pool target).
+message MarketCall {
+  uint64 call_id = 1;
+  MarketProduct product = 2;
+  int64 interval_start_seconds = 3;
+  uint32 interval_duration_seconds = 4;
+  float requested_kw = 5;
+}

@@ -38,32 +38,48 @@ publishing its own device roster, unrelated to deciding when to dispatch).
 **PLAN.md Phase 2 (2.0-2.8) is now entirely COMPLETE and merged to `develop`**, currently at
 `e0faff3` (PR #38).
 
-**PLAN-phase2.md Phase 3.1 (price data and replay engine, decision
-[0061](../docs/decisions/0061-market-price-engine.md)) is now also COMPLETE for capacity, on
-`feature/market-price-engine`** (cut from `develop` at `e0faff3`, not yet pushed/PR'd as of this
-entry). New project `Vpp.Market` (references nothing else in the solution - not even
-`Contracts`, stricter than every other `Vpp.*` bar, since pricing needs no message schema at
-all): `PriceProduct`, `PriceInterval`, `IPriceEngine`/`HistoricalReplay` (exact replay, rejects
-overlaps, tolerates gaps), `StressCalendar` (top-N-per-meteorological-season flagging), and
-`NormalizedPriceFile` (the one CSV format, `product,interval_start_utc,interval_length_seconds,price_usd`,
-every product normalizes to). Real data for Capacity only: PJM's RPM Base Residual Auction
-summary is genuinely public (no API key) - **confirmed directly, this session, by downloading
-it** (`curl` against PJM's live Data Miner 2 endpoint with no key separately confirmed HTTP 401
-for the other three products, which need a free, email-verified account this session cannot
-create). New `data/pjm.py` (matching `data/spokane.py`/`data/eia930.py`'s pinned-checksum
-`download`/`build` convention, run for real against the pinned Python Docker image) fetches and
-parses the real spreadsheet into 22 consecutive delivery years (DY 07/08-28/29), committed both
-as the regenerable `data/cache/market/` output and as a byte-identical golden fixture
-(`tests/Vpp.Market.Tests/GoldenFiles/pjm-capacity-rto.csv`) so the Docker-free suite needs no
-Docker/network to parse real data. Day-ahead energy, real-time energy and reserves have no real
-data or raw-file parser yet - `build` raises rather than guessing an unverified PJM column
-schema; `Vpp.Market`'s engine is tested against hand-built fixtures for those three, which
-suffices for everything 3.1 itself tests (none of those behaviors depend on data provenance).
-**Verified: 792/793 Docker-free tests (1 deliberately skipped golden regen; 18 new
-`Vpp.Market.Tests` + 1 new `Architecture.Tests` rule), `dotnet format --verify-no-changes`
-clean.** Not yet committed/pushed/PR'd as of this entry.
-`src/Market.Sim` is still a bare stub (`AssemblyMarker.cs` only) - 3.2 (market sim) is the next
-increment and is what will actually host `Vpp.Market`'s engine behind MQTT/HTTP. Two Phase 1
+PLAN-phase2.md Phase 3.1 (price data and replay engine, decision
+[0061](../docs/decisions/0061-market-price-engine.md)) via PR #39 (owner squash-merged directly;
+CI green on all three jobs). New project `Vpp.Market` (references nothing else in the solution -
+not even `Contracts`, stricter than every other `Vpp.*` bar, since pricing needs no message
+schema at all): `PriceProduct`, `PriceInterval`, `IPriceEngine`/`HistoricalReplay` (exact replay,
+rejects overlaps, tolerates gaps), `StressCalendar` (top-N-per-meteorological-season flagging),
+and `NormalizedPriceFile` (the one CSV format every product normalizes to). Real data for
+Capacity only: PJM's RPM Base Residual Auction summary is genuinely public (no API key) -
+confirmed directly by downloading it (`curl` against PJM's live Data Miner 2 endpoint with no key
+separately confirmed HTTP 401 for the other three products, which need a free, email-verified
+account this session cannot create). New `data/pjm.py` fetches and parses the real spreadsheet
+into 22 consecutive delivery years (DY 07/08-28/29), committed both as the regenerable
+`data/cache/market/` output and as a byte-identical golden fixture
+(`tests/Vpp.Market.Tests/GoldenFiles/pjm-capacity-rto.csv`).
+
+**PLAN-phase2.md Phase 3.2 (market clearing and settlement, decision
+[0062](../docs/decisions/0062-market-clearing-and-settlement.md)) is now also COMPLETE, on
+`feature/market-sim`** (cut from `develop` at `889defc`, not yet pushed/PR'd as of this entry).
+New `market.proto`: `Bid`, `Award`, `MarketCall` (the "dispatch instructions" item - distinct from
+`dispatch.proto`'s device-level `DispatchCommand`). Money is exact decimal text
+(`limit_price_usd`/`clearing_price_usd` as `string`), never `float`/`double` - decision 0007's
+split is for physical quantities, not dollars, and a settlement that already lost precision
+before reaching `decimal` math would make "reconciles exactly" false. New project
+`Vpp.Settlement` (`Contracts` + `Vpp.Market` only - enforced by a new `Architecture.Tests` rule):
+`MarketClearing.Clear` (a bid awarded in full or not at all, only against an exactly-matching
+published price interval; real-time energy bids rejected outright, since PLAN's own product table
+gives real-time no clearing step), `DeliveryMeasurement` (`SelectBaseline` - same home, same
+hour-of-day, a lookback window, excluding the event interval - and `MeasuredDeliveryKwh`,
+baseline average minus the event's net kWh), `Settlements.SettleEnergy`/`SettleCapacity`/
+`SettleReserves` (one function per product, each product's own $/MWh-vs-$/MW-day unit conversion
+kept visible rather than hidden in one generic function; `SettleCapacity` distinguishes `null`
+"no stress event" from a real, fully-penalized zero). **Deliberately not done: wiring any of this
+into a running `Market.Sim` host** - `src/Market.Sim` stays the Phase-0 stub; this sub-phase is
+the market's own pure mechanics, mirroring how 2.0 built pure regulatory logic before 2.1-2.8
+wired it in. `MarketCall`'s translation into an actual dispatch (via 2.6-2.8's existing
+`DispatchPublisherService`/`ClosedLoopDriver`) is 3.7's "full loop" job. **Verified: 816/817
+Docker-free tests (1 deliberate skip; 23 new `Vpp.Settlement.Tests` + 1 new `Architecture.Tests`
+rule), 21/21 Integration, 3/3 EndToEnd, `dotnet format --verify-no-changes` clean.** Not yet
+committed/pushed/PR'd as of this entry.
+
+`src/Market.Sim` is still a bare stub (`AssemblyMarker.cs` only) - the next natural increment is
+either 3.3 (`SpokaneToday` program) or wiring 3.1/3.2's engines into a running host. Two Phase 1
 partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance). **This file
 has a gap: PRs
 #25-#29 were done in other worktrees and never recorded here**; the entries below stop at #24.

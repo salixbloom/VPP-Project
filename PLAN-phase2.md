@@ -182,7 +182,7 @@ Goal: the VPP forecasts what it can deliver, bids into a simple market, gets dis
 
 **Tests:** Parsers handle the real files, including missing intervals — proven against the real, committed capacity series (`tests/Vpp.Market.Tests/GoldenFiles/pjm-capacity-rto.csv`, byte-identical to `data/pjm.py build`'s own output). **Daylight-saving days are scoped out, honestly**: normalizing to UTC instants means DST is not a distinct code path anywhere in `Vpp.Market` (every UTC hour is always exactly 3600 seconds); the real quirk this line has in mind only matters when parsing PJM's *raw, Eastern-time-labeled* day-ahead/real-time files, which aren't normalized yet (see above) — deferred alongside the rest of the keyed-feed parsing, not silently dropped. Replay returns exactly the stored prices (exact-interval and empty-window cases). Normalized series have no gaps or overlaps — proven for the real capacity series (22 contiguous delivery years) plus hand-built overlap-rejection and gap-tolerance cases. Stress flagging picks the expected intervals on a hand-built price series, including season-boundary and tie-breaking cases.
 
-### 3.2 Market sim
+### 3.2 Market sim ✅ complete: market clearing and settlement math, not yet wired into a running host
 
 Keep it to four products:
 
@@ -193,17 +193,15 @@ Keep it to four products:
 | Capacity | VPP commits kW for the season and is paid the auction price; during stress events it must deliver, with a flat $/kW penalty for any shortfall |
 | Reserves | VPP offers kW of standby; paid per kW-hour available; must deliver within 15 minutes when called |
 
-- [ ] Bids, awards and dispatch instructions as new `Contracts` messages.
-- [ ] Measure delivery from `MeterInterval` data against a baseline (the home's own recent average for that hour; keep it simple).
-- [ ] Settlement statement per product per interval.
+- [x] Bids, awards and dispatch instructions as new `Contracts` messages — new `market.proto`: `Bid`, `Award`, and `MarketCall` (the "dispatch instructions" item: a called reserve or a capacity stress event, kept distinct from `dispatch.proto`'s device-level `DispatchCommand`). Money is exact decimal text (`string limit_price_usd`, `string clearing_price_usd`), never `float`/`double` — decision 0007's float/double split is for physical quantities, not dollars. See decision [0062](docs/decisions/0062-market-clearing-and-settlement.md).
+- [x] Measure delivery from `MeterInterval` data against a baseline (the home's own recent average for that hour; keep it simple) — `Vpp.Settlement.DeliveryMeasurement`: `SelectBaseline` (same home, same hour-of-day, a configurable lookback window, excluding the event interval) and `MeasuredDeliveryKwh` (baseline average net kWh minus the event's net kWh — decision 0001's sign convention means a positive result is a real demand reduction or export increase).
+- [x] Settlement statement per product per interval — `Vpp.Settlement.Settlements`: `SettleEnergy` (day-ahead leg plus the real-time deviation, since real-time has no award of its own to settle against), `SettleCapacity` (auction revenue minus a flat $/kW shortfall penalty, `null` measured-during-stress distinguished from a real, fully-penalized zero), `SettleReserves` (availability payment only — no called-but-undelivered penalty, since 3.2 does not ask for one the way it does for capacity).
 
-**Tests:**
-- [ ] Acceptance and rejection at, below and above the clearing price.
-- [ ] The market never awards more than was bid.
-- [ ] Shortfall during a stress event produces exactly the configured penalty.
-- [ ] Delivery measurement is correct on hand-built meter data.
-- [ ] `Financial`: settlement statements reconcile exactly with awards and measured delivery.
-- [ ] New messages round-trip and pass backward-compatibility checks.
+**`MarketClearing.Clear` awards a bid in full or not at all** — satisfies "never awards more than was bid" by construction — **only when a published price interval exactly matches the bid's own interval**; a partial overlap or missing price is "unrepresentable," not a guessed blended price. **A real-time energy bid is rejected outright** (`ArgumentException`), not silently skipped, since PLAN's own product table gives real-time no clearing step at all. **`Vpp.Settlement` references only `Contracts` and `Vpp.Market`** — no infrastructure, no device-level `Vpp.*` projects — enforced by a new `Architecture.Tests` rule.
+
+**Not yet done: wiring any of this into a running `Market.Sim` host.** `src/Market.Sim` is still the Phase-0 stub. This sub-phase is the market's own mechanics, pure and tested in isolation, the same way 2.0 (`Vpp.Rules`) built pure regulatory logic before 2.1-2.8 wired it into a running system — `MarketCall`'s translation into an actual dispatch (via 2.6-2.8's existing `DispatchPublisherService`/`ClosedLoopDriver`) is 3.7's "full loop" job.
+
+**Tests:** Acceptance and rejection at, below and above the clearing price — `MarketClearingTests`, including an exact-interval-match requirement and real-time's rejection. The market never awards more than was bid — trivially by construction (full award or none), asserted directly. Shortfall during a stress event produces exactly the configured penalty — `SettlementsTests`, including the no-stress-event (`null`) and over-delivery (no negative penalty) cases. Delivery measurement is correct on hand-built meter data — `DeliveryMeasurementTests`. `Financial`: settlement statements reconcile exactly with awards and measured delivery — every `SettlementsTests` amount is hand-computed and asserted as an exact `decimal`, not a tolerance. New messages round-trip and pass backward-compatibility checks — covered for free by `Contracts.Tests`' reflection-based `SchemaCoverageTests` (PLAN.md 0.4) and CI's `buf breaking` check, since `market.proto` only adds messages and fields.
 
 ### 3.3 `SpokaneToday` program
 
