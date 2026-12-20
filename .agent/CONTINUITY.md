@@ -95,10 +95,34 @@ and 3.1/3.2's new `Vpp.Market`/`Vpp.Settlement` - now exhaustive, which is what 
 `DeviceRegistry`/`FleetState` instances fed to `EligibilityEngine` under both profiles diverge
 first and only at eligibility. **Verified: 827/828 Docker-free tests (1 deliberate skip; 10 new
 `Vpp.Settlement.Tests` + 1 new `Vpp.Eligibility.Tests` test), 21/21 Integration, 3/3 EndToEnd,
-`dotnet format --verify-no-changes` clean.** Not yet committed/pushed/PR'd as of this entry.
+`dotnet format --verify-no-changes` clean.** Landed via PR #41 (owner squash-merged directly; CI
+green on all three jobs).
+
+**PLAN-phase2.md Phase 3.4 (availability forecast, decision
+[0064](../docs/decisions/0064-availability-forecast.md)) is now also COMPLETE, on
+`feature/availability-forecast`** (cut from `develop` at `82ec67b`, not yet pushed/PR'd as of
+this entry). New project `Vpp.Forecast` (references nothing else in the solution, the same bar as
+`Vpp.Market`): `AvailabilityForecaster.Forecast` returns P50/P90 deliverable-kW estimates via the
+standard nearest-rank exceedance quantile (P90 = the 10th percentile, the conservative figure
+PLAN's own "commitments use P90" relies on). "Adjusted for forecast temperature" is implemented
+as filtering historical observations to within a tolerance of the forecast temperature -
+selecting from what actually happened on similarly-cold-or-hot days - rather than a fitted
+temperature-sensitivity coefficient nothing in this solution has ever measured, consistent with
+this session's running refusal to fabricate numbers it cannot back (decisions 0057/0059/0061).
+Clamped to the pool's currently eligible rated kW, which is also what makes "more devices offline
+never increases the forecast" hold for free. **Not yet wired to a live `Pool`/`EventHistory`/real
+weather forecast** - same deferred-wiring status as 3.1's keyed PJM feeds and 3.2's `MarketCall`.
+**`Backtest`-category tests validate calibration against a deterministic historical sample,
+never `System.Random`** (matching the Property-test convention): a nearest-rank P90 over N
+evenly spaced values is exceeded by an exactly computable fraction, checked at three sample sizes
+plus a deterministically constructed non-uniform distribution - a full simulated year was
+considered and rejected as disproportionate for validating a property of the quantile function
+itself. **Verified: 846/847 Docker-free tests (1 deliberate skip; 18 new `Vpp.Forecast.Tests` + 1
+new `Architecture.Tests` rule), 21/21 Integration, 3/3 EndToEnd, `dotnet format
+--verify-no-changes` clean.** Not yet committed/pushed/PR'd as of this entry.
 
 `src/Market.Sim` is still a bare stub (`AssemblyMarker.cs` only) - the next natural increment is
-3.4 (availability forecast) or wiring 3.1-3.3's engines into a running host. Two Phase 1
+3.5 (bidding) or wiring 3.1-3.4's engines into a running host. Two Phase 1
 partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance). **This file
 has a gap: PRs
 #25-#29 were done in other worktrees and never recorded here**; the entries below stop at #24.
@@ -342,6 +366,14 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [DECISIONS]
 
+- `2026-12-20T05:30Z` [TOOL] **3.4's "adjusted for forecast temperature" is a historical-matching
+  filter, not a fitted coefficient - a deliberate choice, not an oversight.** Considered building
+  a temperature-sensitivity slope (deliverable kW per degree C) and rejected it: nothing in this
+  solution has ever measured that relationship for a real pool, and inventing one would be
+  exactly the kind of fabricated number this project has refused everywhere else data does not
+  exist to back it (decisions 0057, 0059, 0061). Selecting historical observations within a
+  tolerance of the forecast temperature needs no such number and is the same style real
+  utility baselines (CAISO's 10-day method) already use.
 - `2026-12-20T04:50Z` [TOOL] **Closed a stale `Architecture.Tests` rule rather than working
   around it.** `Sim_never_depends_on_vpp_market_or_dashboard`'s forbidden list had not been
   updated since it was first written - it named `Vpp.Ingest`/`Vpp.Fleet`/`Vpp.Dispatch` but not
@@ -1093,6 +1125,19 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [PROGRESS]
 
+- `2026-12-20T05:30Z` [USER] **PR #41 squash-merged to `develop` by the owner** (`82ec67b`) -
+  completing Phase 3.3. User then said "Continue onto the next phase" (read as the next
+  sub-phase, consistent with every prior "continue" in this session - Phase 3 itself is far from
+  done). Built Phase 3.4 (availability forecast) on a fresh `feature/availability-forecast`, cut
+  from `develop` at `82ec67b`: new project `Vpp.Forecast` (references nothing in the solution,
+  same bar as `Vpp.Market`), `AvailabilityForecaster.Forecast` (nearest-rank P50/P90 exceedance
+  quantile, temperature-window-filtered history, override-rate scaling, eligible-kW clamping).
+  See decision [0064](../docs/decisions/0064-availability-forecast.md). Tests: 12 new
+  `AvailabilityForecasterTests` (`Unit`), 6 new `AvailabilityForecasterBacktestTests`
+  (`Backtest`, deterministic exceedance-calibration checks at three sample sizes plus a
+  non-uniform distribution - no `System.Random` anywhere). **Verified: 846/847 Docker-free tests
+  (1 deliberate skip), 21/21 Integration, 3/3 EndToEnd, `dotnet format --verify-no-changes`
+  clean.** Not yet committed/pushed/PR'd as of this entry.
 - `2026-12-20T04:50Z` [USER] **PR #40 squash-merged to `develop` by the owner** (`7982264`) -
   completing Phase 3.2. User then said "continue". Built Phase 3.3 (`SpokaneToday` program) on a
   fresh `feature/spokane-today`, cut from `develop` at `7982264`: `Vpp.Settlement` gained

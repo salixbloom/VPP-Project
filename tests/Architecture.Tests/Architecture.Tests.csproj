@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\src\Vpp.Pooling\Vpp.Pooling.csproj" />
     <ProjectReference Include="..\..\src\Vpp.Market\Vpp.Market.csproj" />
     <ProjectReference Include="..\..\src\Vpp.Settlement\Vpp.Settlement.csproj" />
+    <ProjectReference Include="..\..\src\Vpp.Forecast\Vpp.Forecast.csproj" />
     <ProjectReference Include="..\..\src\Market.Sim\Market.Sim.csproj" />
     <ProjectReference Include="..\..\src\Dashboard\Dashboard.csproj" />
     <ProjectReference Include="..\..\src\ServiceDefaults\ServiceDefaults.csproj" />

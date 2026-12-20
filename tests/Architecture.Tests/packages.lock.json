@@ -358,6 +358,9 @@
           "Contracts": "[1.0.0, )"
         }
       },
+      "vpp.forecast": {
+        "type": "Project"
+      },
       "vpp.ingest": {
         "type": "Project",
         "dependencies": {
