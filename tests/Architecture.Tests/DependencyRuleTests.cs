@@ -28,6 +28,7 @@ public sealed class DependencyRuleTests
     private static readonly Assembly VppRules = typeof(global::Vpp.Rules.AssemblyMarker).Assembly;
     private static readonly Assembly VppEligibility = typeof(global::Vpp.Eligibility.AssemblyMarker).Assembly;
     private static readonly Assembly VppPooling = typeof(global::Vpp.Pooling.AssemblyMarker).Assembly;
+    private static readonly Assembly VppMarket = typeof(global::Vpp.Market.AssemblyMarker).Assembly;
     private static readonly Assembly MarketSim = typeof(global::Market.Sim.AssemblyMarker).Assembly;
     private static readonly Assembly Dashboard = typeof(global::Dashboard.AssemblyMarker).Assembly;
     private static readonly Assembly ServiceDefaults = typeof(global::ServiceDefaults.AssemblyMarker).Assembly;
@@ -51,7 +52,7 @@ public sealed class DependencyRuleTests
         [
             Contracts, SimCore, SimGrid, SimWeather, SimCityBuilder,
             SimHost, VppIngest, VppFleet, VppDispatch, VppRules, VppEligibility, VppPooling,
-            MarketSim, Dashboard, ServiceDefaults,
+            VppMarket, MarketSim, Dashboard, ServiceDefaults,
         ];
 
         foreach (Assembly assembly in all)
@@ -230,6 +231,30 @@ public sealed class DependencyRuleTests
     }
 
     /// <summary>
+    /// Decision 0061: <c>Vpp.Market</c> (PLAN-phase2.md 3.1's price engine) references nothing in
+    /// the solution at all - not even <c>Contracts</c>, the one thing every other bar here still
+    /// allows. A price series, a replay query and a stress flag are pure functions of (recorded
+    /// prices, a time window); nothing about pricing needs a message schema built for device
+    /// telemetry, and a <c>Contracts</c> dependency would be the first step toward conflating the
+    /// two domains the way decision 0033's carve-out exists specifically to prevent for
+    /// infrastructure.
+    /// </summary>
+    [Fact]
+    public void VppMarket_references_nothing_in_the_solution()
+    {
+        TestResult result = Types.InAssembly(VppMarket)
+            .ShouldNot()
+            .HaveDependencyOnAny(
+                "Contracts",
+                "Sim.Core", "Sim.Grid", "Sim.Weather", "Sim.CityBuilder", "Sim.Host",
+                "Vpp.Ingest", "Vpp.Fleet", "Vpp.Dispatch", "Vpp.Rules", "Vpp.Eligibility", "Vpp.Pooling",
+                "Market.Sim", "Dashboard", "ServiceDefaults")
+            .GetResult();
+
+        result.IsSuccessful.ShouldBeTrue(Explain(result));
+    }
+
+    /// <summary>
     /// Record 0033 permits <c>Vpp.Ingest</c> to reference <c>ServiceDefaults</c>. That carve-out
     /// is only sound while <c>ServiceDefaults</c> stays pure infrastructure: if it ever referenced
     /// <c>Sim.Core</c>, the VPP side would depend on the simulation transitively and
@@ -252,7 +277,7 @@ public sealed class DependencyRuleTests
             .HaveDependencyOnAny(
                 "Contracts",
                 "Sim.Core", "Sim.Grid", "Sim.Weather", "Sim.CityBuilder", "Sim.Host",
-                "Vpp.Ingest", "Vpp.Fleet", "Vpp.Dispatch", "Vpp.Eligibility", "Vpp.Pooling",
+                "Vpp.Ingest", "Vpp.Fleet", "Vpp.Dispatch", "Vpp.Eligibility", "Vpp.Pooling", "Vpp.Market",
                 "Market.Sim", "Dashboard")
             .GetResult();
 

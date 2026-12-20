@@ -372,6 +372,9 @@
           "Vpp.Rules": "[1.0.0, )"
         }
       },
+      "vpp.market": {
+        "type": "Project"
+      },
       "vpp.pooling": {
         "type": "Project",
         "dependencies": {

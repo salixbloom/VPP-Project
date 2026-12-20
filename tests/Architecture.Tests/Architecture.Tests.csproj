@@ -17,6 +17,7 @@
     <ProjectReference Include="..\..\src\Vpp.Rules\Vpp.Rules.csproj" />
     <ProjectReference Include="..\..\src\Vpp.Eligibility\Vpp.Eligibility.csproj" />
     <ProjectReference Include="..\..\src\Vpp.Pooling\Vpp.Pooling.csproj" />
+    <ProjectReference Include="..\..\src\Vpp.Market\Vpp.Market.csproj" />
     <ProjectReference Include="..\..\src\Market.Sim\Market.Sim.csproj" />
     <ProjectReference Include="..\..\src\Dashboard\Dashboard.csproj" />
     <ProjectReference Include="..\..\src\ServiceDefaults\ServiceDefaults.csproj" />

@@ -19,27 +19,53 @@ allocation and backfill (decision
 [0058](../docs/decisions/0058-target-dispatch-allocation-and-backfill.md)) - via PR #36; 2.7
 utility constraints (decision [0059](../docs/decisions/0059-utility-constraint-vetoes.md)) via
 PR #37 (owner squash-merged directly; CI was green on all three jobs before the merge).
-**2.8 (closed loop, decision [0060](../docs/decisions/0060-closed-loop-dispatch-driver.md)) is
-now also COMPLETE, on `feature/vpp-closed-loop`** (cut from `develop` at `30f46b6`, not yet
-pushed/PR'd as of this entry): `ClockTracker` gained an `Advanced` event; a new
-`ClosedLoopDriver` reacts to it by asking a new `DispatchSchedule` (loaded from
-`DISPATCH_SCHEDULE_PATH`, opt-in, unset by default) what's due and issuing it through a new
-`DispatchPublisherService.DispatchToPoolAsync` - extracted from `POST /dispatch/pool/{circuitId}`'s
-own inline logic so both callers decide "is this pool dispatchable" in exactly one place.
-Comms-outage catch-up needed no special-case code: the driver scans every entry due by the new
-sim time on each tick, not just entries due since the last one, so a gap in `sim/clock` messages
-is handled for free. **Verified: 773/774 Docker-free tests (1 deliberately skipped golden
-regen), 21/21 Integration, 3/3 new `ClosedLoop` Integration tests (real broker), 3/3 EndToEnd,
-`dotnet format --verify-no-changes` clean.** Not yet committed/pushed/PR'd as of this entry.
-**The plan's own "full Aspire app runs a short scenario healthy end to end" test was deliberately
-not built**: reading `CityRun.cs`/`TelemetryPublisher.cs` confirmed `Sim.Host`'s city mode never
-publishes a `Registry` message at all (only `TelemetryBatch`/`ClockState`/`GridConstraint`), so a
-real Aspire-orchestrated city run would leave `DeviceRegistry` permanently empty and prove
-nothing beyond what the broker-free unit tests already prove - a pre-existing Sim.Host/Phase-1
-gap, flagged in decision 0060 and `PLAN-phase2.md`, not fixed here (out of scope: it's about the
-city publishing its own device roster, unrelated to deciding when to dispatch).
-`src/Market.Sim` is still a bare stub (`AssemblyMarker.cs` only). Two Phase 1 partials stand by
-design (1.2 parallel-path allocations; 1.4 ResStock provenance). **This file has a gap: PRs
+2.8 (closed loop, decision [0060](../docs/decisions/0060-closed-loop-dispatch-driver.md)) via
+PR #38 (owner squash-merged directly; CI was green on all three jobs before the merge):
+`ClockTracker` gained an `Advanced` event; a new `ClosedLoopDriver` reacts to it by asking a new
+`DispatchSchedule` (loaded from `DISPATCH_SCHEDULE_PATH`, opt-in, unset by default) what's due
+and issuing it through a new `DispatchPublisherService.DispatchToPoolAsync` - extracted from
+`POST /dispatch/pool/{circuitId}`'s own inline logic so both callers decide "is this pool
+dispatchable" in exactly one place. Comms-outage catch-up needed no special-case code: the
+driver scans every entry due by the new sim time on each tick, not just entries due since the
+last one, so a gap in `sim/clock` messages is handled for free. The plan's own "full Aspire app
+runs a short scenario healthy end to end" test was deliberately not built for 2.8: reading
+`CityRun.cs`/`TelemetryPublisher.cs` confirmed `Sim.Host`'s city mode never publishes a
+`Registry` message at all (only `TelemetryBatch`/`ClockState`/`GridConstraint`), so a real
+Aspire-orchestrated city run would leave `DeviceRegistry` permanently empty and prove nothing
+beyond what the broker-free unit tests already prove - a pre-existing Sim.Host/Phase-1 gap,
+flagged in decision 0060 and `PLAN-phase2.md`, not fixed there (out of scope: it's about the city
+publishing its own device roster, unrelated to deciding when to dispatch).
+**PLAN.md Phase 2 (2.0-2.8) is now entirely COMPLETE and merged to `develop`**, currently at
+`e0faff3` (PR #38).
+
+**PLAN-phase2.md Phase 3.1 (price data and replay engine, decision
+[0061](../docs/decisions/0061-market-price-engine.md)) is now also COMPLETE for capacity, on
+`feature/market-price-engine`** (cut from `develop` at `e0faff3`, not yet pushed/PR'd as of this
+entry). New project `Vpp.Market` (references nothing else in the solution - not even
+`Contracts`, stricter than every other `Vpp.*` bar, since pricing needs no message schema at
+all): `PriceProduct`, `PriceInterval`, `IPriceEngine`/`HistoricalReplay` (exact replay, rejects
+overlaps, tolerates gaps), `StressCalendar` (top-N-per-meteorological-season flagging), and
+`NormalizedPriceFile` (the one CSV format, `product,interval_start_utc,interval_length_seconds,price_usd`,
+every product normalizes to). Real data for Capacity only: PJM's RPM Base Residual Auction
+summary is genuinely public (no API key) - **confirmed directly, this session, by downloading
+it** (`curl` against PJM's live Data Miner 2 endpoint with no key separately confirmed HTTP 401
+for the other three products, which need a free, email-verified account this session cannot
+create). New `data/pjm.py` (matching `data/spokane.py`/`data/eia930.py`'s pinned-checksum
+`download`/`build` convention, run for real against the pinned Python Docker image) fetches and
+parses the real spreadsheet into 22 consecutive delivery years (DY 07/08-28/29), committed both
+as the regenerable `data/cache/market/` output and as a byte-identical golden fixture
+(`tests/Vpp.Market.Tests/GoldenFiles/pjm-capacity-rto.csv`) so the Docker-free suite needs no
+Docker/network to parse real data. Day-ahead energy, real-time energy and reserves have no real
+data or raw-file parser yet - `build` raises rather than guessing an unverified PJM column
+schema; `Vpp.Market`'s engine is tested against hand-built fixtures for those three, which
+suffices for everything 3.1 itself tests (none of those behaviors depend on data provenance).
+**Verified: 792/793 Docker-free tests (1 deliberately skipped golden regen; 18 new
+`Vpp.Market.Tests` + 1 new `Architecture.Tests` rule), `dotnet format --verify-no-changes`
+clean.** Not yet committed/pushed/PR'd as of this entry.
+`src/Market.Sim` is still a bare stub (`AssemblyMarker.cs` only) - 3.2 (market sim) is the next
+increment and is what will actually host `Vpp.Market`'s engine behind MQTT/HTTP. Two Phase 1
+partials stand by design (1.2 parallel-path allocations; 1.4 ResStock provenance). **This file
+has a gap: PRs
 #25-#29 were done in other worktrees and never recorded here**; the entries below stop at #24.
 History retained below this point is superseded by the above but kept for provenance - it also
 still carries the PR #30-#37 blow-by-blow (squash-merge conflicts, CI investigations, the
@@ -281,6 +307,22 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [DECISIONS]
 
+- `2026-12-20T01:10Z` [USER] **For Phase 3.1's PJM price data, the owner chose "fetch real data
+  now via WebFetch" when offered three options** (synthetic fixtures now/real later, bring your
+  own files, fetch real data now) - then, once investigation split the four products into
+  "genuinely public" (capacity) and "needs an API key this session can't get" (day-ahead
+  energy/real-time energy/reserves), chose "use real capacity data now, synthetic energy/reserves
+  for now" over waiting for a key or going fully synthetic. Both choices were put to the user
+  explicitly via `AskUserQuestion` rather than assumed, since this was a genuinely new kind of
+  task (external real-world data acquisition) this session had not done before, unlike the
+  purely-internal design calls 2.0-2.8 made autonomously.
+- `2026-12-20T01:10Z` [TOOL] **PJM's Data Miner 2 API genuinely requires a key - checked by
+  calling it, not inferred from documentation.** `curl` against
+  `https://api.pjm.com/api/v1/da_hrl_lmps` with no credentials returned HTTP 401. The RPM
+  capacity auction summary, by contrast, downloaded successfully with a plain unauthenticated
+  GET - confirmed by fetching and parsing it for real (22 consecutive delivery years, DY
+  07/08-28/29, cross-checked against the record-high DY 26/27 BRA result). This genuine
+  real/not-real split, not an assumption either way, is what shaped decision 0061's scope.
 - `2026-12-20T00:20Z` [TOOL] **2.8's own "full Aspire app runs a short scenario" test was
   deliberately not built, after checking - not assuming - that it would prove anything.** Reading
   `Sim.Host/CityRun.cs` and `TelemetryPublisher.cs` end to end confirmed city mode never publishes
@@ -1002,6 +1044,28 @@ from 0.2 are live and `PLAN.md` 0.2's "GitHub Actions" wording needs no amendmen
 
 ## [PROGRESS]
 
+- `2026-12-20T01:10Z` [USER] **PR #38 squash-merged to `develop` by the owner** (`e0faff3`) -
+  completing all of Phase 2 (2.0-2.8). User then said "continue onto phase 3". Built Phase 3.1
+  (price data and replay engine) on a fresh `feature/market-price-engine`, cut from `develop` at
+  `e0faff3`: new project `Vpp.Market` (references nothing else in the solution at all, not even
+  `Contracts` - stricter than every other `Vpp.*` bar, since pricing needs no message schema).
+  `PriceProduct`, `PriceInterval`, `IPriceEngine`/`HistoricalReplay` (exact replay, rejects
+  overlapping intervals of the same product at construction, tolerates gaps), `StressCalendar`
+  (top-N-per-meteorological-season flagging, deterministic tie-breaking), `NormalizedPriceFile`
+  (the one CSV format every product normalizes to). New `data/pjm.py`, matching
+  `data/spokane.py`/`data/eia930.py`'s pinned-checksum `download`/`build` convention - run for
+  real against the pinned Python Docker image, fetching PJM's genuinely public RPM capacity
+  auction summary (no API key) and parsing it into 22 real, consecutive delivery years. Day-ahead
+  energy, real-time energy and reserves need a PJM Data Miner 2 API key this session could not
+  obtain (confirmed via a live 401, not assumed) - `Vpp.Market`'s engine is tested against
+  hand-built fixtures for those three instead, and `data/pjm.py build` deliberately raises rather
+  than normalizing an unverified real schema if a keyed-feed file ever appears. See decision
+  [0061](../docs/decisions/0061-market-price-engine.md). New `Architecture.Tests` rule:
+  `VppMarket_references_nothing_in_the_solution`. Tests: 18 new `Vpp.Market.Tests` (real-capacity
+  file loading and gaplessness, replay exact-match/overlap-rejection/gap-tolerance, stress-flag
+  season-grouping/tie-breaking/validation) plus the new architecture rule. **Verified: 792/793
+  Docker-free tests (1 deliberate skip), `dotnet format --verify-no-changes` clean.** Not yet
+  committed/pushed/PR'd as of this entry.
 - `2026-12-20T00:20Z` [USER] **PR #37 squash-merged to `develop` by the owner** (`30f46b6`) -
   confirmed via CI check runs (all three jobs green) before the user's own message said it was
   already done. Built 2.8 (closed loop) on a fresh `feature/vpp-closed-loop`, cut from `develop`
