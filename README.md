@@ -71,9 +71,12 @@ stress. The **Controls** tab shows command feedback and lets you pause/resume, c
 or inject an operational comms outage. **Replay** scrubs a stored window of past readings.
 
 To start a configured city using a scenario file, pass its absolute path to AppHost.
+`scenarios/medium-city-75k.json` is a checked-in default sized for exploring the dashboard: a
+75,000-home synthetic city with default adoption rates, run for one simulated day as fast as
+the host can publish. See `docs/scenarios.md` for the field reference and how to write your own.
 
 ```powershell
-$env:SIM_SCENARIO_PATH = 'C:\path\to\scenario.json'
+$env:SIM_SCENARIO_PATH = (Resolve-Path -LiteralPath scenarios/medium-city-75k.json).Path
 dotnet run --project src/AppHost
 ```
 
