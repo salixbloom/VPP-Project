@@ -75,6 +75,13 @@ internal sealed record ScenarioDefinition(
         {
             writer.Write(File.FrequencyGainKw);
         }
+
+        // Preserve existing identities for scenarios with the original empty battery state.
+        if (File.InitialBatterySocFraction != 0f)
+        {
+            writer.Write("initialBatterySocFraction");
+            writer.Write(File.InitialBatterySocFraction);
+        }
     });
 
     internal byte[] EventHistory(long time) => Hash(writer =>

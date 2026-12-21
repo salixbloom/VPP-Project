@@ -16,7 +16,7 @@ This is a private, non-commercial project. Full design and rationale live in `PL
 | 1 — Simulation | City, device physics, occupants, grid, comms, telemetry, event-driven engine | Complete |
 | 2 — VPP server | Ingest, fleet state, eligibility, pooling, dispatch, utility constraints, closed loop | Complete |
 | 3 — Market and money | Price engines, clearing, settlement, forecasting, bidding, the full loop | Model engines tested; live market host wiring pending |
-| 4 — Dashboard | Blazor dashboard: live map, five views, replay, sim controls | Live map and controls implemented; live forecast and market results pending |
+| 4 — Dashboard | Blazor dashboard: live map, five views, replay, sim controls | Live map, controls, dispatch events, rolling availability forecast and capacity settlement implemented; broader market and replay work remains |
 | 5 — Scale and studies | Large-scale runs, a study runner, headline studies | Not started |
 
 See `PLAN.md` (Phases 0–1) and `PLAN-phase2.md` (Phases 2–5) for the checklist behind each row,
@@ -85,14 +85,37 @@ $env:SIM_SCENARIO_PATH = (Resolve-Path -LiteralPath scenarios/medium-city-75k.js
 dotnet run --project src/AppHost
 ```
 
+### Testing the live Events, Forecast and Money tabs
+
+From the repository root, run:
+
+```powershell
+.\scripts\run-dashboard-test.ps1
+```
+
+The script starts a 1,000-home city at 10x pace for 40 simulated minutes. It uses two
+500-home circuits, one substation, ten transformers per circuit, seed 1, 24 °C and
+450 W/m². Battery adoption (30%) and enrollment (80%) are deliberately higher in this
+test city to exercise the wholesale counterfactual profile and its aggregation minimum.
+Other device adoption rates use the normal synthetic defaults.
+
+The test batteries start at 80% state of charge, above the usual reserve floor.
+Two 200 kW, ten-minute capacity calls are scheduled at simulated seconds 600 and 1,200.
+The Forecast view takes one-minute snapshots of poolable capacity and issues five-minute
+P50/P90 forecasts from recent observations. The Events view shows scheduled calls, issued
+and acknowledged power, meter coverage and actual demand reduction. The Money view settles
+completed calls using synthetic test rates of $300/MW-day and $0.01/kW of delivery shortfall,
+with an 80% customer share. These rates are scenario assumptions. No market-price data feed
+is required. See [decision 0076](docs/decisions/0076-live-dashboard-views.md).
+
 `SIM_CITY_PATH` with an optional `SIM_GRID_PATH` also selects a loaded city. A configured
 city supports unpaced execution, one-hour +8 °C heat spikes, and temporary weather changes.
 Set a temperature offset, sunlight percentage, and duration in simulated minutes. Clear the
 adjustment to return to the scenario's weather. For interactive exploration, choose a paced
 speed before issuing commands. The map draws one point per
 registered home, using the latest completed meter interval or a reported-device estimate
-before metering becomes available. See `PLAN-phase2.md` for the remaining live forecast
-and market-host work.
+before metering becomes available. See `PLAN-phase2.md` for the remaining day-ahead forecast,
+market-host and replay work.
 
 ## Test
 

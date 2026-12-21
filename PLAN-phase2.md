@@ -1,6 +1,6 @@
 # Spokane VPP — Plan: Phases 2–5 (simplified)
 
-**Status:** Phases 0 and 1 passed their acceptance gates, and Phase 2's components are integrated. Phase 3's model engines and durable ledger are implemented, with live market and forecast wiring remaining. Phase 4 has an integrated dashboard and ongoing live-data and control verification. See `.agent/CONTINUITY.md` for the authoritative state.
+**Status:** Phases 0 and 1 passed their acceptance gates, and Phase 2's components are integrated. Phase 3's model engines and durable ledger are implemented, with automated live bidding and day-ahead forecasting remaining. Phase 4 has an integrated dashboard and locally verified live events, short-horizon forecast and capacity settlement. See `.agent/CONTINUITY.md` for the authoritative state.
 
 What's left is building the rest of the VPP core, then connecting it to a market, settling the money, showing it on a dashboard, and running the studies. This plan keeps each piece as simple as it can be while still producing believable results.
 
@@ -288,9 +288,9 @@ Goal: a Blazor dashboard that shows the system live and in replay.
 - [x] Circuit drill-down, map zoom/pan, and home selection linked to a searchable, paginated Fleet list with meter and device details. Both list and map use the registry and latest ingest readings. See [0075](docs/decisions/0075-dashboard-exploration-and-weather-controls.md).
 - [~] Views:
   - Fleet: available kW by service, eligible vs not — `FleetView.razor`
-  - Events: dispatch target, allocated power, and device acknowledgements — `EventsView.razor`. Metered event delivery still needs the live settlement integration.
-  - Forecast vs actual — `ForecastView.razor` exists. Live forecast production and actual comparison remain pending (decision 0064).
-  - Money: revenue, penalties, customer payments — `MoneyView.razor` reads `Market.Sim`'s `GET /ledger`; live settlement production remains pending.
+  - Events: scheduled calls, dispatch target, allocation, device acknowledgements and meter-based delivery — `EventsView.razor` and the ingest `/events` projection. Completed aligned events use a recent non-event baseline and require complete meter coverage.
+  - Forecast vs actual — `ForecastView.razor` displays a live, rolling five-minute P50/P90 pool availability outlook with subsequent observed availability and forecast error, sampled at one-minute sim-time intervals. The day-ahead temperature/day-type model remains a separate engine.
+  - Money: revenue, penalties, customer payments — `MoneyView.razor` displays the durable `Market.Sim` ledger. The opt-in simulated capacity program settles scheduled calls against completed meters and configured rates. Automated wholesale bidding/clearing and other products remain open.
   - System health: throughput, lag — `HealthView.razor`
 - [x] Replay: scrub through a stored run — `ReplayControls.razor`, reading `Vpp.Ingest`'s new `GET /history` (the first read-back of `device_readings` in this solution).
 - [x] Controls: automatic start, pause/resume, change speed, inject an event — `SimControls.razor` and the `/control/*` endpoints drive both modes. Configured cities support one-hour +8 °C heat spikes, custom temperature and sunlight adjustments for a specified sim-time interval, and clearing the adjustment. Weather changes survive snapshot restoration. An operational comms outage suppresses telemetry and clock while continuing settlement and grid safety messages. See [0073](docs/decisions/0073-interactive-city-controls.md) and [0075](docs/decisions/0075-dashboard-exploration-and-weather-controls.md).
@@ -300,13 +300,14 @@ Goal: a Blazor dashboard that shows the system live and in replay.
 - [x] Displayed totals equal the API's totals — `MoneyViewTests`' footer-sum assertion.
 - [x] Playwright: the map renders 100,000 homes and stays responsive with live updates — `MapResponsivenessTests`, a standalone `Dashboard` process (no Aspire stack - `BackendClient` tolerates every backend being unreachable, decision 0069) and a real headless Chromium rendering 100,000 points through the real WebGL2 renderer via its own test hooks. See decision [0070](docs/decisions/0070-dashboard-playwright-and-load.md).
 - [x] Playwright: replay and controls work — `ReplayAndControlsTests` exercises the real isolated AppHost, including the live default map and tab switching. `ConfiguredCityTests` exercises a registered city, temperature and sunlight changes, circuit zoom, bidirectional home selection, and replay. The 75,000-home scenario and the validated 97,446-home Spokane city passed with all homes metered by sim seconds 333 and 328 respectively. See [0071](docs/decisions/0071-dashboard-circuit-and-browser-assets.md), [0073](docs/decisions/0073-interactive-city-controls.md), and [0075](docs/decisions/0075-dashboard-exploration-and-weather-controls.md).
+- [x] Playwright: live Events, Forecast and Money — `LiveViewsTests` verifies both scheduled 200 kW events, all dispatched home meter coverage, matched forecasts, actual ledger entries and displayed totals in a real 1,000-home AppHost run. See [0076](docs/decisions/0076-live-dashboard-views.md).
 - [x] Integration: injected events take effect in the sim at the right sim time — `SimControlIntegrationTests`, against `TelemetryPublisher`'s real stub loop and a real broker. Pause vs. a comms outage are told apart by the next delivered batch's sequence number (exactly +1 vs. +several), not by waiting and asserting silence (`AGENTS.md`'s "no wall-clock time in tests" rule) — decision 0069.
 - [~] `Load`: several open dashboards don't slow ingest or dispatch — `DashboardLoadTests` measures ingest batch rates with five open `HubConnection`s. Dispatch throughput under connected dashboards has yet to be measured. See decision 0070.
 
 ### Phase 4 done when
 
-- [~] All views work live and in replay at full Spokane scale. The configured-city browser acceptance verifies metered points for all 97,446 Spokane homes, circuit and home exploration, interactive controls, and stored-device replay during the same city run. Forecast and live market settlement wiring, replay of those views, and combined ingest/dispatch throughput still require verification.
-- [~] All Phase 4 tests green in CI — the integrated dashboard's CI includes the Chromium `Playwright` and `Load` categories. Circuit exploration and custom weather passed local verification, with feature-branch CI pending.
+- [~] All views work live and in replay at full Spokane scale. The configured-city browser acceptance verifies metered points for all 97,446 Spokane homes, circuit and home exploration, interactive controls, and stored-device replay during the same city run. The event, forecast and capacity settlement tabs use a dedicated 1,000-home acceptance scenario for this increment. Historical replay of the new views, automated market bidding/clearing, and combined ingest/dispatch throughput still require verification.
+- [~] All Phase 4 tests green in CI — the integrated dashboard's CI includes the Chromium `Playwright` and `Load` categories. Circuit exploration and custom weather passed CI in PR #51. The live Events, Forecast and Money increment passed local verification, with feature-branch CI pending.
 
 ---
 

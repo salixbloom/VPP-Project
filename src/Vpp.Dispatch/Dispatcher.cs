@@ -123,8 +123,7 @@ public sealed class Dispatcher(
                 continue; // nothing to size an allocation against - decision 0056's "unrepresentable, not wrong".
             }
 
-            float sustainableKw = SustainableDischargeKw(device, snapshot, durationSeconds);
-            candidates.Add((deviceId, Math.Min(snapshot.AvailableDischargeKw, sustainableKw)));
+            candidates.Add((deviceId, AvailableDischargeKw(device, snapshot, durationSeconds)));
         }
 
         HashSet<uint> tried = [];
@@ -178,19 +177,21 @@ public sealed class Dispatcher(
     /// How much this device could discharge over <paramref name="durationSeconds"/> without
     /// crossing its reserve floor - the same bound <see cref="EnrollmentValidator"/> enforces
     /// reactively, computed here proactively so the allocator does not hand a low-SoC device a
-    /// share it cannot sustain for the full request. Unbounded for a device that stores nothing
-    /// (<c>CapacityKwh</c> of zero) or an instantaneous (zero-duration) request - there is no
-    /// energy budget to exhaust in either case.
+    /// share it cannot sustain for the full request. The result is also bounded by the
+    /// snapshot's confidence-adjusted available discharge power.
     /// </summary>
-    private static float SustainableDischargeKw(DeviceInfo device, DeviceSnapshot snapshot, uint durationSeconds)
+    public static float AvailableDischargeKw(DeviceInfo device, DeviceSnapshot snapshot, uint durationSeconds)
     {
+        ArgumentNullException.ThrowIfNull(device);
+        ArgumentNullException.ThrowIfNull(snapshot);
         if (device.CapacityKwh <= 0 || durationSeconds == 0)
         {
-            return float.PositiveInfinity;
+            return snapshot.AvailableDischargeKw;
         }
 
         double durationHours = durationSeconds / 3600.0;
         double headroomKwh = (snapshot.LastStateOfChargeFraction - device.ReserveFloorFraction) * device.CapacityKwh;
-        return headroomKwh <= 0 ? 0f : (float)(headroomKwh / durationHours);
+        float sustainableKw = headroomKwh <= 0 ? 0f : (float)(headroomKwh / durationHours);
+        return Math.Min(snapshot.AvailableDischargeKw, sustainableKw);
     }
 }

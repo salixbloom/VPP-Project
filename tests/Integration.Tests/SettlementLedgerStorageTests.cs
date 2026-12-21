@@ -79,6 +79,25 @@ public sealed class SettlementLedgerStorageTests
         rowCount.ShouldBe(1L);
     }
 
+    [Fact]
+    public async Task Retrying_an_event_batch_keeps_the_revenue_and_penalty_once()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using NpgsqlDataSource dataSource = await CreateIsolatedSchemaAsync("ledger_event_batch", ct);
+        await LedgerSchema.EnsureCreatedAsync(dataSource, ct);
+        LedgerEntry[] batch =
+        [
+            new(7, LedgerServices.Capacity, 600, 600, 0.8m, 0.2m),
+            new(7, LedgerServices.CapacityPenalty, 600, 600, -0.4m, -0.1m),
+        ];
+        TimescaleSettlementLedger ledger = new(dataSource);
+        await ledger.AppendBatchAsync(batch, ct);
+        await new TimescaleSettlementLedger(dataSource).AppendBatchAsync(batch, ct);
+        IReadOnlyList<LedgerEntry> entries = await new TimescaleSettlementLedgerReader(dataSource).ReadAsync(600, 1200, ct);
+        entries.Count.ShouldBe(2);
+        entries.Sum(entry => entry.TotalUsd).ShouldBe(0.5m);
+    }
+
     /// <summary>
     /// PLAN-phase2.md 3.6: "restart mid-interval leaves no duplicate or missing entries." A
     /// restart is a fresh process - a fresh <see cref="TimescaleSettlementLedger"/> instance

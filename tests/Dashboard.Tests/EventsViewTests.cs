@@ -13,23 +13,23 @@ public sealed class EventsViewTests : Bunit.BunitContext
     public void No_firings_shows_the_empty_state()
     {
         IRenderedComponent<EventsView> component = Render<EventsView>(parameters => parameters
-            .Add(p => p.Firings, []));
+            .Add(p => p.Feed, new LiveEventFeedDto("RtoBaaja2108", 0, [])));
 
-        component.Markup.ShouldContain("No closed-loop events fired yet.");
+        component.Markup.ShouldContain("No events scheduled.");
         component.FindAll("table").Count.ShouldBe(0);
     }
 
     [Fact]
     public void Refused_firings_are_flagged_and_rows_are_ordered_newest_first()
     {
-        ClosedLoopFiringDto[] firings =
+        LiveEventDto[] firings =
         [
-            new ClosedLoopFiringDto(1, TriggerSimTimeSeconds: 100, TargetKw: 50f, DurationSeconds: 60, Attempted: true, RefusalReason: null, AchievedKw: 48f, AcceptedKw: 32f, IssuedCount: 4, AcknowledgedCount: 3),
-            new ClosedLoopFiringDto(2, TriggerSimTimeSeconds: 300, TargetKw: 40f, DurationSeconds: 60, Attempted: false, RefusalReason: "circuit constrained", AchievedKw: null),
+            new(1, 100, 50f, 300, "Measured", null, 48f, 32f, 4, 3, 4, 4, 2.5m, 30m),
+            new(2, 300, 40f, 300, "Refused", "circuit constrained", null, null, 0, 0, 0, 0, null, null),
         ];
 
         IRenderedComponent<EventsView> component = Render<EventsView>(parameters => parameters
-            .Add(p => p.Firings, firings));
+            .Add(p => p.Feed, new LiveEventFeedDto("RtoBaaja2108", 600, firings)));
 
         component.FindAll("tr.refused").Count.ShouldBe(1);
 
@@ -39,5 +39,7 @@ public sealed class EventsViewTests : Bunit.BunitContext
         rows[1].TextContent.ShouldContain("100");
         rows[1].TextContent.ShouldContain("32.0");
         rows[1].TextContent.ShouldContain("3 / 4");
+        rows[1].TextContent.ShouldContain("2.50");
+        rows[1].TextContent.ShouldContain("Measured");
     }
 }

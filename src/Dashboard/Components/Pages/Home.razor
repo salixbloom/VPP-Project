@@ -5,7 +5,7 @@
 @implements IAsyncDisposable
 @inject BackendClient Backend
 
-<div class="dashboard-workspace @(_selection.CircuitId.HasValue && _activeTab == FleetTab ? "exploring" : "")">
+<div class="dashboard-workspace @(_selection.CircuitId.HasValue && _activeTab == FleetTab ? "exploring" : "") @(_activeTab is EventsTab or ForecastTab or MoneyTab ? "analysis-view" : "")">
 <MapView @ref="_map" OnSelection="SelectMapAsync" />
 
 <div class="dashboard-panel">
@@ -34,13 +34,13 @@
             }
             break;
         case EventsTab:
-            <EventsView Firings="_closedLoop" />
+            <EventsView Feed="_events" />
             break;
         case ForecastTab:
-            <ForecastView />
+            <ForecastView Forecast="_forecast" />
             break;
         case MoneyTab:
-            <MoneyView Entries="_ledger" />
+            <MoneyView Entries="_ledger" Status="_settlement" />
             break;
         case HealthTab:
             <HealthView IngestStats="_ingestStats" PublishStats="_publishStats"
@@ -79,7 +79,9 @@
     private IReadOnlyList<DeviceSnapshotDto> _fleet = [];
     private IReadOnlyList<PoolDto> _pools = [];
     private IReadOnlyList<EligibilityResultDto> _eligibility = [];
-    private IReadOnlyList<ClosedLoopFiringDto> _closedLoop = [];
+    private LiveEventFeedDto? _events;
+    private LiveForecastDto? _forecast;
+    private CapacitySettlementStatusDto? _settlement;
     private IReadOnlyList<LedgerEntryDto> _ledger = [];
     private IngestStatsDto? _ingestStats;
     private PublishStatsDto? _publishStats;
@@ -135,9 +137,13 @@
                 _eligibility = await Backend.GetEligibilityAsync(ct);
                 break;
             case EventsTab:
-                _closedLoop = await Backend.GetClosedLoopHistoryAsync(ct);
+                _events = await Backend.GetEventsAsync(ct);
+                break;
+            case ForecastTab:
+                _forecast = await Backend.GetForecastAsync(ct);
                 break;
             case MoneyTab:
+                _settlement = await Backend.GetSettlementStatusAsync(ct);
                 _ingestStats = await Backend.GetIngestStatsAsync(ct);
                 long now = _ingestStats?.Circuits.Count > 0 ? _ingestStats.Circuits.Max(c => c.LastSimTimeSeconds) : 0;
                 _ledger = await Backend.GetLedgerAsync(0, Math.Max(1, now + 1), ct);

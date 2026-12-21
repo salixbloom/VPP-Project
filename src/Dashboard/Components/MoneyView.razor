@@ -3,46 +3,102 @@
 
 <section class="view" aria-label="Money">
     <h2>Money</h2>
+    @if (Status is { Enabled: true } settings)
+    {
+        <p class="caption">Simulated capacity program · $@settings.PriceUsdPerMwDay.ToString("F2")/MW-day ·
+            $@settings.ShortfallUsdPerKw.ToString("F2")/kW shortfall · @settings.CustomerSharePercent.ToString("F0")% customer share ·
+            @settings.SettledEvents settled events</p>
+    }
+    else if (Status is { Enabled: false })
+    {
+        <p class="caption">Live capacity settlement is disabled for this run.</p>
+    }
     @if (Entries.Count == 0)
     {
         <p class="empty">
-            No settlement entries yet. Expected under the stub telemetry publisher: settlement
-            (<code>Vpp.ClosedLoop.ClosedLoopOrchestrator</code>, decision 0068) runs in tests, not
-            continuously against the live stack yet; a live <code>Market.Sim</code> host that
-            actually calls it on a schedule and writes real ledger rows is a distinct, larger
-            increment decision 0068 named rather than attempted.
+            No settlement entries yet. Completed capacity events appear here once their meter coverage is complete and the ledger is written.
         </p>
     }
     else
     {
+        decimal penalties = -Entries.Where(e => e.Service == "CapacityPenalty").Sum(e => e.TotalUsd);
+        decimal net = Entries.Sum(e => e.TotalUsd);
+        LedgerEntryDto[] matching = [.. Entries.Where(e => _interval.Length == 0 || e.IntervalStartSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture) == _interval)
+            .OrderByDescending(e => e.IntervalStartSeconds).ThenBy(e => e.DeviceId).ThenBy(e => e.Service)];
+        int start = Math.Min(_page * PageSize, Math.Max(0, (matching.Length - 1) / PageSize * PageSize));
+        <div class="summary-grid">
+            <div><span>Revenue</span><strong>$@((net + penalties).ToString("F2"))</strong></div>
+            <div><span>Penalties</span><strong>$@penalties.ToString("F2")</strong></div>
+            <div><span>Net settlement</span><strong>$@net.ToString("F2")</strong></div>
+            <div><span>Customer net payments</span><strong>$@Entries.Sum(e => e.CustomerShareUsd).ToString("F2")</strong></div>
+            <div><span>VPP net revenue</span><strong>$@Entries.Sum(e => e.VppShareUsd).ToString("F2")</strong></div>
+        </div>
+        <h3>Event settlements</h3>
+        <div class="table-scroll">
+        <table>
+            <thead><tr><th>Interval start (sim s)</th><th>Devices</th><th>Revenue</th><th>Penalties</th><th>Net</th></tr></thead>
+            <tbody>
+                @foreach (var group in Entries.GroupBy(e => e.IntervalStartSeconds).OrderByDescending(g => g.Key))
+                {
+                    <tr><td>@group.Key</td><td>@group.Select(e => e.DeviceId).Distinct().Count()</td>
+                        <td>$@group.Where(e => e.Service != "CapacityPenalty").Sum(e => e.TotalUsd).ToString("F2")</td>
+                        <td>$@((-group.Where(e => e.Service == "CapacityPenalty").Sum(e => e.TotalUsd)).ToString("F2"))</td>
+                        <td>$@group.Sum(e => e.TotalUsd).ToString("F2")</td></tr>
+                }
+            </tbody>
+        </table>
+        </div>
+        <h3>Device ledger</h3>
+        <div class="controls-row">
+            <label for="ledger-interval">Event</label>
+            <select id="ledger-interval" @bind="_interval" @bind:after="ResetPage">
+                <option value="">All events</option>
+                @foreach (long interval in Entries.Select(e => e.IntervalStartSeconds).Distinct().OrderByDescending(t => t))
+                {
+                    <option value="@interval">Sim second @interval</option>
+                }
+            </select>
+        </div>
+        <div class="table-scroll">
         <table>
             <thead>
                 <tr><th>Device</th><th>Service</th><th>Interval start</th><th>Customer</th><th>VPP</th><th>Total</th></tr>
             </thead>
             <tbody>
-                @foreach (LedgerEntryDto entry in Entries.OrderByDescending(e => e.IntervalStartSeconds))
+                @foreach (LedgerEntryDto entry in matching.Skip(start).Take(PageSize))
                 {
                     <tr>
                         <td>@entry.DeviceId</td>
                         <td>@entry.Service</td>
                         <td>@entry.IntervalStartSeconds</td>
-                        <td>$@entry.CustomerShareUsd.ToString("F2")</td>
-                        <td>$@entry.VppShareUsd.ToString("F2")</td>
-                        <td>$@entry.TotalUsd.ToString("F2")</td>
+                        <td>$@entry.CustomerShareUsd.ToString("F4")</td>
+                        <td>$@entry.VppShareUsd.ToString("F4")</td>
+                        <td>$@entry.TotalUsd.ToString("F4")</td>
                     </tr>
                 }
             </tbody>
             <tfoot>
                 <tr>
-                    <td colspan="5">Total</td>
-                    <td>$@Entries.Sum(e => e.TotalUsd).ToString("F2")</td>
+                    <td colspan="5">Total for selection</td>
+                    <td>$@matching.Sum(e => e.TotalUsd).ToString("F2")</td>
                 </tr>
             </tfoot>
         </table>
+        </div>
+        <div class="controls-row">
+            <button type="button" disabled="@(start == 0)" @onclick="() => _page = start / PageSize - 1">Previous</button>
+            <span>@(matching.Length == 0 ? 0 : start + 1)–@Math.Min(start + PageSize, matching.Length) of @matching.Length</span>
+            <button type="button" disabled="@(start + PageSize >= matching.Length)" @onclick="() => _page = start / PageSize + 1">Next</button>
+        </div>
     }
 </section>
 
 @code {
     [Parameter, EditorRequired]
     public IReadOnlyList<LedgerEntryDto> Entries { get; set; } = [];
+    [Parameter] public CapacitySettlementStatusDto? Status { get; set; }
+    private const int PageSize = 30;
+    private int _page;
+    private string _interval = "";
+    private void ResetPage() => _page = 0;
 }

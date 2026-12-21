@@ -144,6 +144,30 @@ public sealed class ScenarioTests
 
     [Fact]
     [Trait("Category", "Unit")]
+    public void Initial_battery_charge_is_scenario_configurable_and_defaults_to_empty()
+    {
+        using ScenarioFixture fixture = new();
+        const string Scenario = """
+            {"startUtc":"2024-07-15T23:00:00Z","durationSeconds":2,
+             "syntheticCity":{"homeCount":20,"adoption":{"battery":1}}}
+            """;
+        CityRun baseline = CityRun.LoadScenario(fixture.Write("empty-battery.json", Scenario), NewLag());
+        baseline.State.Devices.Single(device => device.Kind == DeviceKind.Battery)
+            .StateOfChargeFraction.ToArray().ShouldAllBe(soc => soc == 0);
+        string charged = Scenario.TrimEnd()[..^1] + ", \"initialBatterySocFraction\":0.8}";
+        CityRun run = CityRun.LoadScenario(fixture.Write("charged-battery.json", charged), NewLag());
+        run.State.Devices.Single(device => device.Kind == DeviceKind.Battery)
+            .StateOfChargeFraction.ToArray().ShouldAllBe(soc => soc == 0.8f);
+        run.SaveCheckpoint(Path.Combine(fixture.Directory, "charged.bin"));
+        string restored = charged.TrimEnd()[..^1] + ", \"snapshots\":{\"restorePath\":\"charged.bin\"}}";
+        CityRun.LoadScenario(fixture.Write("restore-charged.json", restored), NewLag()).State.Devices
+            .Single(device => device.Kind == DeviceKind.Battery).StateOfChargeFraction.ToArray().ShouldAllBe(soc => soc == 0.8f);
+        string incompatible = Scenario.TrimEnd()[..^1] + ", \"snapshots\":{\"restorePath\":\"charged.bin\"}}";
+        Should.Throw<InvalidDataException>(() => CityRun.LoadScenario(fixture.Write("restore-empty.json", incompatible), NewLag()));
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public void Json_adoption_changes_the_generated_city_and_seed_is_repeatable()
     {
         using ScenarioFixture fixture = new();

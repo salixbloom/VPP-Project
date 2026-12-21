@@ -11,6 +11,7 @@ public static class LedgerServices
     public const string DayAheadEnergy = "DayAheadEnergy";
     public const string RealTimeEnergy = "RealTimeEnergy";
     public const string Capacity = "Capacity";
+    public const string CapacityPenalty = "CapacityPenalty";
     public const string Reserves = "Reserves";
 }
 

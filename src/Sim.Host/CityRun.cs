@@ -123,7 +123,7 @@ internal sealed partial class CityRun
             throw new InvalidDataException("The checkpoint output must differ from the scenario file.");
         }
 
-        SimState state = new(scenario.City);
+        SimState state = new(scenario.City, scenario.File.InitialBatterySocFraction);
         DeviceCommunications link = new(state, scenario.File.Seed);
         GridMonitor? grid = scenario.Ratings is { } ratings ? new GridMonitor(ratings) : null;
         InteractiveWeather weather = new(scenario.BuildWeather());

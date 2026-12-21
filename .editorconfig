@@ -137,7 +137,7 @@ dotnet_diagnostic.CA1812.severity = none
 # services' diagnostics endpoints. The serializer constructs them by reflection.
 dotnet_diagnostic.CA1812.severity = none
 
-[tests/Dashboard.E2E.Tests/{BrowserFixture,StandaloneDashboardFixture,MapResponsivenessTests,ReplayAndControlsTests,DashboardLoadTests,ConfiguredCityTests}.cs]
+[tests/Dashboard.E2E.Tests/{BrowserFixture,StandaloneDashboardFixture,MapResponsivenessTests,ReplayAndControlsTests,DashboardLoadTests,ConfiguredCityTests,LiveViewsTests}.cs]
 # Same reasoning as the ContainerCollections/AppHostFixture suppression above, plus PipelineTests'
 # CA1812 one: every fixture and [CollectionDefinition] here must be public for xunit's reflection
 # to find it, and the nested IngestStats records in the last two files exist only as

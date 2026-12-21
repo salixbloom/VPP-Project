@@ -33,4 +33,18 @@ public sealed class MoneyViewTests : Bunit.BunitContext
 
         component.Find("tfoot").TextContent.ShouldContain("$8.00");
     }
+
+    [Fact]
+    public void Penalties_are_shown_separately_and_reduce_net_payment()
+    {
+        LedgerEntryDto[] entries =
+        [
+            new(1, "Capacity", 600, 300, 4m, 1m),
+            new(1, "CapacityPenalty", 600, 300, -0.8m, -0.2m),
+        ];
+        IRenderedComponent<MoneyView> component = Render<MoneyView>(parameters => parameters.Add(p => p.Entries, entries));
+        component.Find("tfoot").TextContent.ShouldContain("$4.00");
+        component.Markup.ShouldContain("Penalties");
+        component.Markup.ShouldContain("$1.00");
+    }
 }

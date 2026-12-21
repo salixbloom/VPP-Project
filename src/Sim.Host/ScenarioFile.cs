@@ -30,6 +30,7 @@ internal sealed record ScenarioFile
     public uint RunId { get; init; } = 1;
     public int UtcOffsetSeconds { get; init; } = -8 * 3600;
     public double Speed { get; init; } = 1;
+    public float InitialBatterySocFraction { get; init; }
     public string? CityPath { get; init; }
     public string? GridPath { get; init; }
     public SyntheticCityInput? SyntheticCity { get; init; }
@@ -147,6 +148,11 @@ internal sealed record ScenarioFile
         if (!(Speed == 0 || Speed is >= 0.001 and <= 1000))
         {
             throw new InvalidDataException("speed must be 0 for unpaced runs or between 0.001 and 1000.");
+        }
+
+        if (!float.IsFinite(InitialBatterySocFraction) || InitialBatterySocFraction is < 0 or > 1)
+        {
+            throw new InvalidDataException("initialBatterySocFraction must be between zero and one.");
         }
 
         if (RunId == 0 || UtcOffsetSeconds is < -50_400 or > 50_400)
