@@ -122,17 +122,27 @@ foreach (string key in new[] { "RULES_PROFILE", "DISPATCH_SCHEDULE_PATH" })
     }
 }
 
-// Stub market behaviour until PLAN.md 1.13 and 4.x - but PLAN-phase2.md 3.6 gives it a real
-// settlement ledger table to own, in the same Postgres instance telemetry and meters already
-// use (decision 0053's "separate tables, not separate databases" shape).
+// Market.Sim owns the settlement ledger and can settle completed capacity dispatch events
+// against the durable home meters provided by ingest.
 var marketSim = builder.AddDotnetProject("market-sim", MarketSimProject)
     .WithHttpEndpoint()
     .WithHttpHealthCheck(HealthPath)
     .WithEnvironment("MQTT_BROKER_HOST", mqtt.Property(EndpointProperty.Host))
     .WithEnvironment("MQTT_BROKER_PORT", mqtt.Property(EndpointProperty.Port))
     .WithReference(telemetryDb)
+    .WithReference(vppIngest)
     .WaitFor(mosquitto)
-    .WaitFor(telemetryDb);
+    .WaitFor(telemetryDb)
+    .WaitFor(vppIngest);
+
+foreach (string key in new[] { "LIVE_CAPACITY_SETTLEMENT", "CAPACITY_PRICE_USD_PER_MW_DAY",
+    "CAPACITY_SHORTFALL_USD_PER_KW", "CUSTOMER_SHARE_PERCENT" })
+{
+    if (builder.Configuration[key] is { Length: > 0 } value)
+    {
+        marketSim.WithEnvironment(key, value);
+    }
+}
 
 // PLAN-phase2.md 4: the dashboard polls these three over HTTP (decision 0069) rather than
 // subscribing to MQTT itself - it is an operator view, not another VPP-side message consumer, so

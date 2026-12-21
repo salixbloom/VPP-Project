@@ -387,6 +387,9 @@
           "Contracts": "[1.0.0, )"
         }
       },
+      "vpp.forecast": {
+        "type": "Project"
+      },
       "vpp.ingest": {
         "type": "Project",
         "dependencies": {
@@ -397,9 +400,14 @@
           "Vpp.Dispatch": "[1.0.0, )",
           "Vpp.Eligibility": "[1.0.0, )",
           "Vpp.Fleet": "[1.0.0, )",
+          "Vpp.Forecast": "[1.0.0, )",
           "Vpp.Pooling": "[1.0.0, )",
-          "Vpp.Rules": "[1.0.0, )"
+          "Vpp.Rules": "[1.0.0, )",
+          "Vpp.Settlement": "[1.0.0, )"
         }
+      },
+      "vpp.market": {
+        "type": "Project"
       },
       "vpp.pooling": {
         "type": "Project",
@@ -414,6 +422,13 @@
         "type": "Project",
         "dependencies": {
           "Contracts": "[1.0.0, )"
+        }
+      },
+      "vpp.settlement": {
+        "type": "Project",
+        "dependencies": {
+          "Contracts": "[1.0.0, )",
+          "Vpp.Market": "[1.0.0, )"
         }
       },
       "Google.Protobuf": {

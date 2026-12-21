@@ -30,17 +30,23 @@ public sealed record PoolDto(
     bool AtRisk,
     bool IsPoolable);
 
-public sealed record ClosedLoopFiringDto(
-    uint CircuitId,
-    long TriggerSimTimeSeconds,
-    float TargetKw,
-    uint DurationSeconds,
-    bool Attempted,
-    string? RefusalReason,
-    float? AchievedKw,
-    float? AcceptedKw = null,
-    int IssuedCount = 0,
-    int AcknowledgedCount = 0);
+public sealed record LiveEventDto(uint CircuitId, long TriggerSimTimeSeconds, float TargetKw,
+    uint DurationSeconds, string Status, string? RefusalReason, float? AllocatedKw, float? AcceptedKw,
+    int IssuedCount, int AcknowledgedCount, int ExpectedHomes, int MeteredHomes,
+    decimal? MeasuredKwh, decimal? MeasuredKw);
+
+public sealed record LiveEventFeedDto(string Profile, long SimTimeSeconds, IReadOnlyList<LiveEventDto> Events);
+
+public sealed record AvailabilityPointDto(long SimTimeSeconds, float? ActualKw, long? IssuedAtSeconds,
+    float? P50Kw, float? P90Kw, int SampleCount);
+
+public sealed record AvailabilitySeriesDto(uint CircuitId, IReadOnlyList<AvailabilityPointDto> Points);
+
+public sealed record LiveForecastDto(string Profile, long SimTimeSeconds, int SampleIntervalSeconds,
+    int HorizonSeconds, int HistoryWindowSeconds, IReadOnlyList<AvailabilitySeriesDto> Series);
+
+public sealed record CapacitySettlementStatusDto(bool Enabled, decimal PriceUsdPerMwDay,
+    decimal ShortfallUsdPerKw, decimal CustomerSharePercent, int SettledEvents);
 
 public sealed record IngestStatsDto(long Batches, long Readings, IReadOnlyList<CircuitStatsDto> Circuits);
 

@@ -45,6 +45,8 @@ internal sealed partial class ClosedLoopDriver
     }
 
     /// <summary>Every entry fired so far, in order.</summary>
+    public IReadOnlyList<DispatchScheduleEntry> Entries => _schedule.Entries;
+
     public IReadOnlyList<ClosedLoopFiring> History
     {
         get
@@ -102,6 +104,11 @@ internal sealed partial class ClosedLoopDriver
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
+            lock (_gate)
+            {
+                _history.Add(new ClosedLoopFiring(entry, new PoolDispatchAttempt(false, "DispatchFailed", null)));
+            }
+
             LogFiringFailed(entry.CircuitId, entry.TriggerSimTimeSeconds, ex.Message);
         }
     }

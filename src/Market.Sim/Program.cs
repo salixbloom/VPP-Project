@@ -1,7 +1,7 @@
 // Market.Sim: Market simulator. Stub in Phase 0/1 (PLAN.md 0.6); PLAN-phase2.md 3.6 adds the
-// settlement ledger's real, durable storage; 4 adds reading it back for the dashboard's Money
-// view. Still no live MQTT bidding loop, which stays deferred to a later increment the same way
-// every Phase 3 engine's own host wiring has been (decision 0066).
+// settlement ledger's real, durable storage. Phase 4 adds live settlement of measured,
+// scheduled capacity calls and the operator ledger view.
+using Market.Sim;
 using Market.Sim.Storage;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -22,10 +22,22 @@ string telemetryDbConnectionString = builder.Configuration.GetConnectionString("
 // 0053's "separate tables, not separate databases" shape), not a dedicated database resource -
 // one more table costs nothing a new AppHost resource would not.
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(telemetryDbConnectionString));
-builder.Services.AddSingleton<ISettlementLedger>(
-    services => new TimescaleSettlementLedger(services.GetRequiredService<NpgsqlDataSource>()));
+builder.Services.AddSingleton<TimescaleSettlementLedger>();
+builder.Services.AddSingleton<ISettlementLedger>(services => services.GetRequiredService<TimescaleSettlementLedger>());
 builder.Services.AddSingleton<ISettlementLedgerReader>(
     services => new TimescaleSettlementLedgerReader(services.GetRequiredService<NpgsqlDataSource>()));
+CapacitySettlementSettings settlementSettings = CapacitySettlementSettings.Read(builder.Configuration);
+builder.Services.AddSingleton(settlementSettings);
+builder.Services.AddHttpClient();
+if (settlementSettings.Enabled)
+{
+    string ingestAddress = builder.Configuration["services:vpp-ingest:http:0"]
+        ?? throw new InvalidOperationException("Live settlement requires the vpp-ingest service reference.");
+    builder.Services.AddHttpClient("vpp-ingest", client => client.BaseAddress = new Uri(ingestAddress));
+}
+
+builder.Services.AddSingleton<LiveCapacitySettlement>();
+builder.Services.AddHostedService(services => services.GetRequiredService<LiveCapacitySettlement>());
 
 WebApplication app = builder.Build();
 app.MapDefaultEndpoints();
@@ -36,5 +48,6 @@ await LedgerSchema.EnsureCreatedAsync(dataSource, CancellationToken.None).Config
 // PLAN-phase2.md 4's Money view.
 app.MapGet("/ledger", async (long from, long to, ISettlementLedgerReader reader, CancellationToken ct) =>
     Results.Json(await reader.ReadAsync(from, to, ct).ConfigureAwait(false)));
+app.MapGet("/settlement/status", (LiveCapacitySettlement settlement) => Results.Json(settlement.Status));
 
 await app.RunAsync().ConfigureAwait(false);

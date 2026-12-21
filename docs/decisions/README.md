@@ -72,6 +72,7 @@ contributor would otherwise have to reverse-engineer from config files.
 | [0073](0073-interactive-city-controls.md) | Interactive city controls and heat spikes with checkpoint replay |
 | [0074](0074-ci-deferrals-closed.md) | Close the Phase 0.2 CI deferrals |
 | [0075](0075-dashboard-exploration-and-weather-controls.md) | Dashboard circuit exploration and weather controls |
+| [0076](0076-live-dashboard-views.md) | Live event, forecast and capacity settlement views |
 
 ## Adding a record
 

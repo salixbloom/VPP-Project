@@ -1,0 +1,4 @@
+[
+  { "circuitId": 1, "triggerSimTimeSeconds": 600, "targetKw": 200, "durationSeconds": 600 },
+  { "circuitId": 2, "triggerSimTimeSeconds": 1200, "targetKw": 200, "durationSeconds": 600 }
+]

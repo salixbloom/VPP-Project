@@ -30,6 +30,7 @@ This example creates a synthetic city with an enrolled battery at every home.
   "seed": 21,
   "runId": 1,
   "speed": 0,
+  "initialBatterySocFraction": 0.8,
   "syntheticCity": {
     "homeCount": 8,
     "circuitCount": 1,
@@ -49,6 +50,9 @@ This example creates a synthetic city with an enrolled battery at every home.
   defaults to −28,800 for Spokane standard time. Choose −25,200 for a Spokane summer run. For
   example, 23:00 UTC with the summer offset starts the household clock at 16:00. A run uses one
   offset throughout.
+- initialBatterySocFraction is the starting stored energy for every battery as a fraction of its
+  capacity (0–1). Omit it to retain the original empty starting state. For an immediate
+  dispatch study, specify an initial charge above the reserve floor.
 - speed controls pacing. Use 0 for as fast as the host can publish, 1 for real time, or a multiplier
   between 0.001 and 1,000. Publication backpressure can make the achieved speed slower. The host
   publishes the completed clock on one-second simulation boundaries. atSeconds is the start of a
@@ -79,7 +83,7 @@ them before computing the next interval. MQTT delivery is at least once. A broke
 received after the last saved file can cause an output to be repeated on restart. Consumers can
 use each circuit's sequence number to identify a replay within the same run.
 
-The saved file verifies the city, grid ratings, epoch, local offset, seed, baseline weather, and
+The saved file verifies the city, grid ratings, epoch, local offset, seed, initial battery charge, baseline weather, and
 script events earlier than T. To branch, keep those inputs and change a dispatch or weather
 override at or after T. The branch may choose a new runId, duration, speed, and checkpoint path.
 Use an isolated broker or independent subscribers when comparing runs that use the same topics.

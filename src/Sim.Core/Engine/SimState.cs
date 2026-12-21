@@ -34,9 +34,14 @@ public sealed partial class SimState
 
     /// <summary>Allocates state for a city. The only allocation point.</summary>
     /// <param name="city">The city this state belongs to.</param>
-    public SimState(City city)
+    /// <param name="initialBatterySocFraction">Initial battery energy fraction before the first step.</param>
+    public SimState(City city, float initialBatterySocFraction = 0)
     {
         ArgumentNullException.ThrowIfNull(city);
+        if (!float.IsFinite(initialBatterySocFraction) || initialBatterySocFraction is < 0 or > 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(initialBatterySocFraction));
+        }
 
         City = city;
 
@@ -49,6 +54,10 @@ public sealed partial class SimState
         for (int i = 0; i < city.Devices.Count; i++)
         {
             _devices[i] = new DeviceState(city.Devices[i]);
+            if (_devices[i].Kind == DeviceKind.Battery)
+            {
+                Array.Fill(_devices[i].StateOfChargeFractionWritable, initialBatterySocFraction);
+            }
         }
 
         // Per-home thermal state. Indoor temperature starts at each home's own comfort heating

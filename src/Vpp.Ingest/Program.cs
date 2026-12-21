@@ -35,6 +35,8 @@ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(telemetryDbConnection
 builder.Services.AddSingleton<ITelemetryStore, TimescaleTelemetryStore>();
 builder.Services.AddSingleton<IMeterStore, TimescaleMeterStore>();
 builder.Services.AddSingleton<ITelemetryHistoryReader, TimescaleTelemetryHistoryReader>();
+builder.Services.AddSingleton<IEventMeterReader, EventMeterReader>();
+builder.Services.AddSingleton<LiveEventService>();
 
 // A fresh Meter instance per channel, same name - consistent with TelemetrySubscriber and
 // MeterSubscriber, which each already do the same for their own counters. OpenTelemetry
@@ -71,6 +73,7 @@ builder.Services.AddSingleton<EligibilityEngine>();
 // PLAN-phase2.md 2.5 (decision 0057): per-circuit pools of eligible devices.
 builder.Services.AddSingleton<CircuitConstraintTracker>();
 builder.Services.AddSingleton<PoolingEngine>();
+builder.Services.AddSingleton<LiveForecast>();
 
 // PLAN-phase2.md 2.8 (decision 0060): the scripted driver that actually closes the loop, issuing
 // dispatch targets on a schedule read from a file. Opt-in: an unset path leaves every behaviour
@@ -131,6 +134,7 @@ app.MapGet("/pools", (PoolingEngine engine, ClockTracker clock, RulesProfile pro
     Results.Json(engine.BuildPools(clock.SimTimeSeconds, profile)
         .Select(PoolResponse.From)
         .ToArray()));
+app.MapGet("/forecast", (LiveForecast forecast) => Results.Json(forecast.Snapshot()));
 
 // PLAN-phase2.md 4's replay view: every reading decision 0053 already stored durably, over a
 // sim-time window - the first thing that reads device_readings back rather than only writing it.
@@ -184,6 +188,10 @@ app.MapGet("/closed-loop", (IServiceProvider services, EventHistory history) =>
         ? []
         : driver.History.Select(firing => ClosedLoopFiringResponse.From(firing, history)).ToArray());
 });
+app.MapGet("/events", async (LiveEventService events, CancellationToken ct) =>
+    Results.Json(await events.ReadAsync(ct).ConfigureAwait(false)));
+app.MapGet("/settlement-events", async (LiveEventService events, CancellationToken ct) =>
+    Results.Json(await events.ReadSettlementAsync(ct).ConfigureAwait(false)));
 
 // Decision 0060: wired after Build() so the driver is only hooked up once DI has actually
 // constructed it - subscribing a not-yet-built driver's method would be impossible anyway, but
@@ -192,6 +200,7 @@ if (app.Services.GetService<ClosedLoopDriver>() is { } closedLoopDriver)
 {
     app.Services.GetRequiredService<ClockTracker>().Advanced += closedLoopDriver.OnClockAdvanced;
 }
+app.Services.GetRequiredService<ClockTracker>().Advanced += app.Services.GetRequiredService<LiveForecast>().OnClockAdvanced;
 
 NpgsqlDataSource dataSource = app.Services.GetRequiredService<NpgsqlDataSource>();
 await TimescaleSchema.EnsureCreatedAsync(dataSource, CancellationToken.None).ConfigureAwait(false);

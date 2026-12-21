@@ -67,10 +67,32 @@ public static class AvailabilityForecaster
                 $"{temperatureToleranceC}C of {forecastTemperatureC}C - nothing to forecast from.");
         }
 
-        float scale = 1f - overrideRate;
+        return Quantiles(matching, 1f - overrideRate, totalEligibleRatedKw);
+    }
+
+    /// <summary>Short-horizon empirical outlook from recent observed availability.
+    /// Observations already incorporate eligibility and current communication confidence.</summary>
+    public static AvailabilityForecastResult ForecastRecent(
+        IReadOnlyList<float> observations, float totalEligibleRatedKw)
+    {
+        ArgumentNullException.ThrowIfNull(observations);
+        if (observations.Count == 0 || observations.Any(value => !float.IsFinite(value) || value < 0))
+        {
+            throw new ArgumentException("Finite, nonnegative observations are required.", nameof(observations));
+        }
+
+        if (!float.IsFinite(totalEligibleRatedKw) || totalEligibleRatedKw < 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(totalEligibleRatedKw));
+        }
+
+        return Quantiles([.. observations.Order()], 1, totalEligibleRatedKw);
+    }
+
+    private static AvailabilityForecastResult Quantiles(float[] matching, float scale, float totalEligibleRatedKw)
+    {
         float p50 = Math.Clamp(ExceedanceQuantile(matching, 0.5) * scale, 0f, totalEligibleRatedKw);
         float p90 = Math.Clamp(ExceedanceQuantile(matching, 0.9) * scale, 0f, totalEligibleRatedKw);
-
         return new AvailabilityForecastResult(p50, p90);
     }
 

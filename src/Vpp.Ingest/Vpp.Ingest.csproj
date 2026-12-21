@@ -8,6 +8,8 @@
     <ProjectReference Include="..\Vpp.Rules\Vpp.Rules.csproj" />
     <ProjectReference Include="..\Vpp.Eligibility\Vpp.Eligibility.csproj" />
     <ProjectReference Include="..\Vpp.Pooling\Vpp.Pooling.csproj" />
+    <ProjectReference Include="..\Vpp.Forecast\Vpp.Forecast.csproj" />
+    <ProjectReference Include="..\Vpp.Settlement\Vpp.Settlement.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -3,39 +3,54 @@
 
 <section class="view" aria-label="Events">
     <h2>Events</h2>
-    @if (Firings.Count == 0)
+    @if (Feed is null)
     {
-        <p class="empty">
-            No closed-loop events fired yet. Set <code>DISPATCH_SCHEDULE_PATH</code> in AppHost
-            to run a scheduled dispatch.
-        </p>
+        <p class="empty">Waiting for the dispatch service…</p>
+    }
+    else if (Feed.Events.Count == 0)
+    {
+        <p class="empty">No events scheduled. Launch AppHost with a dispatch schedule to exercise the fleet.</p>
     }
     else
     {
-        <table>
-            <thead>
-                <tr><th>Circuit</th><th>Trigger (sim s)</th><th>Target (kW)</th><th>Allocated (kW)</th><th>Accepted (kW)</th><th>Acknowledged</th><th>Outcome</th></tr>
-            </thead>
-            <tbody>
-                @foreach (ClosedLoopFiringDto firing in Firings.OrderByDescending(f => f.TriggerSimTimeSeconds))
-                {
-                    <tr class="@(firing.Attempted ? "" : "refused")">
-                        <td>@firing.CircuitId</td>
-                        <td>@firing.TriggerSimTimeSeconds</td>
-                        <td>@firing.TargetKw.ToString("F1")</td>
-                        <td>@(firing.AchievedKw?.ToString("F1") ?? "-")</td>
-                        <td>@(firing.AcceptedKw?.ToString("F1") ?? "-")</td>
-                        <td>@firing.AcknowledgedCount / @firing.IssuedCount</td>
-                        <td>@(firing.Attempted ? "Issued" : firing.RefusalReason ?? "Refused")</td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-        <p class="caption">Accepted power is reported by device acknowledgements. Metered delivery and settlement results require the live market loop.</p>
+        <p class="caption">@Feed.Profile · Sim second @Feed.SimTimeSeconds</p>
+        <div class="summary-grid">
+            <div><span>Scheduled</span><strong>@Feed.Events.Count(e => e.Status == "Scheduled")</strong></div>
+            <div><span>Active</span><strong>@Feed.Events.Count(e => e.Status == "Active")</strong></div>
+            <div><span>Measured events</span><strong>@Feed.Events.Count(e => e.MeasuredKwh.HasValue)</strong></div>
+            <div><span>Delivered energy</span><strong>@Feed.Events.Sum(e => e.MeasuredKwh ?? 0).ToString("F2") kWh</strong></div>
+        </div>
+        <div class="table-scroll">
+            <table>
+                <thead>
+                    <tr><th>Circuit</th><th>Start (sim s)</th><th>Duration (min)</th><th>Target (kW)</th>
+                        <th>Allocated (kW)</th><th>Accepted (kW)</th><th>Acknowledged</th><th>Metered homes</th>
+                        <th>Delivered (kW)</th><th>Delivered (kWh)</th><th>Status</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (LiveEventDto entry in Feed.Events.OrderByDescending(e => e.TriggerSimTimeSeconds))
+                    {
+                        <tr class="@(entry.Status == "Refused" ? "refused" : "")" data-event-start="@entry.TriggerSimTimeSeconds">
+                            <td>@entry.CircuitId</td>
+                            <td>@entry.TriggerSimTimeSeconds</td>
+                            <td>@((entry.DurationSeconds / 60.0).ToString("F1"))</td>
+                            <td>@entry.TargetKw.ToString("F1")</td>
+                            <td>@(entry.AllocatedKw?.ToString("F1") ?? "—")</td>
+                            <td>@(entry.AcceptedKw?.ToString("F1") ?? "—")</td>
+                            <td>@entry.AcknowledgedCount / @entry.IssuedCount</td>
+                            <td>@(entry.ExpectedHomes == 0 ? "—" : $"{entry.MeteredHomes} / {entry.ExpectedHomes}")</td>
+                            <td>@(entry.MeasuredKw?.ToString("F2") ?? "—")</td>
+                            <td>@(entry.MeasuredKwh?.ToString("F2") ?? "—")</td>
+                            <td>@entry.Status @if (entry.RefusalReason is not null) { <span>(@entry.RefusalReason)</span> }</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p class="caption">Delivery is the dispatched homes' measured reduction against their recent completed non-event meter intervals. It becomes available after every home's event meters and baseline are present.</p>
     }
 </section>
 
 @code {
-    [Parameter, EditorRequired]
-    public IReadOnlyList<ClosedLoopFiringDto> Firings { get; set; } = [];
+    [Parameter] public LiveEventFeedDto? Feed { get; set; }
 }
