@@ -1,0 +1,16 @@
+{
+  "startUtc": "2024-07-15T23:00:00Z",
+  "durationSeconds": 86400,
+  "utcOffsetSeconds": -25200,
+  "seed": 1,
+  "runId": 1,
+  "speed": 0,
+  "syntheticCity": {
+    "homeCount": 75000,
+    "substationCount": 5,
+    "circuitCount": 50,
+    "transformersPerCircuit": 50,
+    "homesPerTransformer": 30
+  },
+  "weather": { "outdoorC": 24, "irradianceWPerM2": 450 }
+}
