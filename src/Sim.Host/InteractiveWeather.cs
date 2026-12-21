@@ -2,37 +2,71 @@ using Sim.Core.Engine;
 
 namespace Sim.Host;
 
-/// <summary>One operator-requested, one-hour temperature perturbation on the simulated clock.</summary>
+internal sealed record WeatherAdjustment(float DeltaC, float SolarMultiplier, long DurationSeconds)
+{
+    internal static WeatherAdjustment HeatSpike { get; } = new(8, 1, 3600);
+    internal static WeatherAdjustment Clear { get; } = new(0, 1, 0);
+
+    internal bool IsValid => float.IsFinite(DeltaC) && DeltaC is >= -30 and <= 30
+        && float.IsFinite(SolarMultiplier) && SolarMultiplier is >= 0 and <= 1
+        && DurationSeconds is >= 1 and <= 86400;
+}
+
+/// <summary>One operator-requested weather adjustment on the simulation clock.</summary>
 internal sealed class InteractiveWeather(IWeatherSource baseline) : IWeatherSource
 {
-    internal const long HeatSpikeDurationSeconds = 3600;
-    internal const float HeatSpikeDeltaC = 8;
-
     internal long StartSeconds { get; private set; } = -1;
     internal long EndSeconds { get; private set; } = -1;
+    internal float DeltaC { get; private set; }
+    internal float SolarMultiplier { get; private set; } = 1;
 
-    internal void Inject(long now)
+    internal void Inject(long now) => Apply(now, WeatherAdjustment.HeatSpike);
+
+    internal void Apply(long now, WeatherAdjustment adjustment)
     {
+        if (adjustment == WeatherAdjustment.Clear)
+        {
+            StartSeconds = EndSeconds = -1;
+            DeltaC = 0;
+            SolarMultiplier = 1;
+            return;
+        }
+
+        if (!adjustment.IsValid)
+        {
+            throw new ArgumentOutOfRangeException(nameof(adjustment));
+        }
+
         StartSeconds = now;
-        EndSeconds = checked(now + HeatSpikeDurationSeconds);
+        EndSeconds = checked(now + adjustment.DurationSeconds);
+        DeltaC = adjustment.DeltaC;
+        SolarMultiplier = adjustment.SolarMultiplier;
     }
 
-    internal void Restore(long start, long end)
+    internal void Restore(long start, long end, float deltaC = 8, float solarMultiplier = 1)
     {
-        if ((start != -1 || end != -1) && (start < 0 || end < start || end - start != HeatSpikeDurationSeconds))
+        if (start == -1 && end == -1)
+        {
+            Apply(0, WeatherAdjustment.Clear);
+            return;
+        }
+
+        if (start < 0 || end < start || !new WeatherAdjustment(deltaC, solarMultiplier, end - start).IsValid)
         {
             throw new InvalidDataException("Invalid interactive weather event in checkpoint.");
         }
 
         StartSeconds = start;
         EndSeconds = end;
+        DeltaC = deltaC;
+        SolarMultiplier = solarMultiplier;
     }
 
     public WeatherSample Sample(long simTimeSeconds)
     {
         WeatherSample weather = baseline.Sample(simTimeSeconds);
         return simTimeSeconds >= StartSeconds && simTimeSeconds < EndSeconds
-            ? weather with { OutdoorC = weather.OutdoorC + HeatSpikeDeltaC }
+            ? new WeatherSample(weather.OutdoorC + DeltaC, weather.IrradianceWPerM2 * SolarMultiplier)
             : weather;
     }
 }

@@ -21,6 +21,12 @@ internal sealed class BackendClient(IHttpClientFactory httpClientFactory)
     public Task<HomeMapResponseDto?> GetHomeMapAsync(CancellationToken ct) =>
         GetAsync<HomeMapResponseDto?>("vpp-ingest", "/home-map", null, ct);
 
+    public Task<HomeMapResponseDto?> GetCircuitHomesAsync(uint circuitId, CancellationToken ct) =>
+        GetAsync<HomeMapResponseDto?>("vpp-ingest", $"/home-map?circuitId={circuitId}", null, ct);
+
+    public Task<HomeDetailDto?> GetHomeAsync(uint homeId, CancellationToken ct) =>
+        GetAsync<HomeDetailDto?>("vpp-ingest", $"/homes/{homeId}", null, ct);
+
     public Task<IReadOnlyList<EligibilityResultDto>> GetEligibilityAsync(CancellationToken ct) =>
         GetAsync<IReadOnlyList<EligibilityResultDto>>("vpp-ingest", "/eligibility", [], ct);
 

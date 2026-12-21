@@ -54,4 +54,9 @@ public sealed class DeviceRegistry
 
 /// <summary>A consistent view of a registry for a single run.</summary>
 public sealed record RegistrySnapshot(uint? RunId, IReadOnlyDictionary<uint, DeviceInfo> Devices,
-    IReadOnlyDictionary<uint, HomeInfo> Homes);
+    IReadOnlyDictionary<uint, HomeInfo> Homes)
+{
+    public ILookup<uint, DeviceInfo> DevicesByHome { get; } = Devices.Values.ToLookup(device => device.HomeId);
+
+    public ILookup<uint, HomeInfo> HomesByCircuit { get; } = Homes.Values.ToLookup(home => home.CircuitId);
+}

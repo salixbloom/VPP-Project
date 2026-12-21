@@ -47,6 +47,17 @@ app.MapPost("/control/comms-outage/end", (SimControlState control) => { control.
 app.MapPost("/control/heat-spike", (SimControlState control) => control.RequestHeatSpike()
     ? Results.Ok()
     : Results.BadRequest("Heat spike requires a configured city."));
+app.MapPost("/control/weather", (float deltaC, float solarMultiplier, long durationSeconds, SimControlState control) =>
+{
+    WeatherAdjustment adjustment = new(deltaC, solarMultiplier, durationSeconds);
+    return adjustment.IsValid && control.RequestWeather(adjustment)
+        ? Results.Ok()
+        : Results.BadRequest("Requires a configured city, temperature delta -30 to +30 °C, sunlight factor 0 to 1, and duration 1 to 86400 seconds.");
+});
+app.MapPost("/control/weather/clear", (SimControlState control) => control.RequestWeather(WeatherAdjustment.Clear)
+    ? Results.Ok() : Results.BadRequest("Requires a configured city."));
+app.MapPost("/control/unpaced", (SimControlState control) => control.SetUnpaced()
+    ? Results.Ok() : Results.BadRequest("Unpaced mode requires a configured city."));
 app.MapGet("/control", (SimControlState control) => Results.Json(
     new
     {
@@ -55,7 +66,8 @@ app.MapGet("/control", (SimControlState control) => Results.Json(
         control.SpeedMultiplier,
         control.HeatSpikeSupported,
         control.HeatSpikePending,
-        control.HeatSpikeEndSeconds
+        control.HeatSpikeEndSeconds,
+        control.Weather
     }));
 
 await app.RunAsync().ConfigureAwait(false);

@@ -8,6 +8,24 @@ namespace Sim.Host.Tests;
 public sealed class SimControlStateTests
 {
     [Fact]
+    public void Weather_commands_are_validated_and_latest_request_is_taken_once()
+    {
+        SimControlState control = new();
+        control.RequestHeatSpike().ShouldBeFalse();
+        control.SetUnpaced().ShouldBeFalse();
+        control.EnableHeatSpike();
+        control.RequestWeather(new WeatherAdjustment(31, 1, 60)).ShouldBeFalse();
+        control.RequestWeather(new WeatherAdjustment(5, 0.5f, 1800)).ShouldBeTrue();
+        control.HeatSpikePending.ShouldBeTrue();
+        control.TakeWeatherRequest().ShouldBe(new WeatherAdjustment(5, 0.5f, 1800));
+        control.TakeWeatherRequest().ShouldBeNull();
+        control.RequestWeather(WeatherAdjustment.Clear).ShouldBeTrue();
+        control.TakeWeatherRequest().ShouldBe(WeatherAdjustment.Clear);
+        control.SetUnpaced().ShouldBeTrue();
+        control.SpeedMultiplier.ShouldBe(0);
+    }
+
+    [Fact]
     public void Starts_running_at_normal_speed_with_no_outage()
     {
         SimControlState control = new();

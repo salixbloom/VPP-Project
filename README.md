@@ -66,9 +66,14 @@ and sim controls — is the `dashboard` resource:
    it in a new tab. This loads the dashboard's home page at `/`, with the fleet map at the top.
 
 The default run registers two synthetic homes and publishes readings every two seconds.
-The map remains above the tabs, with color modes for net load, dispatch status, and circuit
-stress. The **Controls** tab shows command feedback and lets you pause/resume, change speed,
-or inject an operational comms outage. **Replay** scrubs a stored window of past readings.
+The map remains visible beside or above the tabs, with color modes for net load, dispatch status, and circuit
+stress. Select a circuit from the map or dropdown to zoom to that sector. Use the wheel or
+zoom buttons to change magnification and drag to pan. Click a home to highlight its row in
+the Fleet view and inspect its meter, transformer, and devices. Selecting a home from the
+searchable Fleet list also highlights the map point. **Reset map** returns to the city overview.
+
+The **Controls** tab shows command feedback and lets you pause/resume, choose preset or custom
+speed, or inject an operational comms outage. **Replay** scrubs a stored window of past readings.
 
 To start a configured city using a scenario file, pass its absolute path to AppHost.
 `scenarios/medium-city-75k.json` is a checked-in default sized for exploring the dashboard: a
@@ -81,7 +86,10 @@ dotnet run --project src/AppHost
 ```
 
 `SIM_CITY_PATH` with an optional `SIM_GRID_PATH` also selects a loaded city. A configured
-city supports the one-hour +8 °C heat-spike control. The real map draws one point per
+city supports unpaced execution, one-hour +8 °C heat spikes, and temporary weather changes.
+Set a temperature offset, sunlight percentage, and duration in simulated minutes. Clear the
+adjustment to return to the scenario's weather. For interactive exploration, choose a paced
+speed before issuing commands. The map draws one point per
 registered home, using the latest completed meter interval or a reported-device estimate
 before metering becomes available. See `PLAN-phase2.md` for the remaining live forecast
 and market-host work.

@@ -33,6 +33,8 @@ internal sealed partial class CityRun
             WriteOutbox(writer);
             writer.Write(_interactiveWeather?.StartSeconds ?? -1);
             writer.Write(_interactiveWeather?.EndSeconds ?? -1);
+            writer.Write(_interactiveWeather?.DeltaC ?? 0);
+            writer.Write(_interactiveWeather?.SolarMultiplier ?? 1);
         });
     }
 
@@ -88,7 +90,11 @@ internal sealed partial class CityRun
             ReadOutbox(reader, scenario);
             if (version >= 2)
             {
-                _interactiveWeather!.Restore(reader.ReadInt64(), reader.ReadInt64());
+                long start = reader.ReadInt64();
+                long end = reader.ReadInt64();
+                float delta = version >= 3 ? reader.ReadSingle() : 8;
+                float solar = version >= 3 ? reader.ReadSingle() : 1;
+                _interactiveWeather!.Restore(start, end, delta, solar);
             }
         });
     }

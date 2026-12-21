@@ -77,14 +77,27 @@ internal sealed partial class CityRun
     internal bool SupportsHeatSpike => _interactiveWeather is not null;
     internal long HeatSpikeEndSeconds => _interactiveWeather?.EndSeconds ?? -1;
 
-    internal void InjectHeatSpike()
+    internal void InjectHeatSpike() => ApplyWeather(WeatherAdjustment.HeatSpike);
+
+    internal void ApplyWeather(WeatherAdjustment adjustment)
     {
         if (_interactiveWeather is null)
         {
             throw new InvalidOperationException("A configured city is required for a heat spike.");
         }
 
-        _interactiveWeather.Inject(State.SimTimeSeconds);
+        _interactiveWeather.Apply(State.SimTimeSeconds, adjustment);
+    }
+
+    internal LiveWeatherStatus WeatherStatus()
+    {
+        bool active = _interactiveWeather is { } weather && weather.EndSeconds > State.SimTimeSeconds;
+        WeatherSample conditions = _interactiveWeather?.Sample(State.SimTimeSeconds)
+            ?? new WeatherSample(State.OutdoorC, State.IrradianceWPerM2);
+        return new LiveWeatherStatus(State.SimTimeSeconds, conditions.OutdoorC, conditions.IrradianceWPerM2,
+            active ? _interactiveWeather!.EndSeconds : -1,
+            active ? _interactiveWeather!.DeltaC : 0,
+            active ? _interactiveWeather!.SolarMultiplier : 1);
     }
 
     internal SimulationMetrics? Metrics { get; set; }

@@ -16,8 +16,8 @@ internal sealed class SimControlState
     private volatile bool _commsOutage;
     private double _speedMultiplier = 1.0;
     private volatile bool _heatSpikeSupported;
-    private int _heatSpikeRequested;
-    private long _heatSpikeEndSeconds = -1;
+    private WeatherAdjustment? _weatherRequest;
+    private volatile LiveWeatherStatus _weather = new(0, null, null, -1, 0, 1);
 
     /// <summary>While true, the publish loop stops advancing entirely - the sim's own clock stands still.</summary>
     public bool Paused => _paused;
@@ -31,22 +31,35 @@ internal sealed class SimControlState
     /// <summary>Multiplies the publish loop's own pacing delay - above 1 runs faster, below 1 slower.</summary>
     public double SpeedMultiplier => Volatile.Read(ref _speedMultiplier);
     public bool HeatSpikeSupported => _heatSpikeSupported;
-    public bool HeatSpikePending => Volatile.Read(ref _heatSpikeRequested) != 0;
-    public long HeatSpikeEndSeconds => Interlocked.Read(ref _heatSpikeEndSeconds);
+    public bool HeatSpikePending => Volatile.Read(ref _weatherRequest) is not null;
+    public long HeatSpikeEndSeconds => _weather.EndSeconds;
+    public LiveWeatherStatus Weather => _weather;
 
     internal void InitializeSpeed(double speed) => Volatile.Write(ref _speedMultiplier, speed);
     internal void EnableHeatSpike() => _heatSpikeSupported = true;
-    internal bool TakeHeatSpikeRequest() => Interlocked.Exchange(ref _heatSpikeRequested, 0) != 0;
-    internal void ReportHeatSpikeEnd(long endSeconds) => Interlocked.Exchange(ref _heatSpikeEndSeconds, endSeconds);
+    internal WeatherAdjustment? TakeWeatherRequest() => Interlocked.Exchange(ref _weatherRequest, null);
+    internal void ReportWeather(LiveWeatherStatus weather) => _weather = weather;
 
-    public bool RequestHeatSpike()
+    public bool RequestHeatSpike() => RequestWeather(WeatherAdjustment.HeatSpike);
+
+    public bool RequestWeather(WeatherAdjustment adjustment)
+    {
+        if (!HeatSpikeSupported || (adjustment != WeatherAdjustment.Clear && !adjustment.IsValid))
+        {
+            return false;
+        }
+
+        Interlocked.Exchange(ref _weatherRequest, adjustment);
+        return true;
+    }
+
+    public bool SetUnpaced()
     {
         if (!HeatSpikeSupported)
         {
             return false;
         }
-
-        Interlocked.Exchange(ref _heatSpikeRequested, 1);
+        Volatile.Write(ref _speedMultiplier, 0);
         return true;
     }
 
@@ -69,3 +82,6 @@ internal sealed class SimControlState
         Volatile.Write(ref _speedMultiplier, multiplier);
     }
 }
+
+internal sealed record LiveWeatherStatus(long SimTimeSeconds, float? OutdoorC, float? IrradianceWPerM2,
+    long EndSeconds, float DeltaC, float SolarMultiplier);
