@@ -10,6 +10,15 @@ $env:SIM_SCENARIO_PATH = (Resolve-Path -LiteralPath scenario.json).Path
 dotnet run --project src/Sim.Host
 ~~~
 
+`scenarios/medium-city-75k.json` is a checked-in default sized for exploring the dashboard
+against something larger than the two-home stub: a 75,000-home synthetic city (50 circuits,
+50 transformers per circuit, 30 homes per transformer - exact capacity, no slack), one
+simulated day starting at 16:00 Spokane summer time, unpaced (`speed: 0`) so the run and its
+replay window are ready as fast as the host can publish. It uses the default adoption rates
+(5% battery, 10% EV charger, 15% solar, 30% heat pump, 40% water heater, 50% enrollment of
+eligible devices) rather than hand-copied numbers, so it tracks `AdoptionRates.Default` if that
+ever changes.
+
 Use UTF-8 JSON with the field names shown below. Relative paths are relative to the scenario file.
 This example creates a synthetic city with an enrolled battery at every home.
 
