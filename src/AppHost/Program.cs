@@ -92,6 +92,14 @@ var simHost = builder.AddDotnetProject("sim-host", SimHostProject)
     .WithEnvironment("MQTT_BROKER_PORT", mqtt.Property(EndpointProperty.Port))
     .WaitFor(mosquitto);
 
+foreach (string key in new[] { "SIM_SCENARIO_PATH", "SIM_CITY_PATH", "SIM_GRID_PATH" })
+{
+    if (builder.Configuration[key] is { Length: > 0 } value)
+    {
+        simHost.WithEnvironment(key, value);
+    }
+}
+
 // Receives it. The VPP side: messages only, no simulation types (PLAN.md 0.1, decision 0033).
 var vppIngest = builder.AddDotnetProject("vpp-ingest", VppIngestProject)
     .WithHttpEndpoint()
@@ -101,6 +109,18 @@ var vppIngest = builder.AddDotnetProject("vpp-ingest", VppIngestProject)
     .WithReference(telemetryDb)
     .WaitFor(mosquitto)
     .WaitFor(telemetryDb);
+
+// Start simulation only after the ingest subscribers have completed their MQTT
+// subscriptions. A healthy HTTP socket alone would drop the first city ticks.
+simHost.WaitFor(vppIngest);
+
+foreach (string key in new[] { "RULES_PROFILE", "DISPATCH_SCHEDULE_PATH" })
+{
+    if (builder.Configuration[key] is { Length: > 0 } value)
+    {
+        vppIngest.WithEnvironment(key, value);
+    }
+}
 
 // Stub market behaviour until PLAN.md 1.13 and 4.x - but PLAN-phase2.md 3.6 gives it a real
 // settlement ledger table to own, in the same Postgres instance telemetry and meters already
@@ -120,9 +140,17 @@ var marketSim = builder.AddDotnetProject("market-sim", MarketSimProject)
 // to cover it. WithReference injects the services__<name>__http__0-shaped config each one's HTTP
 // endpoint resolves to, which Dashboard reads directly (no Microsoft.Extensions.ServiceDiscovery
 // dependency needed for three fixed, known names).
+// ASPNETCORE_ENVIRONMENT=Development, forced rather than left at the default Production: found
+// by direct reproduction (decision 0071), not guessed - in Production, Dashboard's Blazor Server
+// circuit never issues even the "/_blazor/negotiate" request, so every interactive view (the map,
+// pause/resume, replay) stays frozen on its static prerendered defaults forever, with no
+// exception anywhere to explain why. ServiceDefaults.MapDefaultEndpoints already documents this
+// project's own stance - "this project never runs outside a developer machine or CI" - so this
+// does not weaken anything a real deployment would depend on.
 builder.AddDotnetProject("dashboard", DashboardProject)
     .WithHttpEndpoint()
     .WithHttpHealthCheck(HealthPath)
+    .WithEnvironment("ASPNETCORE_ENVIRONMENT", "Development")
     .WithReference(simHost)
     .WithReference(vppIngest)
     .WithReference(marketSim)

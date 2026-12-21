@@ -141,6 +141,8 @@ public sealed class DispatchIntegrationTests
                 new MqttApplicationMessageBuilder().WithTopic(Topics.Acks(7)).WithPayload(ackPayload).Build(), ct);
 
             await WaitUntilAsync(() => history.IsKnownOptedOut(42), TimeSpan.FromSeconds(30));
+            history.FindAcknowledgement(issuedCommandId).ShouldBe(
+                new CommandAcknowledgement(42, DispatchResult.RejectedOccupantOverride, 0));
 
             IReadOnlyList<DispatchOutcome> secondAttempt =
                 await publisherService.DispatchAsync([42], -2f, startTimeSeconds: 200, durationSeconds: 300, ct);

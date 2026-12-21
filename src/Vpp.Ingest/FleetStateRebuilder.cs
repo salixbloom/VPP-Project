@@ -12,7 +12,7 @@ internal static class FleetStateRebuilder
 {
     private const string LatestPerDeviceSql = """
         SELECT DISTINCT ON (device_id) device_id, sim_time_seconds, power_kw,
-            state_of_charge_fraction, temperature_c
+            state_of_charge_fraction, temperature_c, under_dispatch
         FROM device_readings
         ORDER BY device_id, sim_time_seconds DESC;
         """;
@@ -38,7 +38,8 @@ internal static class FleetStateRebuilder
                             simTimeSeconds: reader.GetInt64(1),
                             powerKw: reader.GetFloat(2),
                             stateOfChargeFraction: reader.GetFloat(3),
-                            temperatureC: reader.GetFloat(4));
+                            temperatureC: reader.GetFloat(4),
+                            underDispatch: reader.GetBoolean(5));
                     }
                 }
                 finally

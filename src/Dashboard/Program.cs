@@ -14,7 +14,7 @@ using ServiceDefaults;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults("dashboard");
 
-builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+builder.Services.AddRazorComponents().AddInteractiveServerComponents(options => options.DetailedErrors = builder.Environment.IsDevelopment());
 
 // Aspire's WithReference injects services__<name>__http__0 for each referenced project -
 // resolved here directly rather than through Microsoft.Extensions.ServiceDiscovery, since there

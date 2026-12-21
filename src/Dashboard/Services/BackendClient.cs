@@ -18,6 +18,9 @@ internal sealed class BackendClient(IHttpClientFactory httpClientFactory)
     public Task<IReadOnlyList<DeviceSnapshotDto>> GetFleetAsync(CancellationToken ct) =>
         GetAsync<IReadOnlyList<DeviceSnapshotDto>>("vpp-ingest", "/fleet", [], ct);
 
+    public Task<HomeMapResponseDto?> GetHomeMapAsync(CancellationToken ct) =>
+        GetAsync<HomeMapResponseDto?>("vpp-ingest", "/home-map", null, ct);
+
     public Task<IReadOnlyList<EligibilityResultDto>> GetEligibilityAsync(CancellationToken ct) =>
         GetAsync<IReadOnlyList<EligibilityResultDto>>("vpp-ingest", "/eligibility", [], ct);
 
@@ -33,6 +36,9 @@ internal sealed class BackendClient(IHttpClientFactory httpClientFactory)
     public Task<PublishStatsDto?> GetPublishStatsAsync(CancellationToken ct) =>
         GetAsync<PublishStatsDto?>("sim-host", "/published", null, ct);
 
+    public Task<PublishLagDto?> GetPublishLagAsync(CancellationToken ct) =>
+        GetAsync<PublishLagDto?>("sim-host", "/publish-lag", null, ct);
+
     public Task<SimControlStatusDto?> GetSimControlAsync(CancellationToken ct) =>
         GetAsync<SimControlStatusDto?>("sim-host", "/control", null, ct);
 
@@ -40,9 +46,12 @@ internal sealed class BackendClient(IHttpClientFactory httpClientFactory)
         GetAsync<IReadOnlyList<LedgerEntryDto>>(
             "market-sim", $"/ledger?from={fromSimTimeSeconds}&to={toSimTimeSeconds}", [], ct);
 
-    public Task<IReadOnlyList<HistoricalReadingDto>> GetHistoryAsync(long fromSimTimeSeconds, long toSimTimeSeconds, CancellationToken ct) =>
-        GetAsync<IReadOnlyList<HistoricalReadingDto>>(
-            "vpp-ingest", $"/history?from={fromSimTimeSeconds}&to={toSimTimeSeconds}", [], ct);
+    public Task<HistoryRangeDto?> GetHistoryRangeAsync(CancellationToken ct) =>
+        GetAsync<HistoryRangeDto?>("vpp-ingest", "/history/range", null, ct);
+
+    public Task<IReadOnlyList<HistoricalReadingDto>?> GetHistoryAsync(long fromSimTimeSeconds, long toSimTimeSeconds, CancellationToken ct) =>
+        GetAsync<IReadOnlyList<HistoricalReadingDto>?>(
+            "vpp-ingest", $"/history?from={fromSimTimeSeconds}&to={toSimTimeSeconds}", null, ct);
 
     public Task<bool> PostControlAsync(string path, CancellationToken ct) =>
         PostAsync("sim-host", path, ct);
@@ -70,7 +79,7 @@ internal sealed class BackendClient(IHttpClientFactory httpClientFactory)
                 .PostAsync(new Uri(path, UriKind.Relative), content: null, ct).ConfigureAwait(false);
             return response.IsSuccessStatusCode;
         }
-        catch (HttpRequestException)
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
             return false;
         }

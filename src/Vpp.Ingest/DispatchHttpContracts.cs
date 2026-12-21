@@ -1,3 +1,4 @@
+using Contracts.V1;
 using Vpp.Dispatch;
 
 namespace Vpp.Ingest;
@@ -57,14 +58,36 @@ internal sealed record ClosedLoopFiringResponse(
     uint DurationSeconds,
     bool Attempted,
     string? RefusalReason,
-    float? AchievedKw)
+    float? AchievedKw,
+    float? AcceptedKw,
+    int IssuedCount,
+    int AcknowledgedCount)
 {
-    public static ClosedLoopFiringResponse From(ClosedLoopFiring firing) => new(
-        firing.Entry.CircuitId,
-        firing.Entry.TriggerSimTimeSeconds,
-        firing.Entry.TargetKw,
-        firing.Entry.DurationSeconds,
-        firing.Attempt.Attempted,
-        firing.Attempt.RefusalReason,
-        firing.Attempt.Result?.AchievedKw);
+    public static ClosedLoopFiringResponse From(ClosedLoopFiring firing, EventHistory history)
+    {
+        int issued = 0;
+        int acknowledged = 0;
+        float acceptedKw = 0;
+        foreach (DispatchOutcome outcome in firing.Attempt.Result?.Outcomes ?? [])
+        {
+            if (outcome.Command is not { } command)
+            {
+                continue;
+            }
+
+            issued++;
+            if (history.FindAcknowledgement(command.CommandId) is { } ack && ack.DeviceId == command.DeviceId)
+            {
+                acknowledged++;
+                if (ack.Result is DispatchResult.Accepted or DispatchResult.Partial)
+                {
+                    acceptedKw += Math.Abs(ack.AcceptedKw);
+                }
+            }
+        }
+
+        return new(firing.Entry.CircuitId, firing.Entry.TriggerSimTimeSeconds, firing.Entry.TargetKw,
+            firing.Entry.DurationSeconds, firing.Attempt.Attempted, firing.Attempt.RefusalReason,
+            firing.Attempt.Result?.AchievedKw, acknowledged > 0 ? acceptedKw : null, issued, acknowledged);
+    }
 }

@@ -18,6 +18,7 @@ namespace Vpp.Fleet;
 /// Never exceeds the nameplate rating by construction - decision 0054.
 /// </param>
 /// <param name="AvailableChargeKw">Same as <see cref="AvailableDischargeKw"/>, for <c>MaxChargeKw</c>.</param>
+/// <param name="UnderDispatch">Whether the last reported reading was under dispatch.</param>
 public sealed record DeviceSnapshot(
     uint DeviceId,
     long LastSimTimeSeconds,
@@ -26,7 +27,8 @@ public sealed record DeviceSnapshot(
     float LastTemperatureC,
     float Confidence,
     float AvailableDischargeKw,
-    float AvailableChargeKw);
+    float AvailableChargeKw,
+    bool UnderDispatch = false);
 
 /// <summary>
 /// What the VPP currently believes about every device, from telemetry alone - PLAN-phase2.md 2.2.
@@ -44,7 +46,7 @@ public sealed class FleetState(DeviceRegistry registry)
     private readonly ConcurrentDictionary<uint, LastReading> _lastReadings = new();
 
     private readonly record struct LastReading(
-        long SimTimeSeconds, float PowerKw, float StateOfChargeFraction, float TemperatureC, DeviceKind Kind);
+        long SimTimeSeconds, float PowerKw, float StateOfChargeFraction, float TemperatureC, DeviceKind Kind, bool UnderDispatch);
 
     /// <summary>
     /// Records a device's newest reading. The device kind is looked up from
@@ -59,17 +61,18 @@ public sealed class FleetState(DeviceRegistry registry)
         DeviceKind kind = registry.Find(reading.DeviceId)?.Kind ?? DeviceKind.Unspecified;
         _lastReadings[reading.DeviceId] = new LastReading(
             reading.SimTimeSeconds, reading.PowerKw, reading.StateOfChargeFraction,
-            reading.TemperatureC, kind);
+            reading.TemperatureC, kind, reading.UnderDispatch);
     }
 
     /// <summary>
     /// Seeds state directly from a stored row - decision 0054's restart rebuild, where there is no
     /// live <see cref="DeviceReading"/> to record, only what 2.1 persisted.
     /// </summary>
-    public void Seed(uint deviceId, long simTimeSeconds, float powerKw, float stateOfChargeFraction, float temperatureC)
+    public void Seed(uint deviceId, long simTimeSeconds, float powerKw, float stateOfChargeFraction, float temperatureC,
+        bool underDispatch = false)
     {
         DeviceKind kind = registry.Find(deviceId)?.Kind ?? DeviceKind.Unspecified;
-        _lastReadings[deviceId] = new LastReading(simTimeSeconds, powerKw, stateOfChargeFraction, temperatureC, kind);
+        _lastReadings[deviceId] = new LastReading(simTimeSeconds, powerKw, stateOfChargeFraction, temperatureC, kind, underDispatch);
     }
 
     /// <summary>A device's current snapshot at sim time <paramref name="nowSimTimeSeconds"/>, or null if
@@ -99,6 +102,6 @@ public sealed class FleetState(DeviceRegistry registry)
 
         return new DeviceSnapshot(
             deviceId, last.SimTimeSeconds, last.PowerKw, last.StateOfChargeFraction,
-            last.TemperatureC, confidence, availableDischarge, availableCharge);
+            last.TemperatureC, confidence, availableDischarge, availableCharge, last.UnderDispatch);
     }
 }

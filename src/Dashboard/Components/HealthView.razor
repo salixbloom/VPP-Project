@@ -10,8 +10,20 @@
         <dd>@(IngestStats?.Readings.ToString() ?? "-")</dd>
         <dt>Batches published by sim</dt>
         <dd>@(PublishStats?.Batches.ToString() ?? "-")</dd>
-        <dt>Publish lag (batches behind)</dt>
-        <dd>@Lag</dd>
+        <dt>Published minus received batches</dt>
+        <dd>@(BatchDifference?.ToString() ?? "-")</dd>
+        <dt>Recent ingest batches/s</dt>
+        <dd>@(BatchesPerSecond?.ToString("F1") ?? "-")</dd>
+        <dt>Recent ingest readings/s</dt>
+        <dd>@(ReadingsPerSecond?.ToString("F1") ?? "-")</dd>
+        <dt>Pending MQTT publications</dt>
+        <dd>@(PublishLag?.PendingMessages.ToString() ?? "-")</dd>
+        <dt>Oldest pending publication (s)</dt>
+        <dd>@(PublishLag?.OldestPendingSeconds.ToString("F2") ?? "-")</dd>
+        <dt>Last broker acknowledgement (s)</dt>
+        <dd>@(PublishLag?.LastAcknowledgementSeconds.ToString("F2") ?? "-")</dd>
+        <dt>Maximum broker acknowledgement (s)</dt>
+        <dd>@(PublishLag?.MaximumAcknowledgementSeconds.ToString("F2") ?? "-")</dd>
     </dl>
 </section>
 
@@ -22,8 +34,17 @@
     [Parameter]
     public PublishStatsDto? PublishStats { get; set; }
 
-    private long Lag =>
+    [Parameter]
+    public PublishLagDto? PublishLag { get; set; }
+
+    [Parameter]
+    public double? BatchesPerSecond { get; set; }
+
+    [Parameter]
+    public double? ReadingsPerSecond { get; set; }
+
+    private long? BatchDifference =>
         PublishStats is null || IngestStats is null
-            ? 0
+            ? null
             : Math.Max(0, (long)PublishStats.Batches - IngestStats.Batches);
 }

@@ -1,4 +1,6 @@
 using System.Buffers;
+using System.Buffers.Binary;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Contracts;
 using Contracts.V1;
@@ -18,6 +20,77 @@ namespace Sim.Host.Tests;
 
 public sealed class ScenarioTests
 {
+    [Theory]
+    [InlineData("reference")]
+    [InlineData("eventDriven")]
+    [Trait("Category", "Determinism")]
+    public async Task Interactive_heat_spike_is_sampled_on_the_sim_clock_and_survives_checkpoint(string engine)
+    {
+        using ScenarioFixture fixture = new();
+        string input = $$"""
+            {
+              "startUtc": "2024-01-01T00:00:00Z",
+              "durationSeconds": 5,
+              "engine": "{{engine}}",
+              "cityPath": "city.bin",
+              "weather": { "outdoorC": 22 }
+            }
+            """;
+        CityRun run = CityRun.LoadScenario(fixture.Write("heat.json", input), NewLag());
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        static Task Send(MqttApplicationMessage _, CancellationToken ct) => Task.CompletedTask;
+        await run.StepAndPublishAsync(Send, null, null, ct);
+        run.State.OutdoorC.ShouldBe(22f);
+        run.InjectHeatSpike();
+        await run.StepAndPublishAsync(Send, null, null, ct);
+        run.State.OutdoorC.ShouldBe(30f);
+        run.HeatSpikeEndSeconds.ShouldBe(3601L);
+        run.SaveCheckpoint(Path.Combine(fixture.Directory, "heat.bin"));
+        string resumed = input.TrimEnd().TrimEnd('}') + ", \"snapshots\": { \"restorePath\": \"heat.bin\" } }";
+        CityRun restored = CityRun.LoadScenario(fixture.Write("heat-resume.json", resumed), NewLag());
+        restored.HeatSpikeEndSeconds.ShouldBe(3601L);
+        await restored.StepAndPublishAsync(Send, null, null, ct);
+        await run.StepAndPublishAsync(Send, null, null, ct);
+        restored.State.OutdoorC.ShouldBe(run.State.OutdoorC);
+        restored.State.HomeNetKw.ToArray().ShouldBe(run.State.HomeNetKw.ToArray());
+    }
+
+    [Fact]
+    [Trait("Category", "Analytical")]
+    public void Interactive_heat_spike_ends_after_exactly_one_simulated_hour()
+    {
+        InteractiveWeather weather = new(new ConstantWeather(20, 400));
+        weather.Inject(300);
+        weather.Sample(299).ShouldBe(new WeatherSample(20, 400));
+        weather.Sample(300).ShouldBe(new WeatherSample(28, 400));
+        weather.Sample(3899).ShouldBe(new WeatherSample(28, 400));
+        weather.Sample(3900).ShouldBe(new WeatherSample(20, 400));
+    }
+
+    [Fact]
+    [Trait("Category", "Determinism")]
+    public async Task Version_one_checkpoint_remains_restorable_without_an_interactive_weather_event()
+    {
+        using ScenarioFixture fixture = new();
+        CityRun original = CityRun.LoadScenario(fixture.Scenario("legacy-start.json", 5, []), NewLag());
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await original.StepAndPublishAsync((_, _) => Task.CompletedTask, null, null, ct);
+        string checkpoint = Path.Combine(fixture.Directory, "legacy.bin");
+        original.SaveCheckpoint(checkpoint);
+        byte[] versionTwo = await File.ReadAllBytesAsync(checkpoint, ct);
+
+        // Version 1 had the same payload through the publication outbox, with no two
+        // trailing Int64 weather-event fields. Re-create its header and checksum.
+        byte[] legacy = versionTwo[..^(SHA256.HashSizeInBytes + (2 * sizeof(long)))];
+        BinaryPrimitives.WriteInt32LittleEndian(legacy.AsSpan(8, sizeof(int)), 1);
+        await File.WriteAllBytesAsync(checkpoint, [.. legacy, .. SHA256.HashData(legacy)], ct);
+
+        CityRun restored = CityRun.LoadScenario(fixture.Scenario("legacy-resume.json", 5, [], restore: "legacy.bin"), NewLag());
+        restored.State.SimTimeSeconds.ShouldBe(original.State.SimTimeSeconds);
+        restored.HeatSpikeEndSeconds.ShouldBe(-1);
+        restored.State.HomeNetKw.ToArray().ShouldBe(original.State.HomeNetKw.ToArray());
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public void Json_adoption_changes_the_generated_city_and_seed_is_repeatable()

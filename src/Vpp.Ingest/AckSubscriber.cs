@@ -7,6 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MQTTnet;
 using MQTTnet.Formatter;
+using MQTTnet.Protocol;
 using ServiceDefaults;
 using Vpp.Dispatch;
 
@@ -33,12 +34,15 @@ internal sealed partial class AckSubscriber : BackgroundService
     private readonly ILogger<AckSubscriber> _logger;
     private readonly IConfiguration _config;
     private readonly EventHistory _history;
+    private readonly IngestReadiness? _readiness;
 
-    public AckSubscriber(ILogger<AckSubscriber> logger, IConfiguration config, EventHistory history)
+    public AckSubscriber(ILogger<AckSubscriber> logger, IConfiguration config, EventHistory history,
+        IngestReadiness? readiness = null)
     {
         _logger = logger;
         _config = config;
         _history = history;
+        _readiness = readiness;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -62,12 +66,13 @@ internal sealed partial class AckSubscriber : BackgroundService
             client, options, host, port, LogConnected, LogBrokerNotReady, stoppingToken)
             .ConfigureAwait(false);
 
-        await client.SubscribeAsync(
+        MqttClientSubscribeResult subscription = await client.SubscribeAsync(
             new MqttClientSubscribeOptionsBuilder()
-                .WithTopicFilter(f => f.WithTopic(AckWildcard))
+                .WithTopicFilter(AckWildcard, MqttQualityOfServiceLevel.AtLeastOnce)
                 .Build(),
             stoppingToken).ConfigureAwait(false);
 
+        _readiness?.MarkSubscribed(AckWildcard, client, subscription);
         LogSubscribed(AckWildcard);
 
         try
@@ -109,6 +114,7 @@ internal sealed partial class AckSubscriber : BackgroundService
         }
 
         AcksReceived.Add(1);
+        _history.RecordAcknowledgement(ack);
 
         if (ack.Result == DispatchResult.RejectedOccupantOverride)
         {

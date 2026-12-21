@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using MQTTnet;
 using MQTTnet.Formatter;
 using MQTTnet.Packets;
+using MQTTnet.Protocol;
 using OpenTelemetry.Context.Propagation;
 using ServiceDefaults;
 using Vpp.Ingest.Pipeline;
@@ -48,15 +49,20 @@ internal sealed partial class MeterSubscriber : BackgroundService
     private readonly ILogger<MeterSubscriber> _logger;
     private readonly IConfiguration _config;
     private readonly IngestChannel<MeterIntervalRow> _channel;
+    private readonly HomeMapState? _mapState;
+    private readonly IngestReadiness? _readiness;
     private readonly GapDetector _gapDetector = new();
     private CancellationToken _stoppingToken;
 
     public MeterSubscriber(
-        ILogger<MeterSubscriber> logger, IConfiguration config, IngestChannel<MeterIntervalRow> channel)
+        ILogger<MeterSubscriber> logger, IConfiguration config, IngestChannel<MeterIntervalRow> channel,
+        HomeMapState? mapState = null, IngestReadiness? readiness = null)
     {
         _logger = logger;
         _config = config;
         _channel = channel;
+        _mapState = mapState;
+        _readiness = readiness;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -81,12 +87,13 @@ internal sealed partial class MeterSubscriber : BackgroundService
             client, options, host, port, LogConnected, LogBrokerNotReady, stoppingToken)
             .ConfigureAwait(false);
 
-        await client.SubscribeAsync(
+        MqttClientSubscribeResult subscription = await client.SubscribeAsync(
             new MqttClientSubscribeOptionsBuilder()
-                .WithTopicFilter(f => f.WithTopic(MeterWildcard))
+                .WithTopicFilter(MeterWildcard, MqttQualityOfServiceLevel.AtLeastOnce)
                 .Build(),
             stoppingToken).ConfigureAwait(false);
 
+        _readiness?.MarkSubscribed(MeterWildcard, client, subscription);
         LogSubscribed(MeterWildcard);
 
         try
@@ -143,6 +150,7 @@ internal sealed partial class MeterSubscriber : BackgroundService
 
         foreach (MeterInterval interval in batch.Intervals)
         {
+            _mapState?.Record(interval);
             await _channel.WriteAsync(
                 new MeterIntervalRow(
                     interval.HomeId,

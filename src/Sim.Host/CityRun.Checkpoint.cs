@@ -31,13 +31,15 @@ internal sealed partial class CityRun
             }
 
             WriteOutbox(writer);
+            writer.Write(_interactiveWeather?.StartSeconds ?? -1);
+            writer.Write(_interactiveWeather?.EndSeconds ?? -1);
         });
     }
 
     private void RestoreCheckpoint(string path)
     {
         ScenarioDefinition scenario = _scenario!;
-        ScenarioSnapshot.Read(path, reader =>
+        ScenarioSnapshot.Read(path, (reader, version) =>
         {
             CheckIdentity(reader, _worldIdentity ??= scenario.WorldIdentity(),
                 "The checkpoint uses a different city, grid, epoch, seed, baseline weather, or frequency gain.");
@@ -84,6 +86,10 @@ internal sealed partial class CityRun
             }
 
             ReadOutbox(reader, scenario);
+            if (version >= 2)
+            {
+                _interactiveWeather!.Restore(reader.ReadInt64(), reader.ReadInt64());
+            }
         });
     }
 

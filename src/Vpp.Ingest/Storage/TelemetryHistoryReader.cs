@@ -11,10 +11,13 @@ namespace Vpp.Ingest.Storage;
 /// </summary>
 internal interface ITelemetryHistoryReader
 {
+    Task<HistoryRange?> ReadRangeAsync(CancellationToken cancellationToken);
     /// <summary>Every reading with <c>fromSimTimeSeconds &lt;= sim_time_seconds &lt; toSimTimeSeconds</c>, ordered by time.</summary>
     Task<IReadOnlyList<DeviceReadingRow>> ReadAsync(
         long fromSimTimeSeconds, long toSimTimeSeconds, CancellationToken cancellationToken);
 }
+
+internal sealed record HistoryRange(long FirstSimTimeSeconds, long LastSimTimeSeconds);
 
 internal sealed class TimescaleTelemetryHistoryReader(NpgsqlDataSource dataSource) : ITelemetryHistoryReader
 {
@@ -23,8 +26,33 @@ internal sealed class TimescaleTelemetryHistoryReader(NpgsqlDataSource dataSourc
                temperature_c, is_heartbeat, under_dispatch
         FROM device_readings
         WHERE sim_time_seconds >= $1 AND sim_time_seconds < $2
-        ORDER BY sim_time_seconds;
+        ORDER BY sim_time_seconds, device_id;
         """;
+
+    public async Task<HistoryRange?> ReadRangeAsync(CancellationToken cancellationToken)
+    {
+        NpgsqlCommand command = dataSource.CreateCommand(
+            "SELECT min(sim_time_seconds), max(sim_time_seconds) FROM device_readings;");
+        try
+        {
+            NpgsqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                return await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
+                    && !await reader.IsDBNullAsync(0, cancellationToken).ConfigureAwait(false)
+                    ? new HistoryRange(reader.GetInt64(0), reader.GetInt64(1))
+                    : null;
+            }
+            finally
+            {
+                await reader.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            await command.DisposeAsync().ConfigureAwait(false);
+        }
+    }
 
     public async Task<IReadOnlyList<DeviceReadingRow>> ReadAsync(
         long fromSimTimeSeconds, long toSimTimeSeconds, CancellationToken cancellationToken)

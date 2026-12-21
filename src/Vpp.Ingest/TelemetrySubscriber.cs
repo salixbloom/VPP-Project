@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using MQTTnet;
 using MQTTnet.Formatter;
 using MQTTnet.Packets;
+using MQTTnet.Protocol;
 using OpenTelemetry.Context.Propagation;
 using ServiceDefaults;
 using Vpp.Fleet;
@@ -61,6 +62,7 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
     private readonly IngestState _state;
     private readonly IngestChannel<DeviceReadingRow> _channel;
     private readonly FleetState _fleetState;
+    private readonly IngestReadiness? _readiness;
     private readonly GapDetector _gapDetector = new();
 
     // Set once at the top of ExecuteAsync. MqttApplicationMessageReceivedEventArgs carries no
@@ -74,13 +76,14 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
         IConfiguration config,
         IngestState state,
         IngestChannel<DeviceReadingRow> channel,
-        FleetState fleetState)
+        FleetState fleetState, IngestReadiness? readiness = null)
     {
         _logger = logger;
         _config = config;
         _state = state;
         _channel = channel;
         _fleetState = fleetState;
+        _readiness = readiness;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -107,12 +110,13 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
             client, options, host, port, LogConnected, LogBrokerNotReady, stoppingToken)
             .ConfigureAwait(false);
 
-        await client.SubscribeAsync(
+        MqttClientSubscribeResult subscription = await client.SubscribeAsync(
             new MqttClientSubscribeOptionsBuilder()
-                .WithTopicFilter(f => f.WithTopic(TelemetryWildcard))
+                .WithTopicFilter(TelemetryWildcard, MqttQualityOfServiceLevel.AtLeastOnce)
                 .Build(),
             stoppingToken).ConfigureAwait(false);
 
+        _readiness?.MarkSubscribed(TelemetryWildcard, client, subscription);
         LogSubscribed(TelemetryWildcard);
 
         // Nothing more to do on this thread: delivery happens on the client's callback. Waiting on

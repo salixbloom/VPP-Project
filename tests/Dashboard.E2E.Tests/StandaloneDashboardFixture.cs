@@ -61,10 +61,13 @@ public sealed class StandaloneDashboardFixture : IAsyncLifetime
         };
         startInfo.EnvironmentVariables["ASPNETCORE_URLS"] = BaseAddress.ToString();
 
-        // Development, not the default Production: a Blazor Server circuit's own exceptions are
-        // swallowed before reaching the client in Production, and this fixture has no other way
-        // to see a server-side failure during a test.
+        // Confirmed directly (decision 0071), not just empirically: in Production, blazor.web.js
+        // never even issues the "/_blazor/negotiate" POST, let alone opens a WebSocket - no
+        // exception, no console error, nothing to catch, just silence. Dashboard/Program.cs now
+        // forces Development for the real app too (AppHost's WithEnvironment on the dashboard
+        // resource), so this mirrors production configuration rather than diverging from it.
         startInfo.EnvironmentVariables["ASPNETCORE_ENVIRONMENT"] = "Development";
+
         startInfo.EnvironmentVariables["services__sim-host__http__0"] = "http://127.0.0.1:1";
         startInfo.EnvironmentVariables["services__vpp-ingest__http__0"] = "http://127.0.0.1:1";
         startInfo.EnvironmentVariables["services__market-sim__http__0"] = "http://127.0.0.1:1";

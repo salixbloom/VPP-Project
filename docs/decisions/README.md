@@ -67,6 +67,10 @@ contributor would otherwise have to reverse-engineer from config files.
 | [0050](0050-spokane-thermostat-profiles.md) | Households use ResStock thermostat profiles in Spokane |
 | [0051](0051-event-driven-household-calendars.md) | Scheduled device deadlines with one-second metering |
 | [0052](0052-enacted-baaja-2108.md) | Encode Section 2108 as enacted, not as drafted |
+| [0071](0071-dashboard-circuit-and-browser-assets.md) | Interactive dashboard startup, readiness and browser assets |
+| [0072](0072-live-registry-and-home-map.md) | Publish city registry and display one point per home |
+| [0073](0073-interactive-city-controls.md) | Interactive city controls and heat spikes with checkpoint replay |
+| [0074](0074-ci-deferrals-closed.md) | Close the Phase 0.2 CI deferrals |
 
 ## Adding a record
 

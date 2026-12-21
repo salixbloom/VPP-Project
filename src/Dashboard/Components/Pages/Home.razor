@@ -1,19 +1,65 @@
 @page "/"
 @namespace Dashboard.Components.Pages
 @using Dashboard.Services
+@using System.Diagnostics
 @implements IAsyncDisposable
 @inject BackendClient Backend
 
 <MapView />
-<FleetView Devices="_fleet" Pools="_pools" Eligibility="_eligibility" />
-<EventsView Firings="_closedLoop" />
-<ForecastView />
-<MoneyView Entries="_ledger" />
-<HealthView IngestStats="_ingestStats" PublishStats="_publishStats" />
-<SimControls Status="_control" OnChanged="RefreshControlAsync" />
-<ReplayControls />
+
+<nav class="tabs" role="tablist" aria-label="Dashboard views" data-interactive="@_interactive.ToString().ToLowerInvariant()">
+    @foreach (string tab in TabNames)
+    {
+        <button type="button" role="tab" aria-selected="@(tab == _activeTab ? "true" : "false")"
+                class="@(tab == _activeTab ? "active" : "")" @onclick="() => SelectTabAsync(tab)">
+            @tab
+        </button>
+    }
+</nav>
+
+<div class="tab-content" role="tabpanel">
+    @switch (_activeTab)
+    {
+        case FleetTab:
+            <FleetView Devices="_fleet" Pools="_pools" Eligibility="_eligibility" />
+            break;
+        case EventsTab:
+            <EventsView Firings="_closedLoop" />
+            break;
+        case ForecastTab:
+            <ForecastView />
+            break;
+        case MoneyTab:
+            <MoneyView Entries="_ledger" />
+            break;
+        case HealthTab:
+            <HealthView IngestStats="_ingestStats" PublishStats="_publishStats"
+                        PublishLag="_publishLag" BatchesPerSecond="_batchesPerSecond" ReadingsPerSecond="_readingsPerSecond" />
+            break;
+        case ControlsTab:
+            <SimControls Status="_control" OnChanged="RefreshControlAsync" />
+            break;
+        case ReplayTab:
+            <ReplayControls />
+            break;
+    }
+</div>
 
 @code {
+    private const string FleetTab = "Fleet";
+    private const string EventsTab = "Events";
+    private const string ForecastTab = "Forecast";
+    private const string MoneyTab = "Money";
+    private const string HealthTab = "Health";
+    private const string ControlsTab = "Controls";
+    private const string ReplayTab = "Replay";
+
+    private static readonly string[] TabNames =
+        [FleetTab, EventsTab, ForecastTab, MoneyTab, HealthTab, ControlsTab, ReplayTab];
+
+    private string _activeTab = FleetTab;
+    private bool _interactive;
+
     private IReadOnlyList<DeviceSnapshotDto> _fleet = [];
     private IReadOnlyList<PoolDto> _pools = [];
     private IReadOnlyList<EligibilityResultDto> _eligibility = [];
@@ -21,20 +67,36 @@
     private IReadOnlyList<LedgerEntryDto> _ledger = [];
     private IngestStatsDto? _ingestStats;
     private PublishStatsDto? _publishStats;
+    private PublishLagDto? _publishLag;
+    private IngestStatsDto? _lastHealthStats;
+    private long _lastHealthTimestamp;
+    private double? _batchesPerSecond;
+    private double? _readingsPerSecond;
     private SimControlStatusDto? _control;
 
     private readonly PeriodicTimer _timer = new(TimeSpan.FromSeconds(1));
     private readonly CancellationTokenSource _cts = new();
     private Task? _pollTask;
 
-    protected override void OnInitialized() => _pollTask = PollLoopAsync();
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _interactive = true;
+            _pollTask = PollLoopAsync();
+            StateHasChanged();
+        }
+    }
 
     private async Task PollLoopAsync()
     {
         do
         {
-            await RefreshAsync().ConfigureAwait(false);
-            await InvokeAsync(StateHasChanged).ConfigureAwait(false);
+            await InvokeAsync(async () =>
+            {
+                await RefreshAsync();
+                StateHasChanged();
+            });
         }
         while (!_cts.IsCancellationRequested
             && await _timer.WaitForNextTickAsync(_cts.Token).ConfigureAwait(false));
@@ -43,21 +105,68 @@
     private async Task RefreshAsync()
     {
         CancellationToken ct = _cts.Token;
-        _fleet = await Backend.GetFleetAsync(ct).ConfigureAwait(false);
-        _pools = await Backend.GetPoolsAsync(ct).ConfigureAwait(false);
-        _eligibility = await Backend.GetEligibilityAsync(ct).ConfigureAwait(false);
-        _closedLoop = await Backend.GetClosedLoopHistoryAsync(ct).ConfigureAwait(false);
-        _ingestStats = await Backend.GetIngestStatsAsync(ct).ConfigureAwait(false);
-        _publishStats = await Backend.GetPublishStatsAsync(ct).ConfigureAwait(false);
-        _control = await Backend.GetSimControlAsync(ct).ConfigureAwait(false);
-
-        long nowSimTimeSeconds = _ingestStats?.Circuits.Count > 0
-            ? _ingestStats.Circuits.Max(c => c.LastSimTimeSeconds)
-            : 0;
-        _ledger = await Backend.GetLedgerAsync(0, Math.Max(1, nowSimTimeSeconds + 1), ct).ConfigureAwait(false);
+        switch (_activeTab)
+        {
+            case FleetTab:
+                _fleet = await Backend.GetFleetAsync(ct);
+                _pools = await Backend.GetPoolsAsync(ct);
+                _eligibility = await Backend.GetEligibilityAsync(ct);
+                break;
+            case EventsTab:
+                _closedLoop = await Backend.GetClosedLoopHistoryAsync(ct);
+                break;
+            case MoneyTab:
+                _ingestStats = await Backend.GetIngestStatsAsync(ct);
+                long now = _ingestStats?.Circuits.Count > 0 ? _ingestStats.Circuits.Max(c => c.LastSimTimeSeconds) : 0;
+                _ledger = await Backend.GetLedgerAsync(0, Math.Max(1, now + 1), ct);
+                break;
+            case HealthTab:
+                _ingestStats = await Backend.GetIngestStatsAsync(ct);
+                UpdateIngestRate(_ingestStats);
+                _publishStats = await Backend.GetPublishStatsAsync(ct);
+                _publishLag = await Backend.GetPublishLagAsync(ct);
+                break;
+            case ControlsTab:
+                await RefreshControlAsync();
+                break;
+        }
     }
 
-    private Task RefreshControlAsync() => RefreshAsync();
+    private async Task SelectTabAsync(string tab)
+    {
+        if (tab == HealthTab && _activeTab != tab)
+        {
+            _lastHealthStats = null;
+            _batchesPerSecond = null;
+            _readingsPerSecond = null;
+        }
+
+        _activeTab = tab;
+        await RefreshAsync();
+    }
+
+    private void UpdateIngestRate(IngestStatsDto? stats)
+    {
+        long timestamp = Stopwatch.GetTimestamp();
+        double elapsed = Stopwatch.GetElapsedTime(_lastHealthTimestamp, timestamp).TotalSeconds;
+        if (stats is not null && _lastHealthStats is not null && elapsed > 0
+            && stats.Batches >= _lastHealthStats.Batches && stats.Readings >= _lastHealthStats.Readings)
+        {
+            _batchesPerSecond = (stats.Batches - _lastHealthStats.Batches) / elapsed;
+            _readingsPerSecond = (stats.Readings - _lastHealthStats.Readings) / elapsed;
+        }
+        else
+        {
+            _batchesPerSecond = null;
+            _readingsPerSecond = null;
+        }
+
+        _lastHealthStats = stats;
+        _lastHealthTimestamp = timestamp;
+    }
+
+    private async Task RefreshControlAsync() =>
+        _control = await Backend.GetSimControlAsync(_cts.Token);
 
     public async ValueTask DisposeAsync()
     {

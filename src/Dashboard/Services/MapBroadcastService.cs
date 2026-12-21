@@ -33,7 +33,11 @@ internal sealed class MapBroadcastService(
         using PeriodicTimer timer = new(PollInterval);
         do
         {
-            _latest = await ComputeSnapshotAsync(stoppingToken).ConfigureAwait(false);
+            HomeMapResponseDto? data = await backend.GetHomeMapAsync(stoppingToken).ConfigureAwait(false);
+            if (data is not null)
+            {
+                _latest = BuildSnapshot(data, layout);
+            }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
     }
@@ -48,66 +52,22 @@ internal sealed class MapBroadcastService(
         }
     }
 
-    private async Task<MapSnapshot> ComputeSnapshotAsync(CancellationToken ct)
+    internal static MapSnapshot BuildSnapshot(HomeMapResponseDto data, SyntheticLayout layout)
     {
-        IReadOnlyList<DeviceSnapshotDto> fleet = await backend.GetFleetAsync(ct).ConfigureAwait(false);
-        IReadOnlyList<PoolDto> pools = await backend.GetPoolsAsync(ct).ConfigureAwait(false);
-        IReadOnlyList<EligibilityResultDto> eligibility = await backend.GetEligibilityAsync(ct).ConfigureAwait(false);
-
-        if (fleet.Count == 0)
+        var circuits = data.Homes.GroupBy(home => home.CircuitId).OrderBy(group => group.Key).ToArray();
+        List<HomePoint> points = new(data.Homes.Count);
+        for (int circuitRank = 0; circuitRank < circuits.Length; circuitRank++)
         {
-            return new MapSnapshot(0, []);
-        }
-
-        Dictionary<uint, bool> constrainedByCircuit = pools.ToDictionary(pool => pool.CircuitId, pool => pool.CircuitConstrained);
-        Dictionary<uint, uint> circuitByDevice = [];
-        foreach (PoolDto pool in pools)
-        {
-            foreach (uint deviceId in pool.DeviceIds)
+            HomeMapRowDto[] homes = circuits[circuitRank].OrderBy(home => home.HomeId).ToArray();
+            for (int rank = 0; rank < homes.Length; rank++)
             {
-                circuitByDevice[deviceId] = pool.CircuitId;
+                HomeMapRowDto home = homes[rank];
+                (float x, float y) = layout.PositionOf(home.CircuitId, circuitRank, circuits.Length, rank, homes.Length);
+                points.Add(new HomePoint(home.HomeId, home.CircuitId, x, y, home.NetLoadKw,
+                    home.CircuitConstrained, home.Eligible, home.UnderDispatch, home.Measured));
             }
         }
 
-        HashSet<uint> eligibleDevices = [.. eligibility.Where(result => result.IsEligible).Select(result => result.DeviceId)];
-
-        uint[] circuitIds = [.. constrainedByCircuit.Keys.Order()];
-        Dictionary<uint, int> circuitRank = [];
-        for (int i = 0; i < circuitIds.Length; i++)
-        {
-            circuitRank[circuitIds[i]] = i;
-        }
-
-        Dictionary<uint, List<uint>> devicesByCircuit = [];
-        foreach (DeviceSnapshotDto device in fleet)
-        {
-            uint circuitId = circuitByDevice.GetValueOrDefault(device.DeviceId, 0u);
-            if (!devicesByCircuit.TryGetValue(circuitId, out List<uint>? devices))
-            {
-                devices = [];
-                devicesByCircuit[circuitId] = devices;
-            }
-
-            devices.Add(device.DeviceId);
-        }
-
-        List<HomePoint> points = [];
-        foreach (DeviceSnapshotDto device in fleet)
-        {
-            uint circuitId = circuitByDevice.GetValueOrDefault(device.DeviceId, 0u);
-            List<uint> siblings = devicesByCircuit[circuitId];
-            int deviceRank = siblings.IndexOf(device.DeviceId);
-            int circuitRankValue = circuitRank.TryGetValue(circuitId, out int rank) ? rank : 0;
-
-            (float x, float y) = layout.PositionOf(
-                circuitId, circuitRankValue, Math.Max(1, circuitIds.Length), deviceRank, siblings.Count);
-
-            points.Add(new HomePoint(
-                device.DeviceId, circuitId, x, y, device.LastPowerKw,
-                constrainedByCircuit.GetValueOrDefault(circuitId), eligibleDevices.Contains(device.DeviceId)));
-        }
-
-        long simTimeSeconds = fleet.Max(device => device.LastSimTimeSeconds);
-        return new MapSnapshot(simTimeSeconds, points);
+        return new MapSnapshot(data.SimTimeSeconds, points);
     }
 }

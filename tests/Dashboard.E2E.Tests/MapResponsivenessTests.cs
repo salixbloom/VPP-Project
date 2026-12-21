@@ -54,7 +54,7 @@ public sealed class MapResponsivenessTests
             // only imported once Blazor Server's circuit finishes connecting and MapView.razor's
             // OnAfterRenderAsync runs its JS interop - which is asynchronous and not reflected by
             // the DOM at all, hence waiting on the function it installs rather than the element.
-            await page.WaitForFunctionAsync("() => typeof window.__fleetMapRenderForTest === 'function'");
+            await page.WaitForFunctionAsync("() => typeof window.__fleetMapReadyForTest === 'function' && window.__fleetMapReadyForTest()");
 
             // The snapshot is built INSIDE the page from a single integer argument, not passed in
             // from C# as 100,000 points of structured data: passing that much data as one
@@ -62,7 +62,7 @@ public sealed class MapResponsivenessTests
             // an empty array on the JS side often enough - sometimes, not always, so a sheer size
             // or chunking boundary rather than a hard limit - to make this the far more reliable
             // shape for a scale test whose actual point is the renderer, not the data transfer.
-            double renderMilliseconds = await page.EvaluateAsync<double>(
+            double[] measurement = await page.EvaluateAsync<double[]>(
                 """
                 (pointCount) => {
                     const points = [];
@@ -81,20 +81,20 @@ public sealed class MapResponsivenessTests
                     const snapshot = { simTimeSeconds: 0, points };
                     const start = performance.now();
                     window.__fleetMapRenderForTest(snapshot);
-                    return performance.now() - start;
+                    return [performance.now() - start, window.__fleetMapPointCountForTest()];
                 }
                 """,
                 PointCount);
 
-            int renderedPointCount = await page.EvaluateAsync<int>("() => window.__fleetMapPointCountForTest()");
-
-            renderedPointCount.ShouldBe(PointCount);
+            // A real empty hub broadcast can arrive between two separate Evaluate calls.
+            // Measure the point count in the same JS task as the rendering.
+            measurement[1].ShouldBe(PointCount);
 
             // Generous on purpose: the claim is "stays responsive", not a specific frame budget.
             // A real stall (a hung renderer, an accidental O(n^2) path) would show up as seconds,
             // not milliseconds.
-            renderMilliseconds.ShouldBeLessThan(1000,
-                $"rendering {PointCount} points took {renderMilliseconds}ms - the map must stay responsive at this scale");
+            measurement[0].ShouldBeLessThan(1000,
+                $"rendering {PointCount} points took {measurement[0]}ms - the map must stay responsive at this scale");
         }
         finally
         {

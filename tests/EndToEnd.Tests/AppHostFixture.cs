@@ -47,11 +47,13 @@ public sealed class AppHostFixture : IAsyncLifetime
     public DistributedApplication App =>
         _app ?? throw new InvalidOperationException("The fixture has not been initialised.");
 
-    public async ValueTask InitializeAsync()
+    public ValueTask InitializeAsync() => InitializeAsync([]);
+
+    public async ValueTask InitializeAsync(string[] args)
     {
         IDistributedApplicationTestingBuilder builder =
             await DistributedApplicationTestingBuilder.CreateAsync<Projects.AppHost>(
-                TestContext.Current.CancellationToken);
+                args, TestContext.Current.CancellationToken);
 
         builder.Services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Warning));
 

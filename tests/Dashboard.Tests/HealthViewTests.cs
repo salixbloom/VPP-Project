@@ -10,7 +10,7 @@ namespace Dashboard.Tests;
 public sealed class HealthViewTests : Bunit.BunitContext
 {
     [Fact]
-    public void Missing_stats_render_as_dashes_with_zero_lag()
+    public void Missing_stats_render_as_dashes()
     {
         IRenderedComponent<HealthView> component = Render<HealthView>();
 
@@ -18,17 +18,27 @@ public sealed class HealthViewTests : Bunit.BunitContext
         values[0].TextContent.ShouldBe("-");
         values[1].TextContent.ShouldBe("-");
         values[2].TextContent.ShouldBe("-");
-        values[3].TextContent.ShouldBe("0");
+        values[3].TextContent.ShouldBe("-");
+        values[6].TextContent.ShouldBe("-");
     }
 
     [Fact]
-    public void Lag_is_published_batches_behind_ingest_batches()
+    public void Published_batch_difference_and_broker_lag_are_displayed_separately()
     {
         IRenderedComponent<HealthView> component = Render<HealthView>(parameters => parameters
             .Add(p => p.IngestStats, new IngestStatsDto(10, 1000, []))
-            .Add(p => p.PublishStats, new PublishStatsDto(14, 1400)));
+            .Add(p => p.PublishStats, new PublishStatsDto(14, 1400))
+            .Add(p => p.PublishLag, new PublishLagDto(3, 0.25, 0.1, 0.5))
+            .Add(p => p.BatchesPerSecond, 10)
+            .Add(p => p.ReadingsPerSecond, 120));
 
-        component.FindAll("dd")[3].TextContent.ShouldBe("4");
+        var values = component.FindAll("dd");
+        values[3].TextContent.ShouldBe("4");
+        values[4].TextContent.ShouldBe("10.0");
+        values[5].TextContent.ShouldBe("120.0");
+        values[6].TextContent.ShouldBe("3");
+        values[7].TextContent.ShouldBe("0.25");
+        values[9].TextContent.ShouldBe("0.50");
     }
 
     [Fact]
