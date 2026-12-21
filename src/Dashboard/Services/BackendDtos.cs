@@ -14,7 +14,8 @@ public sealed record DeviceSnapshotDto(
     float LastTemperatureC,
     float Confidence,
     float AvailableDischargeKw,
-    float AvailableChargeKw);
+    float AvailableChargeKw,
+    bool UnderDispatch = false);
 
 public sealed record EligibilityResultDto(uint DeviceId, bool IsEligible, IReadOnlyList<string> Reasons);
 
@@ -62,9 +63,19 @@ public sealed record HistoricalReadingDto(
 public sealed record HistoryRangeDto(long FirstSimTimeSeconds, long LastSimTimeSeconds);
 
 public sealed record SimControlStatusDto(bool Paused, bool CommsOutage, double SpeedMultiplier,
-    bool HeatSpikeSupported = false, bool HeatSpikePending = false, long HeatSpikeEndSeconds = -1);
+    bool HeatSpikeSupported = false, bool HeatSpikePending = false, long HeatSpikeEndSeconds = -1,
+    LiveWeatherStatusDto? Weather = null);
+
+public sealed record LiveWeatherStatusDto(long SimTimeSeconds, float? OutdoorC, float? IrradianceWPerM2,
+    long EndSeconds, float DeltaC, float SolarMultiplier);
 
 public sealed record HomeMapRowDto(uint HomeId, uint CircuitId, float? NetLoadKw, bool Measured,
     bool Eligible, bool UnderDispatch, bool CircuitConstrained);
 
 public sealed record HomeMapResponseDto(long SimTimeSeconds, IReadOnlyList<HomeMapRowDto> Homes);
+
+public sealed record HomeDeviceDetailDto(uint DeviceId, string Kind, bool Enrolled, float MaxChargeKw,
+    float MaxDischargeKw, double CapacityKwh, DeviceSnapshotDto? Reading, IReadOnlyList<string> EligibilityReasons);
+
+public sealed record HomeDetailDto(long SimTimeSeconds, uint TransformerId, uint SubstationId,
+    HomeMapRowDto Home, long? MeterEndSeconds, IReadOnlyList<HomeDeviceDetailDto> Devices);

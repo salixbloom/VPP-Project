@@ -285,6 +285,7 @@ Goal: a Blazor dashboard that shows the system live and in replay.
 
 - [x] SignalR hub with server-side downsampling so clients get updates at a fixed rate — new `Dashboard` project (Blazor Server). `MapBroadcastService` runs a fast internal poll loop (500 ms) and a separate, fixed-rate broadcast loop (1 s, `IHubContext<DashboardHub>.Clients.All`) concurrently, so what clients receive is decoupled from both the poll rate and the number of connected dashboards.
 - [x] WebGL map of every home, colored by net load, dispatch status or circuit stress — plain WebGL2 with deterministic synthetic circuit/home positions. Both Sim.Host modes publish the registry. The map draws every registered home, independent of pooling eligibility, using the latest completed meter interval or reported-device power estimates. See decisions [0069](docs/decisions/0069-dashboard.md) and [0072](docs/decisions/0072-live-registry-and-home-map.md).
+- [x] Circuit drill-down, map zoom/pan, and home selection linked to a searchable, paginated Fleet list with meter and device details. Both list and map use the registry and latest ingest readings. See [0075](docs/decisions/0075-dashboard-exploration-and-weather-controls.md).
 - [~] Views:
   - Fleet: available kW by service, eligible vs not — `FleetView.razor`
   - Events: dispatch target, allocated power, and device acknowledgements — `EventsView.razor`. Metered event delivery still needs the live settlement integration.
@@ -292,20 +293,20 @@ Goal: a Blazor dashboard that shows the system live and in replay.
   - Money: revenue, penalties, customer payments — `MoneyView.razor` reads `Market.Sim`'s `GET /ledger`; live settlement production remains pending.
   - System health: throughput, lag — `HealthView.razor`
 - [x] Replay: scrub through a stored run — `ReplayControls.razor`, reading `Vpp.Ingest`'s new `GET /history` (the first read-back of `device_readings` in this solution).
-- [x] Controls: automatic start, pause/resume, change speed, inject an event — `SimControls.razor` and the `/control/*` endpoints drive both modes. Configured cities support one-hour +8 °C heat spikes that survive snapshot restoration. An operational comms outage suppresses telemetry and clock while continuing settlement and grid safety messages. See [0073](docs/decisions/0073-interactive-city-controls.md).
+- [x] Controls: automatic start, pause/resume, change speed, inject an event — `SimControls.razor` and the `/control/*` endpoints drive both modes. Configured cities support one-hour +8 °C heat spikes, custom temperature and sunlight adjustments for a specified sim-time interval, and clearing the adjustment. Weather changes survive snapshot restoration. An operational comms outage suppresses telemetry and clock while continuing settlement and grid safety messages. See [0073](docs/decisions/0073-interactive-city-controls.md) and [0075](docs/decisions/0075-dashboard-exploration-and-weather-controls.md).
 
 **Tests:**
 - [x] bUnit: each component renders correctly for normal and edge-case data (empty fleet, all devices stale, missing health stats) — new `Dashboard.Tests` (first use of `bunit` in this solution).
 - [x] Displayed totals equal the API's totals — `MoneyViewTests`' footer-sum assertion.
 - [x] Playwright: the map renders 100,000 homes and stays responsive with live updates — `MapResponsivenessTests`, a standalone `Dashboard` process (no Aspire stack - `BackendClient` tolerates every backend being unreachable, decision 0069) and a real headless Chromium rendering 100,000 points through the real WebGL2 renderer via its own test hooks. See decision [0070](docs/decisions/0070-dashboard-playwright-and-load.md).
-- [x] Playwright: replay and controls work — `ReplayAndControlsTests` exercises the real isolated AppHost, including the live default map and tab switching. `ConfiguredCityTests` exercises a registered city and heat-spike control. See [0071](docs/decisions/0071-dashboard-circuit-and-browser-assets.md) and [0073](docs/decisions/0073-interactive-city-controls.md).
+- [x] Playwright: replay and controls work — `ReplayAndControlsTests` exercises the real isolated AppHost, including the live default map and tab switching. `ConfiguredCityTests` exercises a registered city, temperature and sunlight changes, circuit zoom, bidirectional home selection, and replay. The 75,000-home scenario and the validated 97,446-home Spokane city passed with all homes metered by sim seconds 333 and 328 respectively. See [0071](docs/decisions/0071-dashboard-circuit-and-browser-assets.md), [0073](docs/decisions/0073-interactive-city-controls.md), and [0075](docs/decisions/0075-dashboard-exploration-and-weather-controls.md).
 - [x] Integration: injected events take effect in the sim at the right sim time — `SimControlIntegrationTests`, against `TelemetryPublisher`'s real stub loop and a real broker. Pause vs. a comms outage are told apart by the next delivered batch's sequence number (exactly +1 vs. +several), not by waiting and asserting silence (`AGENTS.md`'s "no wall-clock time in tests" rule) — decision 0069.
 - [~] `Load`: several open dashboards don't slow ingest or dispatch — `DashboardLoadTests` measures ingest batch rates with five open `HubConnection`s. Dispatch throughput under connected dashboards has yet to be measured. See decision 0070.
 
 ### Phase 4 done when
 
-- [~] All views work live and in replay at full Spokane scale. The map and controls use real registry and telemetry data, and replay reads stored device history. Forecast and live market settlement wiring remain open. Full-scale replay and combined ingest/dispatch throughput still require verification.
-- [~] All Phase 4 tests green in CI — the integrated dashboard's CI includes the Chromium `Playwright` and `Load` categories. The live-data and control follow-up requires its own CI run.
+- [~] All views work live and in replay at full Spokane scale. The configured-city browser acceptance verifies metered points for all 97,446 Spokane homes, circuit and home exploration, interactive controls, and stored-device replay during the same city run. Forecast and live market settlement wiring, replay of those views, and combined ingest/dispatch throughput still require verification.
+- [~] All Phase 4 tests green in CI — the integrated dashboard's CI includes the Chromium `Playwright` and `Load` categories. Circuit exploration and custom weather passed local verification, with feature-branch CI pending.
 
 ---
 

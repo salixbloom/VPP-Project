@@ -12,15 +12,15 @@
         }
         else
         {
-            <span>@(Status.Paused ? "Paused" : "Running") · speed @Status.SpeedMultiplier.ToString("F1")x
+            <span>@(Status.Paused ? "Paused" : "Running") · speed @(Status.SpeedMultiplier == 0 ? "unpaced" : $"{Status.SpeedMultiplier:F1}x")
                 @(Status.CommsOutage ? "· comms outage" : "")</span>
             @if (Status.HeatSpikePending)
             {
-                <span> · heat spike queued</span>
+                <span> · weather adjustment queued</span>
             }
             else if (Status.HeatSpikeEndSeconds >= 0)
             {
-                <span> · heat spike until sim second @Status.HeatSpikeEndSeconds</span>
+                <span> · @(Status.Weather is { DeltaC: 8, SolarMultiplier: 1 } ? "heat spike" : "weather adjustment") until sim second @Status.HeatSpikeEndSeconds</span>
             }
         }
     </p>
@@ -30,9 +30,40 @@
         <button type="button" @onclick="() => SetSpeedAsync(0.5)" disabled="@_busy">0.5x</button>
         <button type="button" @onclick="() => SetSpeedAsync(1.0)" disabled="@_busy">1x</button>
         <button type="button" @onclick="() => SetSpeedAsync(5.0)" disabled="@_busy">5x</button>
+        <label for="custom-speed">Custom speed</label>
+        <input id="custom-speed" type="number" min="0.1" max="100" step="0.1" @bind="_customSpeed" />
+        <button type="button" @onclick="() => SetSpeedAsync(_customSpeed)" disabled="@_busy">Set speed</button>
+        <button type="button" @onclick="UnpacedAsync" disabled="@(Status?.HeatSpikeSupported != true || _busy)">Unpaced</button>
+    </div>
+    <h3>Communications</h3>
+    <div class="controls-row">
         <button type="button" @onclick="StartCommsOutageAsync" disabled="@(Status?.CommsOutage == true || _busy)">Inject comms outage</button>
         <button type="button" @onclick="EndCommsOutageAsync" disabled="@(Status?.CommsOutage == false || _busy)">End comms outage</button>
+    </div>
+    <h3>Weather</h3>
+    @if (Status?.Weather is { } weather && Status.HeatSpikeSupported)
+    {
+        <div class="summary-grid">
+            <div><span>Outdoor temperature</span><strong>@(weather.OutdoorC?.ToString("F1") ?? "—") °C</strong></div>
+            <div><span>Solar irradiance</span><strong>@(weather.IrradianceWPerM2?.ToString("F0") ?? "—") W/m²</strong></div>
+            <div><span>Sim time</span><strong>@weather.SimTimeSeconds s</strong></div>
+            <div><span>Active adjustment</span><strong>@weather.DeltaC.ToString("+0.0;-0.0;0.0") °C · @((weather.SolarMultiplier * 100).ToString("F0"))% sun</strong></div>
+        </div>
+    }
+    @if (Status?.HeatSpikeSupported != true)
+    {
+        <p class="caption">Weather controls require a configured city.</p>
+    }
+    <div class="controls-row weather-inputs">
+        <label for="temperature-delta">Temperature change (°C)</label>
+        <input id="temperature-delta" type="number" min="-30" max="30" step="0.5" @bind="_temperatureChange" />
+        <label for="sunlight-factor">Sunlight (%)</label>
+        <input id="sunlight-factor" type="number" min="0" max="100" step="5" @bind="_sunlightPercent" />
+        <label for="weather-duration">Duration (sim minutes)</label>
+        <input id="weather-duration" type="number" min="1" max="1440" @bind="_durationMinutes" />
+        <button type="button" @onclick="ApplyWeatherAsync" disabled="@(Status?.HeatSpikeSupported != true || _busy)">Apply weather adjustment</button>
         <button type="button" @onclick="HeatSpikeAsync" disabled="@(Status?.HeatSpikeSupported != true || _busy)">Inject heat spike (+8 °C, 1 h)</button>
+        <button type="button" @onclick="ClearWeatherAsync" disabled="@(Status?.HeatSpikeSupported != true || _busy)">Clear weather adjustment</button>
     </div>
     @if (_feedback is not null)
     {
@@ -49,6 +80,10 @@
 
     private string? _feedback;
     private bool _busy;
+    private double _customSpeed = 2;
+    private float _temperatureChange = 5;
+    private float _sunlightPercent = 100;
+    private int _durationMinutes = 60;
 
     private async Task PauseAsync() => await SendAsync("/control/pause");
 
@@ -58,6 +93,22 @@
 
     private async Task EndCommsOutageAsync() => await SendAsync("/control/comms-outage/end");
     private async Task HeatSpikeAsync() => await SendAsync("/control/heat-spike");
+    private async Task UnpacedAsync() => await SendAsync("/control/unpaced");
+    private async Task ClearWeatherAsync() => await SendAsync("/control/weather/clear");
+
+    private async Task ApplyWeatherAsync()
+    {
+        if (!float.IsFinite(_temperatureChange) || _temperatureChange is < -30 or > 30
+            || !float.IsFinite(_sunlightPercent) || _sunlightPercent is < 0 or > 100
+            || _durationMinutes is < 1 or > 1440)
+        {
+            _feedback = "Enter a temperature change from -30 to +30 °C, sunlight from 0 to 100%, and a duration from 1 to 1440 minutes.";
+            return;
+        }
+
+        await SendAsync(FormattableString.Invariant(
+            $"/control/weather?deltaC={_temperatureChange}&solarMultiplier={_sunlightPercent / 100}&durationSeconds={_durationMinutes * 60}"));
+    }
 
     private async Task SetSpeedAsync(double multiplier) =>
         await SendAsync(FormattableString.Invariant($"/control/speed?multiplier={multiplier}"));

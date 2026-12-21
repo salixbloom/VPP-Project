@@ -7,3 +7,5 @@ public sealed record HomePoint(
 
 /// <summary>PLAN-phase2.md 4's downsampled map feed - one broadcast tick, every home's point.</summary>
 public sealed record MapSnapshot(long SimTimeSeconds, IReadOnlyList<HomePoint> Points);
+
+public sealed record MapSelection(uint? CircuitId, uint? HomeId);

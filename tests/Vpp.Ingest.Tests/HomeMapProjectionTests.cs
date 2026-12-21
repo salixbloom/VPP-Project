@@ -60,5 +60,17 @@ public sealed class HomeMapProjectionTests
         HomeMapRow measured = HomeMapProjection.Build(registry, fleet, meters, constraints, RulesProfile.RtoBaaja2108, 600).Homes[0];
         measured.Measured.ShouldBeTrue();
         measured.NetLoadKw.ShouldBe(9f);
+        HomeMapProjection.Build(registry, fleet, meters, constraints, RulesProfile.RtoBaaja2108, 600, 2)
+            .Homes.Select(home => home.HomeId).ShouldBe([12u]);
+        HomeDetailResponse detail = HomeMapProjection.Describe(11, registry, fleet, meters, constraints,
+            RulesProfile.RtoBaaja2108, 600)!;
+        detail.Home.ShouldBe(measured);
+        detail.MeterEndSeconds.ShouldBe(600);
+        detail.Devices.Select(device => device.DeviceId).ShouldBe([1u, 2u]);
+        detail.Devices[0].Reading!.UnderDispatch.ShouldBeTrue();
+        HomeMapProjection.Describe(11, registry, fleet, meters, constraints, RulesProfile.RtoBaaja2108, 599)!
+            .Devices[0].Reading.ShouldBeNull();
+        HomeMapProjection.Describe(99, registry, fleet, meters, constraints, RulesProfile.RtoBaaja2108, 600)
+            .ShouldBeNull();
     }
 }

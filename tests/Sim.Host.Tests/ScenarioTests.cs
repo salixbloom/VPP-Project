@@ -45,7 +45,14 @@ public sealed class ScenarioTests
         await run.StepAndPublishAsync(Send, null, null, ct);
         run.State.OutdoorC.ShouldBe(30f);
         run.HeatSpikeEndSeconds.ShouldBe(3601L);
-        run.SaveCheckpoint(Path.Combine(fixture.Directory, "heat.bin"));
+        string checkpoint = Path.Combine(fixture.Directory, "heat.bin");
+        run.SaveCheckpoint(checkpoint);
+        // The existing one-hour preset is also the implicit adjustment in a v2
+        // checkpoint. Verify restoration of an active event using that older format.
+        byte[] current = await File.ReadAllBytesAsync(checkpoint, ct);
+        byte[] legacy = current[..^(SHA256.HashSizeInBytes + 2 * sizeof(float))];
+        BinaryPrimitives.WriteInt32LittleEndian(legacy.AsSpan(8, sizeof(int)), 2);
+        await File.WriteAllBytesAsync(checkpoint, [.. legacy, .. SHA256.HashData(legacy)], ct);
         string resumed = input.TrimEnd().TrimEnd('}') + ", \"snapshots\": { \"restorePath\": \"heat.bin\" } }";
         CityRun restored = CityRun.LoadScenario(fixture.Write("heat-resume.json", resumed), NewLag());
         restored.HeatSpikeEndSeconds.ShouldBe(3601L);
@@ -67,9 +74,11 @@ public sealed class ScenarioTests
         weather.Sample(3900).ShouldBe(new WeatherSample(20, 400));
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
     [Trait("Category", "Determinism")]
-    public async Task Version_one_checkpoint_remains_restorable_without_an_interactive_weather_event()
+    public async Task Older_checkpoint_versions_remain_restorable_without_an_interactive_weather_event(int version)
     {
         using ScenarioFixture fixture = new();
         CityRun original = CityRun.LoadScenario(fixture.Scenario("legacy-start.json", 5, []), NewLag());
@@ -77,18 +86,60 @@ public sealed class ScenarioTests
         await original.StepAndPublishAsync((_, _) => Task.CompletedTask, null, null, ct);
         string checkpoint = Path.Combine(fixture.Directory, "legacy.bin");
         original.SaveCheckpoint(checkpoint);
-        byte[] versionTwo = await File.ReadAllBytesAsync(checkpoint, ct);
+        byte[] versionThree = await File.ReadAllBytesAsync(checkpoint, ct);
 
-        // Version 1 had the same payload through the publication outbox, with no two
-        // trailing Int64 weather-event fields. Re-create its header and checksum.
-        byte[] legacy = versionTwo[..^(SHA256.HashSizeInBytes + (2 * sizeof(long)))];
-        BinaryPrimitives.WriteInt32LittleEndian(legacy.AsSpan(8, sizeof(int)), 1);
+        // Version 1 ended at the publication outbox. Version 2 appended two Int64
+        // weather-event fields. Re-create each version's header and checksum.
+        int removed = (version == 1 ? 2 * sizeof(long) : 0) + 2 * sizeof(float);
+        byte[] legacy = versionThree[..^(SHA256.HashSizeInBytes + removed)];
+        BinaryPrimitives.WriteInt32LittleEndian(legacy.AsSpan(8, sizeof(int)), version);
         await File.WriteAllBytesAsync(checkpoint, [.. legacy, .. SHA256.HashData(legacy)], ct);
 
         CityRun restored = CityRun.LoadScenario(fixture.Scenario("legacy-resume.json", 5, [], restore: "legacy.bin"), NewLag());
         restored.State.SimTimeSeconds.ShouldBe(original.State.SimTimeSeconds);
         restored.HeatSpikeEndSeconds.ShouldBe(-1);
         restored.State.HomeNetKw.ToArray().ShouldBe(original.State.HomeNetKw.ToArray());
+    }
+
+    [Theory]
+    [InlineData("reference")]
+    [InlineData("eventDriven")]
+    [Trait("Category", "Determinism")]
+    public async Task Custom_temperature_and_sunlight_survive_checkpoint_and_can_be_cleared(string engine)
+    {
+        using ScenarioFixture fixture = new();
+        string input = $$"""
+            {"startUtc":"2024-01-01T00:00:00Z","durationSeconds":8,"engine":"{{engine}}",
+            "cityPath":"city.bin","weather":{"outdoorC":22,"irradianceWPerM2":400}
+            }
+            """;
+        CityRun run = CityRun.LoadScenario(fixture.Write("weather.json", input), NewLag());
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        static Task Send(MqttApplicationMessage _, CancellationToken ct) => Task.CompletedTask;
+        await run.StepAndPublishAsync(Send, null, null, ct);
+        run.ApplyWeather(new WeatherAdjustment(-5, 0.25f, 4));
+        await run.StepAndPublishAsync(Send, null, null, ct);
+        run.State.OutdoorC.ShouldBe(17);
+        run.State.IrradianceWPerM2.ShouldBe(100);
+        run.SaveCheckpoint(Path.Combine(fixture.Directory, "weather.bin"));
+        string restoredInput = input.TrimEnd().TrimEnd('}') + ", \"snapshots\":{\"restorePath\":\"weather.bin\"}}";
+        CityRun restored = CityRun.LoadScenario(fixture.Write("weather-resume.json", restoredInput), NewLag());
+        await restored.StepAndPublishAsync(Send, null, null, ct);
+        restored.State.OutdoorC.ShouldBe(17);
+        restored.State.IrradianceWPerM2.ShouldBe(100);
+        restored.WeatherStatus().EndSeconds.ShouldBe(5);
+        restored.ApplyWeather(WeatherAdjustment.Clear);
+        await restored.StepAndPublishAsync(Send, null, null, ct);
+        restored.State.OutdoorC.ShouldBe(22);
+        restored.State.IrradianceWPerM2.ShouldBe(400);
+
+        await run.StepAndPublishAsync(Send, null, null, ct);
+        await run.StepAndPublishAsync(Send, null, null, ct);
+        await run.StepAndPublishAsync(Send, null, null, ct);
+        run.WeatherStatus().ShouldBe(new LiveWeatherStatus(5, 22, 400, -1, 0, 1));
+        await run.StepAndPublishAsync(Send, null, null, ct);
+        run.State.OutdoorC.ShouldBe(22);
+        run.State.IrradianceWPerM2.ShouldBe(400);
     }
 
     [Fact]

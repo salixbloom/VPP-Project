@@ -10,48 +10,82 @@ internal sealed record HomeMapRow(uint HomeId, uint CircuitId, float? NetLoadKw,
 
 internal sealed record HomeMapResponse(long SimTimeSeconds, IReadOnlyList<HomeMapRow> Homes);
 
+internal sealed record HomeDeviceDetail(uint DeviceId, string Kind, bool Enrolled, float MaxChargeKw,
+    float MaxDischargeKw, double CapacityKwh, DeviceSnapshot? Reading, string[] EligibilityReasons);
+
+internal sealed record HomeDetailResponse(long SimTimeSeconds, uint TransformerId, uint SubstationId,
+    HomeMapRow Home, long? MeterEndSeconds, IReadOnlyList<HomeDeviceDetail> Devices);
+
 internal static class HomeMapProjection
 {
     internal static HomeMapResponse Build(DeviceRegistry registry, FleetState fleet, HomeMapState meters,
-        CircuitConstraintTracker constraints, RulesProfile profile, long now)
+        CircuitConstraintTracker constraints, RulesProfile profile, long now, uint? circuitId = null)
     {
         RegistrySnapshot roster = registry.Snapshot();
-        Dictionary<uint, HomeReadings> byHome = new(roster.Homes.Count);
-        foreach (DeviceInfo device in roster.Devices.Values)
+        IEnumerable<HomeInfo> selected = circuitId.HasValue ? roster.HomesByCircuit[circuitId.Value] : roster.Homes.Values;
+        List<HomeMapRow> homes = [];
+        foreach (HomeInfo home in selected.OrderBy(home => home.CircuitId).ThenBy(home => home.HomeId))
         {
-            if (fleet.Snapshot(device.DeviceId, now) is not { Confidence: > 0 } reading
-                || reading.LastSimTimeSeconds > now)
-            {
-                continue;
-            }
-
-            HomeReadings aggregate = byHome.GetValueOrDefault(device.HomeId);
-            aggregate.Kw += reading.LastPowerKw;
-            aggregate.Reporting = true;
-            aggregate.UnderDispatch |= reading.UnderDispatch;
-            FacilitySnapshot? facility = FacilitySnapshotBuilder.Build(device, reading);
-            aggregate.Eligible |= facility.HasValue && FacilityEligibility.Evaluate(facility.Value, profile).IsEligible;
-            byHome[device.HomeId] = aggregate;
-        }
-
-        List<HomeMapRow> homes = new(roster.Homes.Count);
-        foreach (HomeInfo home in roster.Homes.Values.OrderBy(home => home.CircuitId).ThenBy(home => home.HomeId))
-        {
-            HomeReadings readings = byHome.GetValueOrDefault(home.HomeId);
-            HomeMapState.MeterReading? meter = meters.Latest(home.HomeId, now);
-            homes.Add(new HomeMapRow(home.HomeId, home.CircuitId,
-                meter?.NetKw ?? (readings.Reporting ? readings.Kw : null),
-                meter.HasValue, readings.Eligible, readings.UnderDispatch, constraints.IsConstrained(home.CircuitId)));
+            homes.Add(Summarize(home, roster.DevicesByHome[home.HomeId], fleet, meters, constraints, profile, now));
         }
 
         return new HomeMapResponse(now, homes);
     }
 
-    private struct HomeReadings
+    internal static HomeDetailResponse? Describe(uint homeId, DeviceRegistry registry, FleetState fleet,
+        HomeMapState meters, CircuitConstraintTracker constraints, RulesProfile profile, long now)
     {
-        internal float Kw;
-        internal bool Reporting;
-        internal bool Eligible;
-        internal bool UnderDispatch;
+        RegistrySnapshot roster = registry.Snapshot();
+        if (!roster.Homes.TryGetValue(homeId, out HomeInfo? home))
+        {
+            return null;
+        }
+
+        IEnumerable<DeviceInfo> devices = roster.DevicesByHome[homeId];
+        List<HomeDeviceDetail> details = [];
+        foreach (DeviceInfo device in devices.OrderBy(device => device.DeviceId))
+        {
+            DeviceSnapshot? reading = fleet.Snapshot(device.DeviceId, now);
+            if (reading?.LastSimTimeSeconds > now)
+            {
+                reading = null;
+            }
+
+            FacilitySnapshot? facility = FacilitySnapshotBuilder.Build(device, reading);
+            string[] reasons = facility.HasValue
+                ? [.. FacilityEligibility.Evaluate(facility.Value, profile).Reasons.Select(reason => reason.ToString())]
+                : [];
+            details.Add(new HomeDeviceDetail(device.DeviceId, device.Kind.ToString(), device.Enrolled,
+                device.MaxChargeKw, device.MaxDischargeKw, device.CapacityKwh, reading, reasons));
+        }
+
+        return new HomeDetailResponse(now, home.TransformerId, home.SubstationId,
+            Summarize(home, devices, fleet, meters, constraints, profile, now), meters.Latest(homeId, now)?.EndSeconds, details);
+    }
+
+    private static HomeMapRow Summarize(HomeInfo home, IEnumerable<DeviceInfo> devices, FleetState fleet,
+        HomeMapState meters, CircuitConstraintTracker constraints, RulesProfile profile, long now)
+    {
+        float kw = 0;
+        bool reporting = false;
+        bool eligible = false;
+        bool dispatched = false;
+        foreach (DeviceInfo device in devices)
+        {
+            if (fleet.Snapshot(device.DeviceId, now) is not { Confidence: > 0 } reading || reading.LastSimTimeSeconds > now)
+            {
+                continue;
+            }
+
+            kw += reading.LastPowerKw;
+            reporting = true;
+            dispatched |= reading.UnderDispatch;
+            FacilitySnapshot? facility = FacilitySnapshotBuilder.Build(device, reading);
+            eligible |= facility.HasValue && FacilityEligibility.Evaluate(facility.Value, profile).IsEligible;
+        }
+
+        HomeMapState.MeterReading? meter = meters.Latest(home.HomeId, now);
+        return new HomeMapRow(home.HomeId, home.CircuitId, meter?.NetKw ?? (reporting ? kw : null),
+            meter.HasValue, eligible, dispatched, constraints.IsConstrained(home.CircuitId));
     }
 }

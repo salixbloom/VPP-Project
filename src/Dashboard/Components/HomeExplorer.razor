@@ -1,0 +1,155 @@
+@namespace Dashboard.Components
+@using Dashboard.Services
+@using System.Globalization
+
+<section class="view" aria-label="Fleet">
+    <div class="controls-row">
+        <h2>Circuit @CircuitId</h2>
+        <button type="button" @onclick="OnClear">All circuits</button>
+    </div>
+    @if (Homes is null)
+    {
+        <p class="empty">Waiting for circuit data…</p>
+    }
+    else
+    {
+        <p class="caption">Circuit snapshot at sim second @Homes.SimTimeSeconds</p>
+        <div class="summary-grid">
+            <div><span>Homes</span><strong>@Homes.Homes.Count.ToString("N0")</strong></div>
+            <div><span>Homes reporting</span><strong>@Homes.Homes.Count(home => home.NetLoadKw.HasValue).ToString("N0")</strong></div>
+            <div><span>Net load reported</span><strong>@Homes.Homes.Where(home => home.NetLoadKw.HasValue).Sum(home => (double)home.NetLoadKw!.Value).ToString("N1") kW</strong></div>
+            <div><span>Under dispatch</span><strong>@Homes.Homes.Count(home => home.UnderDispatch)</strong></div>
+            <div><span>Eligible homes</span><strong>@Homes.Homes.Count(home => home.Eligible)</strong></div>
+            <div><span>Circuit stress</span><strong>@(Homes.Homes.Any(home => home.CircuitConstrained) ? "Constrained" : "Unconstrained")</strong></div>
+        </div>
+        <div class="home-explorer-grid">
+            <div>
+                <h3>Homes</h3>
+                <div class="controls-row">
+                    <label for="home-search">Home ID</label>
+                    <input id="home-search" type="search" @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
+                </div>
+                @{
+                    HomeMapRowDto[] matching = Homes.Homes
+                        .Where(home => home.HomeId.ToString(CultureInfo.InvariantCulture).Contains(_search, StringComparison.Ordinal))
+                        .ToArray();
+                    int start = Math.Min(_page * PageSize, Math.Max(0, ((matching.Length - 1) / PageSize) * PageSize));
+                }
+                <table>
+                    <thead><tr><th>Home</th><th>Load (kW)</th><th>Source</th><th>Dispatch</th></tr></thead>
+                    <tbody>
+                        @foreach (HomeMapRowDto home in matching.Skip(start).Take(PageSize))
+                        {
+                            <tr data-home-id="@home.HomeId" class="@(home.HomeId == SelectedHome ? "selected-home" : "")">
+                                <td><button class="row-link" type="button" aria-current="@(home.HomeId == SelectedHome ? "true" : "false")"
+                                            @onclick="() => OnHomeSelected.InvokeAsync(home.HomeId)">Home @home.HomeId</button></td>
+                                <td>@(home.NetLoadKw?.ToString("F2") ?? "—")</td>
+                                <td>@(home.Measured ? "Meter" : home.NetLoadKw.HasValue ? "Estimate" : "Unknown")</td>
+                                <td>@(home.UnderDispatch ? "Active" : "—")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                <div class="controls-row">
+                    <button type="button" disabled="@(start == 0)" @onclick="() => _page = (start / PageSize) - 1">Previous</button>
+                    <span>@(matching.Length == 0 ? 0 : start + 1)–@Math.Min(start + PageSize, matching.Length) of @matching.Length</span>
+                    <button type="button" disabled="@(start + PageSize >= matching.Length)" @onclick="() => _page = (start / PageSize) + 1">Next</button>
+                </div>
+            </div>
+            <div>
+                @if (SelectedHome is null)
+                {
+                    <h3>Home details</h3>
+                    <p class="empty">Select a home on the map or in the list.</p>
+                }
+                else if (Detail?.Home.HomeId != SelectedHome)
+                {
+                    <h3>Home @SelectedHome</h3>
+                    <p class="empty">Waiting for home details…</p>
+                }
+                else
+                {
+                    <h3>Home @Detail.Home.HomeId</h3>
+                    <p class="caption">Home snapshot at sim second @Detail.SimTimeSeconds</p>
+                    <dl class="home-detail">
+                        <dt>Substation</dt><dd>@Detail.SubstationId</dd>
+                        <dt>Transformer</dt><dd>@Detail.TransformerId</dd>
+                        <dt>Net load</dt><dd>@(Detail.Home.NetLoadKw?.ToString("F2") ?? "—") kW</dd>
+                        <dt>Meter interval end</dt><dd>@(Detail.MeterEndSeconds?.ToString() ?? "—")</dd>
+                    </dl>
+                    @foreach (HomeDeviceDetailDto device in Detail.Devices)
+                    {
+                        <div class="device-card">
+                            <strong>@device.Kind · @device.DeviceId</strong>
+                            <span>@(device.Enrolled ? "Enrolled" : "Not enrolled")</span>
+                            <dl>
+                                <dt>Power</dt><dd>@(device.Reading?.LastPowerKw.ToString("F2") ?? "—") kW</dd>
+                                <dt>Draw/export rating</dt><dd>@device.MaxChargeKw.ToString("F2") / @device.MaxDischargeKw.ToString("F2") kW</dd>
+                                <dt>Capacity</dt><dd>@device.CapacityKwh.ToString("F2") kWh</dd>
+                                @if (device.Kind is "Battery" or "EvCharger")
+                                {
+                                    <dt>Charge</dt><dd>@(device.Reading is null ? "—" : device.Reading.LastStateOfChargeFraction.ToString("P0"))</dd>
+                                }
+                                @if (device.Kind is "HeatPump" or "WaterHeater")
+                                {
+                                    <dt>Temperature</dt><dd>@(device.Reading?.LastTemperatureC.ToString("F1") ?? "—") °C</dd>
+                                }
+                                <dt>Last reading</dt><dd>@(device.Reading?.LastSimTimeSeconds.ToString() ?? "—") s</dd>
+                                <dt>Confidence</dt><dd>@(device.Reading?.Confidence.ToString("P0") ?? "—")</dd>
+                                <dt>Dispatch</dt><dd>@(device.Reading is null ? "—" : device.Reading.UnderDispatch ? "Active" : "Idle")</dd>
+                            </dl>
+                            @if (device.EligibilityReasons.Count > 0)
+                            {
+                                <p class="caption">@string.Join(", ", device.EligibilityReasons)</p>
+                            }
+                        </div>
+                    }
+                    @if (Detail.Devices.Count == 0)
+                    {
+                        <p class="empty">No devices registered for this home.</p>
+                    }
+                }
+            </div>
+        </div>
+    }
+</section>
+
+@code {
+    private const int PageSize = 25;
+    private int _page;
+    private string _search = "";
+    private uint? _previousSelection;
+    private uint _previousCircuit;
+    private bool _locateSelection;
+
+    [Parameter] public uint CircuitId { get; set; }
+    [Parameter] public HomeMapResponseDto? Homes { get; set; }
+    [Parameter] public uint? SelectedHome { get; set; }
+    [Parameter] public HomeDetailDto? Detail { get; set; }
+    [Parameter] public EventCallback<uint> OnHomeSelected { get; set; }
+    [Parameter] public EventCallback OnClear { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (_previousCircuit != CircuitId || _previousSelection != SelectedHome)
+        {
+            _previousCircuit = CircuitId;
+            _previousSelection = SelectedHome;
+            _search = "";
+            _page = 0;
+            _locateSelection = SelectedHome.HasValue;
+        }
+
+        if (_locateSelection && Homes is not null)
+        {
+            int index = Homes.Homes.ToList().FindIndex(home => home.HomeId == SelectedHome);
+            if (index >= 0)
+            {
+                _page = index / PageSize;
+                _locateSelection = false;
+            }
+        }
+    }
+
+    private void ResetPage() => _page = 0;
+}

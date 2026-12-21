@@ -68,7 +68,7 @@ public sealed class MapResponsivenessTests
                     const points = [];
                     for (let i = 0; i < pointCount; i++) {
                         points.push({
-                            deviceId: i,
+                            homeId: i,
                             circuitId: i % 200,
                             x: (i % 316) / 316,
                             y: Math.floor(i / 316) / 316,

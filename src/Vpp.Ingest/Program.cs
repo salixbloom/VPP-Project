@@ -111,9 +111,14 @@ app.MapGet("/stats", (IngestState state) => Results.Json(state.Snapshot()));
 app.MapGet("/fleet", (FleetState fleet, ClockTracker clock) =>
     Results.Json(fleet.AllSnapshots(clock.SimTimeSeconds)));
 
-app.MapGet("/home-map", (DeviceRegistry registry, FleetState fleet, HomeMapState meters,
+app.MapGet("/home-map", (uint? circuitId, DeviceRegistry registry, FleetState fleet, HomeMapState meters,
     CircuitConstraintTracker constraints, RulesProfile profile, ClockTracker clock) =>
-    Results.Json(HomeMapProjection.Build(registry, fleet, meters, constraints, profile, clock.SimTimeSeconds)));
+    Results.Json(HomeMapProjection.Build(registry, fleet, meters, constraints, profile, clock.SimTimeSeconds, circuitId)));
+
+app.MapGet("/homes/{homeId}", (uint homeId, DeviceRegistry registry, FleetState fleet, HomeMapState meters,
+    CircuitConstraintTracker constraints, RulesProfile profile, ClockTracker clock) =>
+    HomeMapProjection.Describe(homeId, registry, fleet, meters, constraints, profile, clock.SimTimeSeconds) is { } detail
+        ? Results.Json(detail) : Results.NotFound());
 
 // PLAN-phase2.md 2.4: every device against the active rules profile, right now.
 app.MapGet("/eligibility", (EligibilityEngine engine, ClockTracker clock, RulesProfile profile) =>

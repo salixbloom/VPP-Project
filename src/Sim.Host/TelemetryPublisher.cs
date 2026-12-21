@@ -163,15 +163,14 @@ internal sealed partial class TelemetryPublisher : BackgroundService
                         subscribed = true;
                     }
 
-                    if (_control.TakeHeatSpikeRequest())
+                    if (_control.TakeWeatherRequest() is { } adjustment)
                     {
-                        city.InjectHeatSpike();
+                        city.ApplyWeather(adjustment);
                     }
 
-                    _control.ReportHeatSpikeEnd(city.HeatSpikeEndSeconds > city.State.SimTimeSeconds
-                        ? city.HeatSpikeEndSeconds : -1);
                     await city.StepAndPublishAsync(Send, RecordPublished, Activity, stoppingToken,
                         _control.CommsOutage, _control.SpeedMultiplier).ConfigureAwait(false);
+                    _control.ReportWeather(city.WeatherStatus());
                 }
                 catch (Exception exception) when (exception is IOException or MqttCommunicationException)
                 {

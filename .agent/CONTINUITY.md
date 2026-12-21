@@ -3,6 +3,11 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
+**Latest handoff — 2026-12-21T07:53Z [TOOL]:** Supersedes the previous Phase 4 handoff. Claude merged the live-data/control fixes in PR #49 (`0021402`) and the 75,000-home scenario in PR #50 (`8e33e93`). The Claude project-memory directory was empty, and his latest transcript requested circuit zoom, linked home selection, granular details, and more weather controls. Decision 0075 implements those changes on `feature/dashboard-interaction`, cut from `origin/develop` at `8e33e93`, in `C:/Users/bloom/.codex/worktrees/dashboard-interaction/VPP`. The default 75k scenario retains unpaced execution; the browser starts it at 1x for interaction. Checkpoint v3 preserves custom weather and reads active v2 heat events and v1 snapshots.
+
+- [OUTCOMES] 2026-12-21T07:53Z [TOOL] Locked restore and Release build succeeded with 0 warnings/errors; format passed. Core 987 passed, one deliberate golden-regeneration skip; 69 Sim.Host tests passed after adding active v2 coverage; Integration 37/37, EndToEnd 3/3, browser/load 7/7. Final targeted 100k WebGL test passed. Real AppHost browser acceptance passed at 75,000 synthetic homes (all metered at t=333) and 97,446 validated Spokane homes (all metered at t=328), including custom weather, circuit and home selection, zoom/reset and stored-reading replay. Browser logs and screenshots are under `artifacts/dashboard-interaction`. Initial bUnit tab-event race and percent formatting assertion were corrected and rerun.
+- [PLANS] 2026-12-21T07:53Z [CODE] Phase 4 remains open for live forecast/actual, live market settlement and replay of those views, and dispatch throughput under dashboard load. Phase 5 has not started. Feature changes are local, with remote CI and merge pending.
+
 **Current state:** **PLAN.md Phase 0 and Phase 1 are COMPLETE. Phase 2 steps 2.0-2.7 are COMPLETE
 and merged to `develop`**, currently at `30f46b6` (PR #37). In order: 2.0 rules (`Vpp.Rules`,
 decision [0052](../docs/decisions/0052-enacted-baaja-2108.md)) via PR #30; 2.1 ingest

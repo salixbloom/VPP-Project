@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Aspire.Hosting.Testing;
 using EndToEnd.Tests;
 using Microsoft.Playwright;
@@ -14,7 +16,9 @@ public sealed class ConfiguredCityFixture : IAsyncLifetime
     private AppHostFixture? _host;
 
     internal int ExpectedHomes { get; private set; }
-    internal bool IsFileCity { get; private set; }
+    internal bool RequireMeteredMap { get; private set; }
+    internal float OutdoorC { get; private set; } = 22;
+    internal float SolarIrradiance { get; private set; }
     internal AppHostFixture Host => _host ?? throw new InvalidOperationException("City fixture is not initialized.");
 
     public async ValueTask InitializeAsync()
@@ -22,7 +26,19 @@ public sealed class ConfiguredCityFixture : IAsyncLifetime
         _scenarioPath = Path.GetTempFileName();
         string? path = Environment.GetEnvironmentVariable("VPP_DASHBOARD_CITY_PATH");
         object scenario;
-        if (string.IsNullOrWhiteSpace(path))
+        string? scenarioPath = Environment.GetEnvironmentVariable("VPP_DASHBOARD_SCENARIO_PATH");
+        if (!string.IsNullOrWhiteSpace(scenarioPath))
+        {
+            JsonNode configured = JsonNode.Parse(await File.ReadAllTextAsync(scenarioPath, TestContext.Current.CancellationToken))!;
+            ExpectedHomes = configured["syntheticCity"]!["homeCount"]!.GetValue<int>();
+            OutdoorC = configured["weather"]!["outdoorC"]!.GetValue<float>();
+            SolarIrradiance = configured["weather"]!["irradianceWPerM2"]?.GetValue<float>() ?? 0;
+            // Keep the city responsive to interactive controls during browser acceptance.
+            configured["speed"] = 1;
+            RequireMeteredMap = true;
+            scenario = configured;
+        }
+        else if (string.IsNullOrWhiteSpace(path))
         {
             ExpectedHomes = 6;
             scenario = new
@@ -41,7 +57,7 @@ public sealed class ConfiguredCityFixture : IAsyncLifetime
         }
         else
         {
-            IsFileCity = true;
+            RequireMeteredMap = true;
             string cityPath = Path.GetFullPath(path);
             ExpectedHomes = CityFile.ReadFile(cityPath).HomeCount;
             string sibling = Path.Combine(Path.GetDirectoryName(cityPath)!, "grid.csv");
@@ -112,9 +128,9 @@ public sealed class ConfiguredCityTests(ConfiguredCityFixture city, BrowserFixtu
                 """,
                 city.ExpectedHomes, new() { Timeout = 120_000 });
             await Expect(page.Locator("#fleet-map")).ToBeVisibleAsync();
-            if (city.IsFileCity)
+            if (city.RequireMeteredMap)
             {
-                // The real city acceptance also crosses a complete five-minute settlement
+                // Large-city acceptance also crosses a complete five-minute settlement
                 // interval and verifies measured net load reaches the map for every home.
                 await page.GetByRole(AriaRole.Button, new() { Name = "5x", Exact = true }).ClickAsync();
                 await Expect(page.Locator("section[aria-label=Controls]")).ToContainTextAsync("speed 5.0x");
@@ -123,11 +139,55 @@ public sealed class ConfiguredCityTests(ConfiguredCityFixture city, BrowserFixtu
                     city.ExpectedHomes, new() { Timeout = 480_000 });
             }
 
+            // Exercise the controls against actual simulation weather telemetry.
+            await page.GetByLabel("Temperature change (°C)").FillAsync("-5");
+            await page.GetByLabel("Sunlight (%)").FillAsync("25");
+            await page.GetByLabel("Duration (sim minutes)").FillAsync("5");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Apply weather adjustment" }).ClickAsync();
+            ILocator controls = page.Locator("section[aria-label=Controls]");
+            await Expect(controls).ToContainTextAsync("-5.0 °C · 25% sun", new() { Timeout = 60_000 });
+            await Expect(controls).ToContainTextAsync($"{city.OutdoorC - 5:F1} °C");
+            await Expect(controls).ToContainTextAsync($"{city.SolarIrradiance * 0.25f:F0} W/m²");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Clear weather adjustment" }).ClickAsync();
+            await Expect(controls).ToContainTextAsync("0.0 °C · 100% sun", new() { Timeout = 60_000 });
+            await Expect(controls).ToContainTextAsync($"{city.OutdoorC:F1} °C");
+
+            // Select a sector, click a live home point, then select a different
+            // home through the linked fleet list.
+            ILocator circuit = page.Locator("#fleet-map-circuit");
+            string circuitId = await circuit.Locator("option").Nth(1).GetAttributeAsync("value")
+                ?? throw new InvalidOperationException("No circuit in live map.");
+            await circuit.SelectOptionAsync(circuitId);
+            ILocator fleet = page.Locator("section[aria-label=Fleet]");
+            await Expect(fleet.GetByRole(AriaRole.Heading, new() { Name = $"Circuit {circuitId}", Exact = true })).ToBeVisibleAsync();
+            ILocator rows = fleet.Locator("tr[data-home-id]");
+            await Expect(rows.First).ToBeVisibleAsync(new() { Timeout = 60_000 });
+            string firstId = await rows.First.GetAttributeAsync("data-home-id") ?? throw new InvalidOperationException("No first home.");
+            float[] coordinates = await page.EvaluateAsync<float[]>(
+                "id => { const p = window.__fleetMapScreenPointForTest(id); return [p.x, p.y]; }",
+                uint.Parse(firstId, CultureInfo.InvariantCulture));
+            await page.Locator("#fleet-map").ClickAsync(new() { Position = new Position { X = coordinates[0], Y = coordinates[1] } });
+            await Expect(fleet.Locator("tr.selected-home")).ToHaveAttributeAsync("data-home-id", firstId);
+            await Expect(fleet).ToContainTextAsync("Transformer", new() { Timeout = 60_000 });
+            string secondId = await rows.Nth(1).GetAttributeAsync("data-home-id") ?? throw new InvalidOperationException("No second home.");
+            await rows.Nth(1).GetByRole(AriaRole.Button).ClickAsync();
+            await Expect(fleet.Locator("tr.selected-home")).ToHaveAttributeAsync("data-home-id", secondId);
+            ILocator selection = page.Locator("#fleet-map-selection");
+            await Expect(selection).ToContainTextAsync($"Home {secondId}");
+            await Expect(page.Locator("#fleet-map")).ToHaveAttributeAsync("data-selected-home", secondId);
+            string beforeZoom = await selection.InnerTextAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Zoom in", Exact = true }).ClickAsync();
+            await Expect(selection).Not.ToHaveTextAsync(beforeZoom);
+            await page.GetByRole(AriaRole.Button, new() { Name = "Zoom out", Exact = true }).ClickAsync();
+            await Expect(selection).ToHaveTextAsync(beforeZoom);
+
             if (Environment.GetEnvironmentVariable("VPP_DASHBOARD_SCREENSHOT") is { Length: > 0 } screenshot)
             {
                 await page.ScreenshotAsync(new() { Path = screenshot, FullPage = true });
             }
 
+            await page.GetByRole(AriaRole.Button, new() { Name = "Reset map", Exact = true }).ClickAsync();
+            await Expect(selection).ToContainTextAsync("City overview");
             await page.GetByRole(AriaRole.Tab, new() { Name = "Replay", Exact = true }).ClickAsync();
             await Expect(page.Locator("section[aria-label=Replay]")).ToContainTextAsync("Stored sim seconds",
                 new() { Timeout = 60_000 });
