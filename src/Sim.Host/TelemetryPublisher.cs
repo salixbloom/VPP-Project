@@ -4,6 +4,7 @@ using System.Diagnostics.Metrics;
 using System.Text;
 using Contracts;
 using Contracts.V1;
+using Google.Protobuf;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -98,6 +99,12 @@ internal sealed partial class TelemetryPublisher : BackgroundService
         else
         {
             city.Metrics = _metrics;
+            _control.InitializeSpeed(city.DefaultSpeed);
+            if (city.SupportsHeatSpike)
+            {
+                _control.EnableHeatSpike();
+            }
+
             LogCityMode(city.Engine, city.HasGrid);
             await PublishCityAsync(city, client, options, host, port, stoppingToken).ConfigureAwait(false);
         }
@@ -118,16 +125,23 @@ internal sealed partial class TelemetryPublisher : BackgroundService
         string host, int port, CancellationToken stoppingToken)
     {
         client.ApplicationMessageReceivedAsync += args => HandleDispatchAsync(city, args.ApplicationMessage);
-        using PeriodicTimer? timer = city.CreateTimer(TimeProvider.System);
         bool subscribed = false;
+        MqttApplicationMessage registryMessage = BuildRegistryMessage(CityRegistry.Build(city.State.City, city.RunId));
 
         async Task Send(MqttApplicationMessage message, CancellationToken token) =>
             await RatedGridRun.PublishAsync(client, message, token).ConfigureAwait(false);
 
         try
         {
-            do
+            while (!city.Finished && !stoppingToken.IsCancellationRequested)
             {
+                if (_control.Paused)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(200), stoppingToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                long started = Stopwatch.GetTimestamp();
                 try
                 {
                     if (!client.IsConnected)
@@ -138,6 +152,7 @@ internal sealed partial class TelemetryPublisher : BackgroundService
 
                     if (!subscribed)
                     {
+                        await RatedGridRun.PublishAsync(client, registryMessage, stoppingToken).ConfigureAwait(false);
                         MqttClientSubscribeResult result = await client.SubscribeAsync(CreateDispatchSubscription(), stoppingToken)
                             .ConfigureAwait(false);
                         if (result.Items.Count != 1 || result.Items.Single().ResultCode != MqttClientSubscribeResultCode.GrantedQoS1)
@@ -148,20 +163,32 @@ internal sealed partial class TelemetryPublisher : BackgroundService
                         subscribed = true;
                     }
 
-                    await city.StepAndPublishAsync(Send, RecordPublished, Activity, stoppingToken).ConfigureAwait(false);
+                    if (_control.TakeHeatSpikeRequest())
+                    {
+                        city.InjectHeatSpike();
+                    }
+
+                    _control.ReportHeatSpikeEnd(city.HeatSpikeEndSeconds > city.State.SimTimeSeconds
+                        ? city.HeatSpikeEndSeconds : -1);
+                    await city.StepAndPublishAsync(Send, RecordPublished, Activity, stoppingToken,
+                        _control.CommsOutage, _control.SpeedMultiplier).ConfigureAwait(false);
                 }
                 catch (Exception exception) when (exception is IOException or MqttCommunicationException)
                 {
                     LogRetryPending(_lag.Snapshot().PendingMessages, exception);
-                    if (timer is null)
+                    await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken).ConfigureAwait(false);
+                }
+
+                double speed = _control.SpeedMultiplier;
+                if (speed > 0 && !city.Finished)
+                {
+                    TimeSpan remaining = TimeSpan.FromSeconds(1 / speed) - Stopwatch.GetElapsedTime(started);
+                    if (remaining > TimeSpan.Zero)
                     {
-                        await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken).ConfigureAwait(false);
+                        await Task.Delay(remaining, stoppingToken).ConfigureAwait(false);
                     }
                 }
             }
-            while (!city.Finished && (timer is null
-                ? !stoppingToken.IsCancellationRequested
-                : await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false)));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -183,6 +210,11 @@ internal sealed partial class TelemetryPublisher : BackgroundService
 
     private Task HandleDispatchAsync(CityRun city, MqttApplicationMessage message)
     {
+        if (_control.CommsOutage)
+        {
+            return Task.CompletedTask;
+        }
+
         if (message.Retain || !MessageSerializer.TryParse(DispatchCommand.Parser, message.Payload.ToArray(), out DispatchCommand? command)
             || command is null || !city.QueueCommand(message.Topic, command))
         {
@@ -202,6 +234,13 @@ internal sealed partial class TelemetryPublisher : BackgroundService
     {
         string topic = Topics.Telemetry(CircuitId);
         LogPublishing(topic, intervalSeconds);
+
+        // Decision 0072: the stub's two fake devices were never registered, so Vpp.Fleet's
+        // DeviceRegistry stayed permanently empty and every registry-gated view (pooling,
+        // eligibility, the dashboard's Fleet/Pools table and most of its map) showed nothing no
+        // matter how long the stub ran. Retained, because RegistrySubscriber subscribes after
+        // connecting and Aspire does not order that connection ahead of this publish.
+        await PublishRegistryAsync(client, stoppingToken).ConfigureAwait(false);
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -238,7 +277,8 @@ internal sealed partial class TelemetryPublisher : BackgroundService
 
                 MqttApplicationMessageBuilder messageBuilder = new MqttApplicationMessageBuilder()
                     .WithTopic(topic)
-                    .WithPayload(payload);
+                    .WithPayload(payload)
+                    .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce);
 
                 // Attach the trace context so ingest can continue this trace rather than start
                 // its own. MQTT carries nothing like HTTP's traceparent header by itself.
@@ -253,11 +293,23 @@ internal sealed partial class TelemetryPublisher : BackgroundService
                         field.Key, new ReadOnlyMemory<byte>(Encoding.ASCII.GetBytes(field.Value)));
                 }
 
-                await client.PublishAsync(messageBuilder.Build(), stoppingToken)
-                    .ConfigureAwait(false);
+                await RatedGridRun.PublishAsync(client, messageBuilder.Build(), stoppingToken).ConfigureAwait(false);
 
                 RecordPublished(batch, activity);
                 LogPublished(batch.Sequence, batch.CircuitId, batch.SimTimeSeconds);
+                double speed = _control.SpeedMultiplier;
+                ClockState clock = new()
+                {
+                    RunId = 1,
+                    SimTimeSeconds = batch.SimTimeSeconds,
+                    Mode = speed == 1 ? ClockMode.RealTime : ClockMode.Scaled,
+                    SpeedMultiplier = speed,
+                };
+                await RatedGridRun.PublishAsync(client, new MqttApplicationMessageBuilder()
+                    .WithTopic(Topics.Clock)
+                    .WithPayload(Serialize(clock))
+                    .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)
+                    .Build(), stoppingToken).ConfigureAwait(false);
             }
 
             try
@@ -284,9 +336,9 @@ internal sealed partial class TelemetryPublisher : BackgroundService
     /// (PLAN.md 1.11), not at the MQTT boundary.
     /// </para>
     /// </summary>
-    private static byte[] Serialize(TelemetryBatch batch)
+    private static byte[] Serialize(IMessage message)
     {
-        using PooledMessage pooled = MessageSerializer.Serialize(batch);
+        using PooledMessage pooled = MessageSerializer.Serialize(message);
         return pooled.Span.ToArray();
     }
 
@@ -317,6 +369,78 @@ internal sealed partial class TelemetryPublisher : BackgroundService
             }
         }
     }
+
+    /// <summary>
+    /// Registers the stub's two fake devices once, before any telemetry: a facility nothing has a
+    /// registry entry for has no eligibility answer at all (decision 0056), not a false one, so
+    /// without this the dashboard's Fleet/Pools table and map stay empty regardless of how long
+    /// the stub runs or which rules profile is active.
+    /// <para>
+    /// Device 1 is registered as a real <see cref="DeviceKind.Battery"/> - large enough
+    /// (<see cref="StubBatteryMaxDischargeKw"/>) to clear <c>RtoBaaja2108</c>'s own
+    /// <c>MinimumFacilityKw</c> (5 kW) - so it can actually become eligible under that profile.
+    /// Device 2 is registered honestly as <see cref="DeviceKind.SolarPv"/>, matching what its
+    /// reading already represents (decision 0001: it exports); standalone solar can never pass
+    /// <c>FacilitySnapshot.DispatchableOnSignal</c> today regardless of profile (decision 0056's
+    /// own documented modelling gap), so it is correctly, not accidentally, never eligible. Two
+    /// facilities is still below <c>RtoBaaja2108</c>'s <c>MinimumAggregationFacilities</c> (2) once
+    /// device 2 is excluded, so the pool that results is real but correctly not poolable - an
+    /// honest answer, not a demo number inflated to look busier than two fake devices are.
+    /// </para>
+    /// </summary>
+    private const float StubBatteryMaxDischargeKw = 5.5f;
+
+    private static async Task PublishRegistryAsync(IMqttClient client, CancellationToken stoppingToken)
+    {
+        var registry = new Registry
+        {
+            RunId = 1,
+            Homes =
+            {
+                new HomeInfo { HomeId = 1, TransformerId = 1, CircuitId = CircuitId, SubstationId = 1 },
+                new HomeInfo { HomeId = 2, TransformerId = 1, CircuitId = CircuitId, SubstationId = 1 },
+            },
+            Devices =
+            {
+                new DeviceInfo
+                {
+                    DeviceId = 1,
+                    HomeId = 1,
+                    Kind = DeviceKind.Battery,
+                    MaxChargeKw = StubBatteryMaxDischargeKw,
+                    MaxDischargeKw = StubBatteryMaxDischargeKw,
+                    CapacityKwh = 13.5,
+                    ReserveFloorFraction = 0.1f,
+                    Enrolled = true,
+                    MaxEventsPerDay = 0,
+                    MaxEventDurationSeconds = 14_400,
+                },
+                new DeviceInfo
+                {
+                    DeviceId = 2,
+                    HomeId = 2,
+                    Kind = DeviceKind.SolarPv,
+                    MaxChargeKw = 0f,
+                    MaxDischargeKw = 2.25f,
+                    CapacityKwh = 0,
+                    ReserveFloorFraction = 0f,
+                    Enrolled = true,
+                    MaxEventsPerDay = 0,
+                    MaxEventDurationSeconds = 0,
+                },
+            },
+        };
+
+        await RatedGridRun.PublishAsync(client, BuildRegistryMessage(registry), stoppingToken).ConfigureAwait(false);
+    }
+
+    private static MqttApplicationMessage BuildRegistryMessage(Registry registry) =>
+        new MqttApplicationMessageBuilder()
+            .WithTopic(Topics.Registry)
+            .WithPayload(Serialize(registry))
+            .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)
+            .WithRetainFlag(true)
+            .Build();
 
     private TelemetryBatch NextBatch(int intervalSeconds)
     {

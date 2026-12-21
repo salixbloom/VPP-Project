@@ -5,7 +5,23 @@
     <h2>Fleet</h2>
     @if (Pools.Count == 0)
     {
-        <p class="empty">No circuits reporting yet.</p>
+        <p class="empty">
+            @if (Devices.Count == 0)
+            {
+                <text>No circuits reporting yet.</text>
+            }
+            else
+            {
+                <text>
+                    @Devices.Count device(s) seen, but none are eligible for wholesale-market
+                    pooling under the active rules profile. Pooling only applies under
+                    <code>RtoBaaja2108</code> - Spokane's real-world default,
+                    <code>SpokaneToday</code>, pays a flat rate and never pools devices for the
+                    wholesale market at all, so an empty table here is expected under it, not
+                    broken.
+                </text>
+            }
+        </p>
     }
     else
     {
@@ -34,18 +50,22 @@
     }
     else
     {
-        uint[] eligibleIds = [.. Eligibility.Where(e => e.IsEligible).Select(e => e.DeviceId)];
+        HashSet<uint> eligibleIds = [.. Eligibility.Where(e => e.IsEligible).Select(e => e.DeviceId)];
+        int start = Math.Min(_page * PageSize, ((Devices.Count - 1) / PageSize) * PageSize);
+        <p>@Devices.Count devices · @eligibleIds.Count eligible</p>
         <table>
             <thead>
-                <tr><th>Device</th><th>Power (kW)</th><th>SoC</th><th>Confidence</th><th>Eligible</th></tr>
+                <tr><th>Device</th><th>Power (kW)</th><th>Available export (kW)</th><th>Available draw (kW)</th><th>SoC</th><th>Confidence</th><th>Eligible</th></tr>
             </thead>
             <tbody>
-                @foreach (DeviceSnapshotDto device in Devices.OrderBy(d => d.DeviceId))
+                @foreach (DeviceSnapshotDto device in Devices.OrderBy(d => d.DeviceId).Skip(start).Take(PageSize))
                 {
                     bool isEligible = eligibleIds.Contains(device.DeviceId);
                     <tr class="@(isEligible ? "" : "stale")">
                         <td>@device.DeviceId</td>
                         <td>@device.LastPowerKw.ToString("F2")</td>
+                        <td>@device.AvailableDischargeKw.ToString("F2")</td>
+                        <td>@device.AvailableChargeKw.ToString("F2")</td>
                         <td>@((device.LastStateOfChargeFraction * 100).ToString("F0"))%</td>
                         <td>@((device.Confidence * 100).ToString("F0"))%</td>
                         <td>@(isEligible ? "Yes" : "No")</td>
@@ -53,10 +73,18 @@
                 }
             </tbody>
         </table>
+        <div class="controls-row">
+            <button type="button" disabled="@(start == 0)" @onclick="() => _page = (start / PageSize) - 1">Previous</button>
+            <span>@(start + 1)–@Math.Min(start + PageSize, Devices.Count) of @Devices.Count</span>
+            <button type="button" disabled="@(start + PageSize >= Devices.Count)" @onclick="() => _page = (start / PageSize) + 1">Next</button>
+        </div>
     }
 </section>
 
 @code {
+    private const int PageSize = 100;
+    private int _page;
+
     [Parameter, EditorRequired]
     public IReadOnlyList<DeviceSnapshotDto> Devices { get; set; } = [];
 

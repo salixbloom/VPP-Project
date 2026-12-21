@@ -5,7 +5,13 @@
     <h2>Money</h2>
     @if (Entries.Count == 0)
     {
-        <p class="empty">No settlement entries yet.</p>
+        <p class="empty">
+            No settlement entries yet. Expected under the stub telemetry publisher: settlement
+            (<code>Vpp.ClosedLoop.ClosedLoopOrchestrator</code>, decision 0068) runs in tests, not
+            continuously against the live stack yet; a live <code>Market.Sim</code> host that
+            actually calls it on a schedule and writes real ledger rows is a distinct, larger
+            increment decision 0068 named rather than attempted.
+        </p>
     }
     else
     {

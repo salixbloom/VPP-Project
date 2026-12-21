@@ -36,13 +36,18 @@ public sealed record ClosedLoopFiringDto(
     uint DurationSeconds,
     bool Attempted,
     string? RefusalReason,
-    float? AchievedKw);
+    float? AchievedKw,
+    float? AcceptedKw = null,
+    int IssuedCount = 0,
+    int AcknowledgedCount = 0);
 
 public sealed record IngestStatsDto(long Batches, long Readings, IReadOnlyList<CircuitStatsDto> Circuits);
 
 public sealed record CircuitStatsDto(uint CircuitId, long Batches, ulong LastSequence, long LastSimTimeSeconds);
 
 public sealed record PublishStatsDto(long Batches, ulong LastSequence);
+public sealed record PublishLagDto(int PendingMessages, double OldestPendingSeconds,
+    double LastAcknowledgementSeconds, double MaximumAcknowledgementSeconds);
 
 public sealed record LedgerEntryDto(
     uint DeviceId, string Service, long IntervalStartSeconds, uint IntervalDurationSeconds,
@@ -54,4 +59,12 @@ public sealed record LedgerEntryDto(
 public sealed record HistoricalReadingDto(
     uint DeviceId, uint CircuitId, long SimTimeSeconds, float PowerKw, float StateOfChargeFraction);
 
-public sealed record SimControlStatusDto(bool Paused, bool CommsOutage, double SpeedMultiplier);
+public sealed record HistoryRangeDto(long FirstSimTimeSeconds, long LastSimTimeSeconds);
+
+public sealed record SimControlStatusDto(bool Paused, bool CommsOutage, double SpeedMultiplier,
+    bool HeatSpikeSupported = false, bool HeatSpikePending = false, long HeatSpikeEndSeconds = -1);
+
+public sealed record HomeMapRowDto(uint HomeId, uint CircuitId, float? NetLoadKw, bool Measured,
+    bool Eligible, bool UnderDispatch, bool CircuitConstrained);
+
+public sealed record HomeMapResponseDto(long SimTimeSeconds, IReadOnlyList<HomeMapRowDto> Homes);

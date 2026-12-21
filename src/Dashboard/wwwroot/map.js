@@ -10,16 +10,23 @@ let program = null;
 let positionBuffer = null;
 let colorBuffer = null;
 let pointCount = 0;
+let dataPointCount = 0;
+let measuredPointCount = 0;
+let latestSnapshot = null;
+let colorMode = "load";
+let modeSelect = null;
+let status = null;
 
 const VERTEX_SHADER = `#version 300 es
   layout(location = 0) in vec2 a_position;
   layout(location = 1) in vec3 a_color;
+  uniform float u_pointSize;
   out vec3 v_color;
   void main() {
     // a_position is in [0, 1] x [0, 1]; clip space is [-1, 1] with Y flipped.
     vec2 clip = a_position * 2.0 - 1.0;
     gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
-    gl_PointSize = 6.0;
+    gl_PointSize = u_pointSize;
     v_color = a_color;
   }
 `;
@@ -69,14 +76,21 @@ function initGl(canvasId) {
   gl.clearColor(0.08, 0.08, 0.1, 1.0);
 }
 
-// Net load sign follows decision 0001: positive draws from the grid, negative exports. A
-// constrained circuit's points render red regardless of load; an ineligible device renders dim.
+// Positive draws from the grid, negative exports (decision 0001).
 function colorFor(point) {
-  if (point.circuitConstrained) {
-    return [0.85, 0.2, 0.2];
+  if (colorMode === "stress") {
+    return point.circuitConstrained ? [0.9, 0.25, 0.25] : [0.25, 0.65, 0.85];
   }
 
-  if (!point.eligible) {
+  if (colorMode === "dispatch") {
+    if (point.underDispatch) {
+      return [0.95, 0.65, 0.2];
+    }
+
+    return point.eligible ? [0.25, 0.75, 0.65] : [0.35, 0.35, 0.35];
+  }
+
+  if (point.netLoadKw == null) {
     return [0.35, 0.35, 0.35];
   }
 
@@ -94,11 +108,20 @@ function render(snapshot) {
   }
 
   const points = snapshot.points || [];
+  latestSnapshot = snapshot;
   pointCount = points.length;
+  dataPointCount = 0;
+  measuredPointCount = 0;
   const positions = new Float32Array(pointCount * 2);
   const colors = new Float32Array(pointCount * 3);
   for (let i = 0; i < pointCount; i++) {
     const point = points[i];
+    if (point.netLoadKw != null) {
+      dataPointCount++;
+      if (point.measured) {
+        measuredPointCount++;
+      }
+    }
     positions[(i * 2) + 0] = point.x;
     positions[(i * 2) + 1] = point.y;
     const [r, g, b] = colorFor(point);
@@ -110,6 +133,8 @@ function render(snapshot) {
   gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.useProgram(program);
+  const pointSize = Math.min(6, Math.max(1, gl.canvas.width * 0.7 / Math.sqrt(Math.max(1, pointCount))));
+  gl.uniform1f(gl.getUniformLocation(program, "u_pointSize"), pointSize);
 
   gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
   gl.bufferData(gl.ARRAY_BUFFER, positions, gl.DYNAMIC_DRAW);
@@ -122,26 +147,54 @@ function render(snapshot) {
   gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
 
   gl.drawArrays(gl.POINTS, 0, pointCount);
+  if (status) {
+    status.textContent = `${pointCount.toLocaleString()} homes · ${measuredPointCount.toLocaleString()} metered · ${(dataPointCount - measuredPointCount).toLocaleString()} estimated · t=${snapshot.simTimeSeconds}s`;
+  }
 }
 
 export async function startFleetMap(canvasId, hubPath) {
-  initGl(canvasId);
-
-  connection = new signalR.HubConnectionBuilder()
-    .withUrl(hubPath)
-    .withAutomaticReconnect()
-    .build();
-
-  connection.on("mapUpdate", (snapshot) => render(snapshot));
+  status = document.getElementById("fleet-map-status");
+  modeSelect = document.getElementById("fleet-map-mode");
+  modeSelect?.addEventListener("change", changeMode);
 
   try {
+    initGl(canvasId);
+    if (!gl || !program) {
+      status.textContent = "WebGL2 is unavailable.";
+      return;
+    }
+
+    connection = new signalR.HubConnectionBuilder()
+      .withUrl(hubPath)
+      .withAutomaticReconnect()
+      .build();
+    connection.on("mapUpdate", (snapshot) => render(snapshot));
+    connection.onreconnecting(() => status.textContent = "Reconnecting to fleet data…");
+    connection.onclose(() => status.textContent = "Fleet data connection closed.");
     await connection.start();
   } catch (error) {
+    status.textContent = "Fleet data connection failed.";
     console.error("fleet-map: could not connect to the dashboard hub.", error);
   }
 }
 
+function changeMode() {
+  colorMode = modeSelect.value;
+  const legend = document.getElementById("fleet-map-legend");
+  if (legend) {
+    legend.textContent = colorMode === "dispatch"
+      ? "Under dispatch (amber) · Eligible (green) · Other (gray)"
+      : colorMode === "stress"
+        ? "Constrained (red) · Unconstrained (blue)"
+        : "Draw (blue-purple) · Export (green) · Unknown (gray)";
+  }
+  if (latestSnapshot) {
+    render(latestSnapshot);
+  }
+}
+
 export async function stopFleetMap() {
+  modeSelect?.removeEventListener("change", changeMode);
   if (connection) {
     await connection.stop();
     connection = null;
@@ -151,3 +204,6 @@ export async function stopFleetMap() {
 // Exposed for a Playwright/manual smoke test to render a known snapshot without a live hub.
 window.__fleetMapRenderForTest = render;
 window.__fleetMapPointCountForTest = () => pointCount;
+window.__fleetMapDataCountForTest = () => dataPointCount;
+window.__fleetMapMeasuredCountForTest = () => measuredPointCount;
+window.__fleetMapReadyForTest = () => !!(gl && program);

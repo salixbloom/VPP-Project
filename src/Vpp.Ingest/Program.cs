@@ -21,6 +21,8 @@ using Vpp.Rules;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults("vpp-ingest");
+builder.Services.AddSingleton(new IngestReadiness());
+builder.Services.AddHealthChecks().AddCheck<IngestReadiness>("mqtt-subscriptions");
 
 string telemetryDbConnectionString = builder.Configuration.GetConnectionString("telemetry")
     ?? throw new InvalidOperationException(
@@ -48,6 +50,7 @@ builder.Services.AddSingleton<IngestState>();
 builder.Services.AddSingleton<DeviceRegistry>();
 builder.Services.AddSingleton<ClockTracker>();
 builder.Services.AddSingleton<FleetState>();
+builder.Services.AddSingleton<HomeMapState>();
 
 // PLAN-phase2.md 2.3/2.6 (decision 0055): enrollment-term enforcement and the minimal
 // "deliver X kW" dispatcher that makes opt-out handling real.
@@ -108,6 +111,10 @@ app.MapGet("/stats", (IngestState state) => Results.Json(state.Snapshot()));
 app.MapGet("/fleet", (FleetState fleet, ClockTracker clock) =>
     Results.Json(fleet.AllSnapshots(clock.SimTimeSeconds)));
 
+app.MapGet("/home-map", (DeviceRegistry registry, FleetState fleet, HomeMapState meters,
+    CircuitConstraintTracker constraints, RulesProfile profile, ClockTracker clock) =>
+    Results.Json(HomeMapProjection.Build(registry, fleet, meters, constraints, profile, clock.SimTimeSeconds)));
+
 // PLAN-phase2.md 2.4: every device against the active rules profile, right now.
 app.MapGet("/eligibility", (EligibilityEngine engine, ClockTracker clock, RulesProfile profile) =>
     Results.Json(engine.EvaluateAll(clock.SimTimeSeconds, profile)
@@ -122,6 +129,9 @@ app.MapGet("/pools", (PoolingEngine engine, ClockTracker clock, RulesProfile pro
 
 // PLAN-phase2.md 4's replay view: every reading decision 0053 already stored durably, over a
 // sim-time window - the first thing that reads device_readings back rather than only writing it.
+app.MapGet("/history/range", async (ITelemetryHistoryReader reader, CancellationToken ct) =>
+    Results.Json(await reader.ReadRangeAsync(ct).ConfigureAwait(false)));
+
 app.MapGet("/history", async (
     long from, long to, ITelemetryHistoryReader reader, CancellationToken ct) =>
 {
@@ -162,12 +172,12 @@ app.MapPost("/dispatch/pool/{circuitId}", async (
 // PLAN-phase2.md 2.8 (decision 0060): what the closed-loop driver has fired so far, if one is
 // configured at all. Empty, not missing, when DISPATCH_SCHEDULE_PATH is unset - a caller should
 // not need to know whether the feature is active to ask about it.
-app.MapGet("/closed-loop", (IServiceProvider services) =>
+app.MapGet("/closed-loop", (IServiceProvider services, EventHistory history) =>
 {
     ClosedLoopDriver? driver = services.GetService<ClosedLoopDriver>();
     return Results.Json(driver is null
         ? []
-        : driver.History.Select(ClosedLoopFiringResponse.From).ToArray());
+        : driver.History.Select(firing => ClosedLoopFiringResponse.From(firing, history)).ToArray());
 });
 
 // Decision 0060: wired after Build() so the driver is only hooked up once DI has actually

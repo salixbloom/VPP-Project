@@ -6,6 +6,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MQTTnet;
 using MQTTnet.Formatter;
+using MQTTnet.Protocol;
 using Vpp.Fleet;
 
 namespace Vpp.Ingest;
@@ -24,13 +25,16 @@ internal sealed partial class ConstraintSubscriber : BackgroundService
     private readonly ILogger<ConstraintSubscriber> _logger;
     private readonly IConfiguration _config;
     private readonly CircuitConstraintTracker _constraints;
+    private readonly IngestReadiness? _readiness;
 
     public ConstraintSubscriber(
-        ILogger<ConstraintSubscriber> logger, IConfiguration config, CircuitConstraintTracker constraints)
+        ILogger<ConstraintSubscriber> logger, IConfiguration config, CircuitConstraintTracker constraints,
+        IngestReadiness? readiness = null)
     {
         _logger = logger;
         _config = config;
         _constraints = constraints;
+        _readiness = readiness;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -54,12 +58,13 @@ internal sealed partial class ConstraintSubscriber : BackgroundService
             client, options, host, port, LogConnected, LogBrokerNotReady, stoppingToken)
             .ConfigureAwait(false);
 
-        await client.SubscribeAsync(
+        MqttClientSubscribeResult subscription = await client.SubscribeAsync(
             new MqttClientSubscribeOptionsBuilder()
-                .WithTopicFilter(f => f.WithTopic(ConstraintsWildcard))
+                .WithTopicFilter(ConstraintsWildcard, MqttQualityOfServiceLevel.AtLeastOnce)
                 .Build(),
             stoppingToken).ConfigureAwait(false);
 
+        _readiness?.MarkSubscribed(ConstraintsWildcard, client, subscription);
         LogSubscribed(ConstraintsWildcard);
 
         try

@@ -44,7 +44,18 @@ app.MapPost("/control/speed", (double multiplier, SimControlState control) =>
 });
 app.MapPost("/control/comms-outage/start", (SimControlState control) => { control.StartCommsOutage(); return Results.Ok(); });
 app.MapPost("/control/comms-outage/end", (SimControlState control) => { control.EndCommsOutage(); return Results.Ok(); });
+app.MapPost("/control/heat-spike", (SimControlState control) => control.RequestHeatSpike()
+    ? Results.Ok()
+    : Results.BadRequest("Heat spike requires a configured city."));
 app.MapGet("/control", (SimControlState control) => Results.Json(
-    new { control.Paused, control.CommsOutage, control.SpeedMultiplier }));
+    new
+    {
+        control.Paused,
+        control.CommsOutage,
+        control.SpeedMultiplier,
+        control.HeatSpikeSupported,
+        control.HeatSpikePending,
+        control.HeatSpikeEndSeconds
+    }));
 
 await app.RunAsync().ConfigureAwait(false);

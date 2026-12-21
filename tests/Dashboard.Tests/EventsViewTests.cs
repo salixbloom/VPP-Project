@@ -24,7 +24,7 @@ public sealed class EventsViewTests : Bunit.BunitContext
     {
         ClosedLoopFiringDto[] firings =
         [
-            new ClosedLoopFiringDto(1, TriggerSimTimeSeconds: 100, TargetKw: 50f, DurationSeconds: 60, Attempted: true, RefusalReason: null, AchievedKw: 48f),
+            new ClosedLoopFiringDto(1, TriggerSimTimeSeconds: 100, TargetKw: 50f, DurationSeconds: 60, Attempted: true, RefusalReason: null, AchievedKw: 48f, AcceptedKw: 32f, IssuedCount: 4, AcknowledgedCount: 3),
             new ClosedLoopFiringDto(2, TriggerSimTimeSeconds: 300, TargetKw: 40f, DurationSeconds: 60, Attempted: false, RefusalReason: "circuit constrained", AchievedKw: null),
         ];
 
@@ -37,5 +37,7 @@ public sealed class EventsViewTests : Bunit.BunitContext
         rows.Count.ShouldBe(2);
         rows[0].TextContent.ShouldContain("300");
         rows[1].TextContent.ShouldContain("100");
+        rows[1].TextContent.ShouldContain("32.0");
+        rows[1].TextContent.ShouldContain("3 / 4");
     }
 }

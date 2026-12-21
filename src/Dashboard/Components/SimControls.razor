@@ -14,17 +14,30 @@
         {
             <span>@(Status.Paused ? "Paused" : "Running") · speed @Status.SpeedMultiplier.ToString("F1")x
                 @(Status.CommsOutage ? "· comms outage" : "")</span>
+            @if (Status.HeatSpikePending)
+            {
+                <span> · heat spike queued</span>
+            }
+            else if (Status.HeatSpikeEndSeconds >= 0)
+            {
+                <span> · heat spike until sim second @Status.HeatSpikeEndSeconds</span>
+            }
         }
     </p>
     <div class="controls-row">
-        <button type="button" @onclick="PauseAsync" disabled="@(Status?.Paused == true)">Pause</button>
-        <button type="button" @onclick="ResumeAsync" disabled="@(Status?.Paused == false)">Resume</button>
-        <button type="button" @onclick="() => SetSpeedAsync(0.5)">0.5x</button>
-        <button type="button" @onclick="() => SetSpeedAsync(1.0)">1x</button>
-        <button type="button" @onclick="() => SetSpeedAsync(5.0)">5x</button>
-        <button type="button" @onclick="StartCommsOutageAsync" disabled="@(Status?.CommsOutage == true)">Inject comms outage</button>
-        <button type="button" @onclick="EndCommsOutageAsync" disabled="@(Status?.CommsOutage == false)">End comms outage</button>
+        <button type="button" @onclick="PauseAsync" disabled="@(Status?.Paused == true || _busy)">Pause</button>
+        <button type="button" @onclick="ResumeAsync" disabled="@(Status?.Paused == false || _busy)">Resume</button>
+        <button type="button" @onclick="() => SetSpeedAsync(0.5)" disabled="@_busy">0.5x</button>
+        <button type="button" @onclick="() => SetSpeedAsync(1.0)" disabled="@_busy">1x</button>
+        <button type="button" @onclick="() => SetSpeedAsync(5.0)" disabled="@_busy">5x</button>
+        <button type="button" @onclick="StartCommsOutageAsync" disabled="@(Status?.CommsOutage == true || _busy)">Inject comms outage</button>
+        <button type="button" @onclick="EndCommsOutageAsync" disabled="@(Status?.CommsOutage == false || _busy)">End comms outage</button>
+        <button type="button" @onclick="HeatSpikeAsync" disabled="@(Status?.HeatSpikeSupported != true || _busy)">Inject heat spike (+8 °C, 1 h)</button>
     </div>
+    @if (_feedback is not null)
+    {
+        <p role="status">@_feedback</p>
+    }
 </section>
 
 @code {
@@ -34,6 +47,9 @@
     [Parameter]
     public EventCallback OnChanged { get; set; }
 
+    private string? _feedback;
+    private bool _busy;
+
     private async Task PauseAsync() => await SendAsync("/control/pause");
 
     private async Task ResumeAsync() => await SendAsync("/control/resume");
@@ -41,12 +57,28 @@
     private async Task StartCommsOutageAsync() => await SendAsync("/control/comms-outage/start");
 
     private async Task EndCommsOutageAsync() => await SendAsync("/control/comms-outage/end");
+    private async Task HeatSpikeAsync() => await SendAsync("/control/heat-spike");
 
-    private async Task SetSpeedAsync(double multiplier) => await SendAsync($"/control/speed?multiplier={multiplier}");
+    private async Task SetSpeedAsync(double multiplier) =>
+        await SendAsync(FormattableString.Invariant($"/control/speed?multiplier={multiplier}"));
 
     private async Task SendAsync(string path)
     {
-        await Backend.PostControlAsync(path, CancellationToken.None);
-        await OnChanged.InvokeAsync();
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            bool accepted = await Backend.PostControlAsync(path, CancellationToken.None);
+            _feedback = accepted ? "Command accepted." : "Command failed. Check whether Sim.Host is reachable.";
+            await OnChanged.InvokeAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 }

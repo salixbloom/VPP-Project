@@ -52,6 +52,7 @@ public sealed class TelemetryHistoryReaderTests
         await store.WriteAsync([before, within, after], ct);
 
         TimescaleTelemetryHistoryReader reader = new(dataSource);
+        (await reader.ReadRangeAsync(ct)).ShouldBe(new HistoryRange(100, 300));
         IReadOnlyList<DeviceReadingRow> rows = await reader.ReadAsync(150, 250, ct);
 
         rows.Count.ShouldBe(1);
@@ -89,6 +90,7 @@ public sealed class TelemetryHistoryReaderTests
         await TimescaleSchema.EnsureCreatedAsync(dataSource, ct);
 
         TimescaleTelemetryHistoryReader reader = new(dataSource);
+        (await reader.ReadRangeAsync(ct)).ShouldBeNull();
         IReadOnlyList<DeviceReadingRow> rows = await reader.ReadAsync(0, 100, ct);
 
         rows.ShouldBeEmpty();

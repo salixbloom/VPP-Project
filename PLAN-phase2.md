@@ -1,6 +1,6 @@
 # Spokane VPP — Plan: Phases 2–5 (simplified)
 
-**Status:** Phases 0 and 1 are complete. Phase 2 step 2.0 (the versioned `RulesProfile`, both profiles, eligibility rules) is complete and tested. **2.1–2.8 are not started** — no ingest pipeline, fleet state, registry, eligibility engine wiring, pooling, dispatcher or closed loop exist yet; `src/Vpp.Ingest` and `src/Market.Sim` are still the Phase-0 stubs. See `.agent/CONTINUITY.md` for the authoritative state.
+**Status:** Phases 0 and 1 passed their acceptance gates, and Phase 2's components are integrated. Phase 3's model engines and durable ledger are implemented, with live market and forecast wiring remaining. Phase 4 has an integrated dashboard and ongoing live-data and control verification. See `.agent/CONTINUITY.md` for the authoritative state.
 
 What's left is building the rest of the VPP core, then connecting it to a market, settling the money, showing it on a dashboard, and running the studies. This plan keeps each piece as simple as it can be while still producing believable results.
 
@@ -279,33 +279,33 @@ Only after 3.7 works.
 
 ---
 
-## Phase 4 — Dashboard ✅ complete
+## Phase 4 — Dashboard
 
 Goal: a Blazor dashboard that shows the system live and in replay.
 
 - [x] SignalR hub with server-side downsampling so clients get updates at a fixed rate — new `Dashboard` project (Blazor Server). `MapBroadcastService` runs a fast internal poll loop (500 ms) and a separate, fixed-rate broadcast loop (1 s, `IHubContext<DashboardHub>.Clients.All`) concurrently, so what clients receive is decoupled from both the poll rate and the number of connected dashboards.
-- [x] WebGL map of every home, colored by net load, dispatch status or circuit stress — plain WebGL2 (`wwwroot/map.js`), deliberately not MapLibre/deck.gl: nothing in this solution has ever recorded a home's latitude/longitude (checked directly against `Sim.CityBuilder`, `Sim.Core.Cities`, and every `data/*.py` pipeline), so a basemap would visually claim real Spokane geography that does not exist. `SyntheticLayout.PositionOf` places every device by a deterministic nested-grid rank (circuit, then device within it) instead. See decision [0069](docs/decisions/0069-dashboard.md).
-- [x] Views:
+- [x] WebGL map of every home, colored by net load, dispatch status or circuit stress — plain WebGL2 with deterministic synthetic circuit/home positions. Both Sim.Host modes publish the registry. The map draws every registered home, independent of pooling eligibility, using the latest completed meter interval or reported-device power estimates. See decisions [0069](docs/decisions/0069-dashboard.md) and [0072](docs/decisions/0072-live-registry-and-home-map.md).
+- [~] Views:
   - Fleet: available kW by service, eligible vs not — `FleetView.razor`
-  - Events: dispatch target vs delivered — `EventsView.razor`
-  - Forecast vs actual — `ForecastView.razor`, which states plainly that no live forecaster is wired (decision 0064's own deferred-wiring status) rather than fabricating a line
-  - Money: revenue, penalties, customer payments — `MoneyView.razor`, reading `Market.Sim`'s new `GET /ledger`
+  - Events: dispatch target, allocated power, and device acknowledgements — `EventsView.razor`. Metered event delivery still needs the live settlement integration.
+  - Forecast vs actual — `ForecastView.razor` exists. Live forecast production and actual comparison remain pending (decision 0064).
+  - Money: revenue, penalties, customer payments — `MoneyView.razor` reads `Market.Sim`'s `GET /ledger`; live settlement production remains pending.
   - System health: throughput, lag — `HealthView.razor`
 - [x] Replay: scrub through a stored run — `ReplayControls.razor`, reading `Vpp.Ingest`'s new `GET /history` (the first read-back of `device_readings` in this solution).
-- [x] Controls: start, pause, change speed, inject an event — `SimControls.razor` against `Sim.Host`'s new `/control/*` endpoints and `SimControlState`. Only pause/resume/speed and a comms outage are real; "heat spike" is not implemented (`Sim.Weather`'s inputs are fixed at scenario build time, so live weather injection is a distinct increment, named rather than silently skipped).
+- [x] Controls: automatic start, pause/resume, change speed, inject an event — `SimControls.razor` and the `/control/*` endpoints drive both modes. Configured cities support one-hour +8 °C heat spikes that survive snapshot restoration. An operational comms outage suppresses telemetry and clock while continuing settlement and grid safety messages. See [0073](docs/decisions/0073-interactive-city-controls.md).
 
 **Tests:**
 - [x] bUnit: each component renders correctly for normal and edge-case data (empty fleet, all devices stale, missing health stats) — new `Dashboard.Tests` (first use of `bunit` in this solution).
 - [x] Displayed totals equal the API's totals — `MoneyViewTests`' footer-sum assertion.
 - [x] Playwright: the map renders 100,000 homes and stays responsive with live updates — `MapResponsivenessTests`, a standalone `Dashboard` process (no Aspire stack - `BackendClient` tolerates every backend being unreachable, decision 0069) and a real headless Chromium rendering 100,000 points through the real WebGL2 renderer via its own test hooks. See decision [0070](docs/decisions/0070-dashboard-playwright-and-load.md).
-- [x] Playwright: replay and controls work — `ReplayAndControlsTests`, against a real, isolated Aspire stack (`InteractiveAppHostFixture`): pause/resume and a comms outage round-trip through real HTTP to `Sim.Host`, and replay loads real stored readings - decision 0070 also records the Blazor-Server-circuit-under-the-testing-builder finding this needed to work at all.
+- [x] Playwright: replay and controls work — `ReplayAndControlsTests` exercises the real isolated AppHost, including the live default map and tab switching. `ConfiguredCityTests` exercises a registered city and heat-spike control. See [0071](docs/decisions/0071-dashboard-circuit-and-browser-assets.md) and [0073](docs/decisions/0073-interactive-city-controls.md).
 - [x] Integration: injected events take effect in the sim at the right sim time — `SimControlIntegrationTests`, against `TelemetryPublisher`'s real stub loop and a real broker. Pause vs. a comms outage are told apart by the next delivered batch's sequence number (exactly +1 vs. +several), not by waiting and asserting silence (`AGENTS.md`'s "no wall-clock time in tests" rule) — decision 0069.
-- [x] `Load`: several open dashboards don't slow ingest or dispatch — `DashboardLoadTests`, a real comparative throughput measurement (ingest batch rate with five open `HubConnection`s vs. without) against an isolated Aspire stack. See decision 0070.
+- [~] `Load`: several open dashboards don't slow ingest or dispatch — `DashboardLoadTests` measures ingest batch rates with five open `HubConnection`s. Dispatch throughput under connected dashboards has yet to be measured. See decision 0070.
 
 ### Phase 4 done when
 
-- [x] All views work live and in replay at full Spokane scale — live polling and replay both wired to the three backends' real HTTP endpoints; "at full Spokane scale" specifically means the map renderer itself, proven directly (see the Playwright test above) - the pipeline producing that many real homes of live data is Phase 5's own "scale runs" concern.
-- [x] All Phase 4 tests green in CI — `ci.yml`'s `docker-tests` job installs Chromium and runs the `Playwright`/`Load` categories as one more sequential step after Integration.
+- [~] All views work live and in replay at full Spokane scale. The map and controls use real registry and telemetry data, and replay reads stored device history. Forecast and live market settlement wiring remain open. Full-scale replay and combined ingest/dispatch throughput still require verification.
+- [~] All Phase 4 tests green in CI — the integrated dashboard's CI includes the Chromium `Playwright` and `Load` categories. The live-data and control follow-up requires its own CI run.
 
 ---
 

@@ -26,6 +26,7 @@ internal sealed partial class CityRun
     private readonly PublishLag _lag;
     private readonly GridMonitor? _grid;
     private readonly ScenarioDefinition? _scenario;
+    private InteractiveWeather? _interactiveWeather;
     private readonly HashSet<ulong> _scriptedCommandIds;
     private readonly CityTelemetry _telemetry;
     private readonly bool[] _confirmedTelemetry;
@@ -69,6 +70,23 @@ internal sealed partial class CityRun
 
     internal ScenarioEngine Engine { get; }
 
+    internal uint RunId => _scenario?.File.RunId ?? 1;
+
+    internal double DefaultSpeed => _scenario?.File.Speed ?? 1;
+
+    internal bool SupportsHeatSpike => _interactiveWeather is not null;
+    internal long HeatSpikeEndSeconds => _interactiveWeather?.EndSeconds ?? -1;
+
+    internal void InjectHeatSpike()
+    {
+        if (_interactiveWeather is null)
+        {
+            throw new InvalidOperationException("A configured city is required for a heat spike.");
+        }
+
+        _interactiveWeather.Inject(State.SimTimeSeconds);
+    }
+
     internal SimulationMetrics? Metrics { get; set; }
 
     internal PeriodicTimer? CreateTimer(TimeProvider wallClock)
@@ -95,7 +113,7 @@ internal sealed partial class CityRun
         SimState state = new(scenario.City);
         DeviceCommunications link = new(state, scenario.File.Seed);
         GridMonitor? grid = scenario.Ratings is { } ratings ? new GridMonitor(ratings) : null;
-        IWeatherSource weather = scenario.BuildWeather();
+        InteractiveWeather weather = new(scenario.BuildWeather());
         GridBroadcasts? broadcasts = scenario.BuildGridBroadcasts();
         CityRun run;
         if (scenario.File.Engine == ScenarioEngine.EventDriven)
@@ -113,6 +131,7 @@ internal sealed partial class CityRun
             run = new CityRun(engine, link, lag, grid, scenario);
         }
 
+        run._interactiveWeather = weather;
         if (scenario.RestorePath is { } restore)
         {
             run.RestoreCheckpoint(restore);
@@ -129,8 +148,9 @@ internal sealed partial class CityRun
         string? ratingPath = string.IsNullOrWhiteSpace(gridPath) ? File.Exists(sibling) ? sibling : null : gridPath;
         GridMonitor? grid = ratingPath is null ? null : new GridMonitor(GridRatings.Load(state.City, ratingPath));
         DeviceCommunications link = new(state);
-        EventDrivenEngine engine = new(state, communications: link, gridObserver: grid);
-        return new CityRun(engine, link, lag, grid);
+        InteractiveWeather weather = new(new ConstantWeather(state.OutdoorC, state.IrradianceWPerM2));
+        EventDrivenEngine engine = new(state, communications: link, gridObserver: grid, weather: weather);
+        return new CityRun(engine, link, lag, grid) { _interactiveWeather = weather };
     }
 
     internal bool HasGrid => _grid is not null;
@@ -155,7 +175,7 @@ internal sealed partial class CityRun
     internal async Task StepAndPublishAsync(
         Func<MqttApplicationMessage, CancellationToken, Task> send,
         Action<TelemetryBatch, Activity?>? reportPublished, ActivitySource? activitySource,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool suppressOperationalTelemetry = false, double? clockSpeed = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (Finished)
@@ -187,9 +207,27 @@ internal sealed partial class CityRun
 
             SealGridTransitions();
             _telemetry.Collect(_outbox);
-            if (_scenario is not null)
+            if (suppressOperationalTelemetry)
             {
-                _outbox.Add(new Publication(Topics.Clock, _scenario.ClockAt(State.SimTimeSeconds)));
+                // A simulated operational outage drops telemetry and the clock. Settlement
+                // intervals and grid safety messages still follow the reliable outbox.
+                _outbox.RemoveAll(publication => publication.Message is TelemetryBatch);
+            }
+            else if (_scenario is not null || clockSpeed.HasValue)
+            {
+                double speed = clockSpeed ?? DefaultSpeed;
+                _outbox.Add(new Publication(Topics.Clock, new ClockState
+                {
+                    RunId = RunId,
+                    SimTimeSeconds = State.SimTimeSeconds,
+                    Mode = speed switch
+                    {
+                        0 => ClockMode.AsFastAsPossible,
+                        1 => ClockMode.RealTime,
+                        _ => ClockMode.Scaled,
+                    },
+                    SpeedMultiplier = speed,
+                }));
             }
 
             _lag.Seal(_outbox.Count);

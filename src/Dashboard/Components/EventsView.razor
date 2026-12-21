@@ -5,13 +5,16 @@
     <h2>Events</h2>
     @if (Firings.Count == 0)
     {
-        <p class="empty">No closed-loop events fired yet.</p>
+        <p class="empty">
+            No closed-loop events fired yet. Set <code>DISPATCH_SCHEDULE_PATH</code> in AppHost
+            to run a scheduled dispatch.
+        </p>
     }
     else
     {
         <table>
             <thead>
-                <tr><th>Circuit</th><th>Trigger (sim s)</th><th>Target (kW)</th><th>Delivered (kW)</th><th>Outcome</th></tr>
+                <tr><th>Circuit</th><th>Trigger (sim s)</th><th>Target (kW)</th><th>Allocated (kW)</th><th>Accepted (kW)</th><th>Acknowledged</th><th>Outcome</th></tr>
             </thead>
             <tbody>
                 @foreach (ClosedLoopFiringDto firing in Firings.OrderByDescending(f => f.TriggerSimTimeSeconds))
@@ -21,11 +24,14 @@
                         <td>@firing.TriggerSimTimeSeconds</td>
                         <td>@firing.TargetKw.ToString("F1")</td>
                         <td>@(firing.AchievedKw?.ToString("F1") ?? "-")</td>
-                        <td>@(firing.Attempted ? "Delivered" : firing.RefusalReason ?? "Refused")</td>
+                        <td>@(firing.AcceptedKw?.ToString("F1") ?? "-")</td>
+                        <td>@firing.AcknowledgedCount / @firing.IssuedCount</td>
+                        <td>@(firing.Attempted ? "Issued" : firing.RefusalReason ?? "Refused")</td>
                     </tr>
                 }
             </tbody>
         </table>
+        <p class="caption">Accepted power is reported by device acknowledgements. Metered delivery and settlement results require the live market loop.</p>
     }
 </section>
 

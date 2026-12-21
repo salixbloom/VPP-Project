@@ -23,10 +23,40 @@ body {
 }
 
 .dashboard-body {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  display: flex;
+  flex-direction: column;
   gap: 1rem;
   padding: 1rem;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  border-bottom: 1px solid #2c2f3a;
+}
+
+.tabs button {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: #a9adba;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.tabs button:hover {
+  color: #e6e6e6;
+}
+
+.tabs button.active {
+  color: #e6e6e6;
+  border-bottom-color: #4ea1ff;
+}
+
+.tab-content > .view {
+  margin: 0;
 }
 
 .view {
@@ -70,9 +100,13 @@ body {
   opacity: 0.7;
 }
 
+.map-view {
+  text-align: center;
+}
+
 .map-view canvas {
   width: 100%;
-  max-width: 480px;
+  max-width: 640px;
   aspect-ratio: 1 / 1;
   background: #0b0c10;
   border-radius: 4px;
@@ -85,6 +119,25 @@ body {
   align-items: center;
 }
 
-.controls-row button, .controls-row input {
-  padding: 0.3rem 0.6rem;
+.controls-row button, .controls-row input, .controls-row select {
+  padding: 0.4rem 0.65rem;
+  border: 1px solid #434957;
+  border-radius: 4px;
+  background: #272b34;
+  color: #e6e6e6;
+}
+
+.controls-row button:not(:disabled):hover {
+  border-color: #4ea1ff;
+  background: #303847;
+  cursor: pointer;
+}
+
+.controls-row button:disabled {
+  opacity: 0.45;
+}
+
+.controls-row :focus-visible {
+  outline: 2px solid #4ea1ff;
+  outline-offset: 2px;
 }

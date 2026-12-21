@@ -14,7 +14,7 @@ namespace Dashboard.E2E.Tests;
 /// pauses the sim) cannot offer.
 /// </summary>
 [CollectionDefinition(Name)]
-public sealed class DashboardLoadCollectionDefinition : ICollectionFixture<InteractiveAppHostFixture>
+public sealed class DashboardLoadCollectionDefinition : ICollectionFixture<AppHostFixture>
 {
     public const string Name = "dashboard-load";
 }
@@ -43,9 +43,9 @@ public sealed class DashboardLoadTests
     /// </summary>
     private static readonly TimeSpan MeasurementWindow = TimeSpan.FromSeconds(20);
 
-    private readonly InteractiveAppHostFixture _app;
+    private readonly AppHostFixture _app;
 
-    public DashboardLoadTests(InteractiveAppHostFixture app) => _app = app;
+    public DashboardLoadTests(AppHostFixture app) => _app = app;
 
     [Fact]
     public async Task Several_open_dashboards_do_not_meaningfully_slow_ingest()
@@ -55,6 +55,7 @@ public sealed class DashboardLoadTests
         using HttpClient dashboard = _app.App.CreateHttpClient("dashboard");
 
         long baselineDelta = await MeasureBatchDeltaAsync(ingest, ct);
+        baselineDelta.ShouldBeGreaterThan(0, "the baseline must include real ingest traffic");
 
         List<HubConnection> connections = [];
         try

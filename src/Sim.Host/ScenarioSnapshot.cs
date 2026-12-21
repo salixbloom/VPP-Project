@@ -5,7 +5,7 @@ namespace Sim.Host;
 internal static class ScenarioSnapshot
 {
     private static ReadOnlySpan<byte> Magic => "SPOKVPPS"u8;
-    private const int Version = 1;
+    private const int Version = 2;
 
     internal static void Write(string path, Action<BinaryWriter> write)
     {
@@ -36,7 +36,7 @@ internal static class ScenarioSnapshot
         }
     }
 
-    internal static void Read(string path, Action<BinaryReader> read)
+    internal static void Read(string path, Action<BinaryReader, int> read)
     {
         using FileStream file = System.IO.File.OpenRead(path);
         using BinaryReader reader = new(file);
@@ -48,14 +48,20 @@ internal static class ScenarioSnapshot
 
         VerifyDigest(file, contentLength);
         file.Position = 0;
-        if (!reader.ReadBytes(Magic.Length).AsSpan().SequenceEqual(Magic) || reader.ReadInt32() != Version)
+        if (!reader.ReadBytes(Magic.Length).AsSpan().SequenceEqual(Magic))
+        {
+            throw new InvalidDataException("Unsupported checkpoint signature or format version.");
+        }
+
+        int version = reader.ReadInt32();
+        if (version is < 1 or > Version)
         {
             throw new InvalidDataException("Unsupported checkpoint signature or format version.");
         }
 
         try
         {
-            read(reader);
+            read(reader, version);
             if (file.Position != contentLength)
             {
                 throw new InvalidDataException("The checkpoint state has an unexpected length.");

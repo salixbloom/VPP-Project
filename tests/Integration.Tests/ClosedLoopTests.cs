@@ -27,6 +27,7 @@ namespace Integration.Tests;
 /// already uses), scripted per fixed-seed scenario named below - decision 0060.
 /// </summary>
 [Trait("Category", "ClosedLoop")]
+[Trait("Category", "Integration")]
 [Collection(MosquittoCollectionDefinition.Name)]
 public sealed class ClosedLoopTests
 {

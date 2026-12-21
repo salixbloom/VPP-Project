@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Contracts.V1;
 
 namespace Vpp.Dispatch;
 
@@ -13,6 +14,7 @@ public sealed class EventHistory
 
     private readonly ConcurrentDictionary<uint, List<IssuedEvent>> _eventsByDevice = new();
     private readonly ConcurrentDictionary<uint, long> _optedOutAt = new();
+    private readonly ConcurrentDictionary<ulong, CommandAcknowledgement> _acknowledgements = new();
 
     private readonly record struct IssuedEvent(long StartTimeSeconds, uint DurationSeconds);
 
@@ -55,9 +57,23 @@ public sealed class EventHistory
     /// <see cref="EnrollmentValidator"/> checks confidence separately.</summary>
     public bool IsKnownOptedOut(uint deviceId) => _optedOutAt.ContainsKey(deviceId);
 
+    /// <summary>Records the device's decision once per command, even when MQTT redelivers it.</summary>
+    public void RecordAcknowledgement(DispatchAck ack)
+    {
+        ArgumentNullException.ThrowIfNull(ack);
+        _acknowledgements.TryAdd(ack.CommandId,
+            new CommandAcknowledgement(ack.DeviceId, ack.Result, ack.AcceptedKw));
+    }
+
+    public CommandAcknowledgement? FindAcknowledgement(ulong commandId) =>
+        _acknowledgements.TryGetValue(commandId, out CommandAcknowledgement ack) ? ack : null;
+
     private static long FloorDiv(long value, long divisor)
     {
         long quotient = value / divisor;
         return value % divisor != 0 && (value < 0) != (divisor < 0) ? quotient - 1 : quotient;
     }
 }
+
+/// <summary>Acknowledged device setpoint, distinct from measured delivery.</summary>
+public readonly record struct CommandAcknowledgement(uint DeviceId, DispatchResult Result, float AcceptedKw);

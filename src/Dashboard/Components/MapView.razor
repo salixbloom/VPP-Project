@@ -4,11 +4,21 @@
 @inject IJSRuntime JS
 
 <section class="view map-view" aria-label="Map">
-    <h2>Fleet map (synthetic layout - decision 0069)</h2>
+    <h2>Fleet map</h2>
     <p class="caption">
-        Positions are a synthetic circuit/device grid, not real Spokane geography - this
-        solution has never recorded a home's coordinates.
+        Synthetic layout by circuit and home. Load uses the latest completed meter interval,
+        or reported device power when metering is unavailable.
     </p>
+    <div class="controls-row">
+        <label for="fleet-map-mode">Color by</label>
+        <select id="fleet-map-mode">
+            <option value="load">Net load</option>
+            <option value="dispatch">Dispatch status</option>
+            <option value="stress">Circuit stress</option>
+        </select>
+        <span id="fleet-map-status" role="status">Connecting to fleet data…</span>
+    </div>
+    <p id="fleet-map-legend" class="caption">Draw (blue-purple) · Export (green) · Unknown (gray)</p>
     <canvas id="fleet-map" width="640" height="640"></canvas>
 </section>
 

@@ -15,6 +15,35 @@ public sealed class CityRunTests
 {
     [Fact]
     [Trait("Category", "Unit")]
+    public async Task Operational_outage_skips_telemetry_and_clock_but_preserves_meter_intervals()
+    {
+        SimState state = new(new TestCityBuilder().WithTransformer(0, 1).Build());
+        DeviceCommunications link = new(state);
+        PublishLag lag = new(new ManualTimestamp());
+        CityRun run = new(new ReferenceEngine(state, communications: link), link, lag);
+        List<string> topics = [];
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Task Send(MqttApplicationMessage message, CancellationToken _)
+        {
+            topics.Add(message.Topic);
+            return Task.CompletedTask;
+        }
+
+        for (int second = 1; second <= 300; second++)
+        {
+            await run.StepAndPublishAsync(Send, null, null, ct, suppressOperationalTelemetry: true, clockSpeed: 5);
+        }
+
+        state.SimTimeSeconds.ShouldBe(300);
+        topics.ShouldBe([Topics.Meters(1)]);
+        lag.Snapshot().PendingMessages.ShouldBe(0);
+        await run.StepAndPublishAsync(Send, null, null, ct, clockSpeed: 5);
+        topics.ShouldBe([Topics.Meters(1), Topics.Telemetry(1), Topics.Clock]);
+        state.SimTimeSeconds.ShouldBe(301);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public async Task A_failed_publish_retries_only_the_unacknowledged_messages_and_holds_simulation_time()
     {
         SimState state = new(new TestCityBuilder().WithTransformer(0, 1).WithTransformer(1, 1).Build());

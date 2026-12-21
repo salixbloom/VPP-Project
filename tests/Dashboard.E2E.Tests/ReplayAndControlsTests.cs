@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using Aspire.Hosting.Testing;
+using EndToEnd.Tests;
 using Microsoft.Playwright;
 using Xunit;
 using static Microsoft.Playwright.Assertions;
@@ -14,7 +15,7 @@ namespace Dashboard.E2E.Tests;
 /// </summary>
 [CollectionDefinition(Name)]
 public sealed class ReplayAndControlsCollectionDefinition :
-    ICollectionFixture<InteractiveAppHostFixture>, ICollectionFixture<BrowserFixture>
+    ICollectionFixture<AppHostFixture>, ICollectionFixture<BrowserFixture>
 {
     public const string Name = "replay-and-controls";
 }
@@ -39,39 +40,70 @@ public sealed class ReplayAndControlsTests
     /// </summary>
     private static readonly LocatorAssertionsToContainTextOptions GenerousTimeout = new() { Timeout = 30_000 };
 
-    private readonly InteractiveAppHostFixture _app;
+    private readonly AppHostFixture _app;
     private readonly BrowserFixture _browser;
 
-    public ReplayAndControlsTests(InteractiveAppHostFixture app, BrowserFixture browser)
+    public ReplayAndControlsTests(AppHostFixture app, BrowserFixture browser)
     {
         _app = app;
         _browser = browser;
     }
 
-    private async Task<IPage> OpenDashboardAsync()
+    /// <summary>
+    /// Opens the dashboard, waits for the circuit to actually become interactive, and switches to
+    /// the named tab - the map stays visible regardless, but every other view (Fleet by default)
+    /// only exists in the DOM while its own tab is active.
+    /// </summary>
+    private async Task<IPage> OpenDashboardAsync(string tab)
     {
         using HttpClient dashboardClient = _app.App.CreateHttpClient("dashboard");
         IPage page = await _browser.Browser.NewPageAsync();
         await page.GotoAsync(dashboardClient.BaseAddress!.ToString());
         await page.Locator("#fleet-map").WaitForAsync();
 
-        // Wait for the circuit to actually become interactive before returning - a click (or any
-        // other interaction) against the static prerendered markup, before Blazor Server's
-        // circuit attaches, does nothing, and nothing ever replays it once the circuit does
-        // attach. "Running" is the first real sign the circuit is live and SimControls has its
-        // first real Status (the sim starts unpaused, so this is never a false negative).
-        await Expect(page.Locator("body")).ToContainTextAsync("Running", GenerousTimeout);
+        // OnAfterRender only runs once Blazor has connected. Static prerendered fleet data
+        // alone cannot prove the tab buttons are ready to handle clicks.
+        await page.Locator("nav[data-interactive=true]").WaitForAsync(new() { Timeout = 30_000 });
+
+        if (tab != "Fleet")
+        {
+            await page.GetByRole(AriaRole.Tab, new() { Name = tab, Exact = true }).ClickAsync();
+        }
+
         return page;
+    }
+
+    [Fact]
+    public async Task Map_receives_live_registered_homes_and_remains_visible_across_tabs()
+    {
+        IPage page = await OpenDashboardAsync("Fleet");
+        try
+        {
+            await page.WaitForFunctionAsync(
+                "() => typeof window.__fleetMapPointCountForTest === 'function' && window.__fleetMapPointCountForTest() === 2",
+                null, new() { Timeout = 30_000 });
+            await Expect(page.Locator("section[aria-label=Fleet]")).ToContainTextAsync("2 devices", GenerousTimeout);
+            await page.GetByRole(AriaRole.Tab, new() { Name = "Controls", Exact = true }).ClickAsync();
+            await Expect(page.Locator("section[aria-label=Controls]")).ToBeVisibleAsync();
+            await Expect(page.Locator("#fleet-map")).ToBeVisibleAsync();
+            await page.Locator("#fleet-map-mode").SelectOptionAsync("dispatch");
+            await Expect(page.Locator("#fleet-map-status")).ToContainTextAsync("2 homes", GenerousTimeout);
+        }
+        finally
+        {
+            await page.CloseAsync();
+        }
     }
 
     [Fact]
     public async Task Pause_and_resume_round_trip_through_a_real_Sim_Host()
     {
-        IPage page = await OpenDashboardAsync();
+        IPage page = await OpenDashboardAsync("Controls");
         try
         {
             await page.GetByRole(AriaRole.Button, new() { Name = "Pause", Exact = true }).ClickAsync();
             await Expect(page.Locator("body")).ToContainTextAsync("Paused", GenerousTimeout);
+            await Expect(page.Locator("section[aria-label=Controls]")).ToContainTextAsync("Command accepted.", GenerousTimeout);
 
             await page.GetByRole(AriaRole.Button, new() { Name = "Resume", Exact = true }).ClickAsync();
             await Expect(page.Locator("body")).ToContainTextAsync("Running", GenerousTimeout);
@@ -85,7 +117,7 @@ public sealed class ReplayAndControlsTests
     [Fact]
     public async Task Injecting_a_comms_outage_is_reflected_in_the_controls_status()
     {
-        IPage page = await OpenDashboardAsync();
+        IPage page = await OpenDashboardAsync("Controls");
         try
         {
             // "comms outage" alone would match trivially: the button labels "Inject comms
@@ -113,7 +145,7 @@ public sealed class ReplayAndControlsTests
         using HttpClient ingest = _app.App.CreateHttpClient("vpp-ingest");
         await PollUntilReadingsExistAsync(ingest, TestContext.Current.CancellationToken);
 
-        IPage page = await OpenDashboardAsync();
+        IPage page = await OpenDashboardAsync("Replay");
         try
         {
             await page.GetByRole(AriaRole.Button, new() { Name = "Load", Exact = true }).ClickAsync();

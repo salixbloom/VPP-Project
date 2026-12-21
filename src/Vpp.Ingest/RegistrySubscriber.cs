@@ -6,6 +6,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MQTTnet;
 using MQTTnet.Formatter;
+using MQTTnet.Protocol;
 using Vpp.Fleet;
 
 namespace Vpp.Ingest;
@@ -21,13 +22,16 @@ internal sealed partial class RegistrySubscriber : BackgroundService
     private readonly ILogger<RegistrySubscriber> _logger;
     private readonly IConfiguration _config;
     private readonly DeviceRegistry _registry;
+    private readonly IngestReadiness? _readiness;
 
     public RegistrySubscriber(
-        ILogger<RegistrySubscriber> logger, IConfiguration config, DeviceRegistry registry)
+        ILogger<RegistrySubscriber> logger, IConfiguration config, DeviceRegistry registry,
+        IngestReadiness? readiness = null)
     {
         _logger = logger;
         _config = config;
         _registry = registry;
+        _readiness = readiness;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -51,12 +55,13 @@ internal sealed partial class RegistrySubscriber : BackgroundService
             client, options, host, port, LogConnected, LogBrokerNotReady, stoppingToken)
             .ConfigureAwait(false);
 
-        await client.SubscribeAsync(
+        MqttClientSubscribeResult subscription = await client.SubscribeAsync(
             new MqttClientSubscribeOptionsBuilder()
-                .WithTopicFilter(f => f.WithTopic(Topics.Registry))
+                .WithTopicFilter(Topics.Registry, MqttQualityOfServiceLevel.AtLeastOnce)
                 .Build(),
             stoppingToken).ConfigureAwait(false);
 
+        _readiness?.MarkSubscribed(Topics.Registry, client, subscription);
         LogSubscribed(Topics.Registry);
 
         try

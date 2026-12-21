@@ -1,9 +1,14 @@
 @namespace Dashboard.Components
 @using Dashboard.Services
+@implements IDisposable
 @inject BackendClient Backend
 
 <section class="view" aria-label="Replay">
     <h2>Replay</h2>
+    @if (_range is not null)
+    {
+        <p class="caption">Stored sim seconds @_range.FirstSimTimeSeconds to @_range.LastSimTimeSeconds</p>
+    }
     <div class="controls-row">
         <label>
             From (sim s)
@@ -13,10 +18,18 @@
             To (sim s)
             <input type="number" @bind="_to" />
         </label>
-        <button type="button" @onclick="LoadAsync">Load</button>
+        <button type="button" @onclick="LoadAsync" disabled="@_loading">Load</button>
     </div>
 
-    @if (_loaded && _readings.Count == 0)
+    @if (_loading)
+    {
+        <p role="status">Loading stored readings…</p>
+    }
+    else if (_error is not null)
+    {
+        <p role="status">@_error</p>
+    }
+    else if (_loaded && _readings.Count == 0)
     {
         <p class="empty">No readings stored for that window.</p>
     }
@@ -33,18 +46,56 @@
 
 @code {
     private long _from;
-    private long _to = 3600;
+    private long _to = 5;
     private bool _loaded;
+    private bool _loading;
+    private string? _error;
+    private HistoryRangeDto? _range;
+    private readonly CancellationTokenSource _cancellation = new();
     private int _scrubIndex;
     private IReadOnlyList<HistoricalReadingDto> _readings = [];
 
     private HistoricalReadingDto CurrentReading =>
         _readings[Math.Clamp(_scrubIndex, 0, _readings.Count - 1)];
 
+    protected override async Task OnInitializedAsync()
+    {
+        _range = await Backend.GetHistoryRangeAsync(_cancellation.Token);
+        if (_range is not null)
+        {
+            _to = _range.LastSimTimeSeconds + 1;
+            _from = Math.Max(_range.FirstSimTimeSeconds, _to - 5);
+        }
+    }
+
     private async Task LoadAsync()
     {
-        _readings = await Backend.GetHistoryAsync(_from, _to, CancellationToken.None);
-        _loaded = true;
-        _scrubIndex = 0;
+        if (_from < 0 || _to <= _from)
+        {
+            _error = "Choose an end time after the start time.";
+            return;
+        }
+
+        _error = null;
+        _loading = true;
+        try
+        {
+            IReadOnlyList<HistoricalReadingDto>? result = await Backend.GetHistoryAsync(_from, _to, _cancellation.Token);
+            _readings = result ?? [];
+            _error = result is null ? "Could not load stored readings. Try again." : null;
+            _loaded = true;
+            _scrubIndex = 0;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _cancellation.Cancel();
+        _cancellation.Dispose();
+        GC.SuppressFinalize(this);
     }
 }

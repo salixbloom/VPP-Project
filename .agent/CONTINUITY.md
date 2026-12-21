@@ -298,13 +298,62 @@ already serializes everything inside that one assembly.
 
 **Verified: solution builds clean; 959/960 Docker-free (unchanged), 37/37 Integration
 (unchanged), 3/3 EndToEnd (unchanged), 5/5 `Dashboard.E2E.Tests` (3 Playwright, 1 of them the
-100,000-point render test, 1 `Load`), `dotnet format --verify-no-changes` clean.** Not yet
-committed/pushed/PR'd as of this entry.
+100,000-point render test, 1 `Load`), `dotnet format --verify-no-changes` clean.** Merged to
+`develop` as `f654c37` (PR #47, owner-merged). A small follow-up fixing the README's map-access
+instructions and a stale Phase 4 status line (the first attempt at it had landed on the
+already-merged branch and never reached `develop`) followed as its own PR, merged as `ce5c86b`
+(PR #48).
 
-Two Phase 1 partials stand by design (1.2 parallel-path allocations; 1.4 ResStock
-provenance). A live `Market.Sim`/`AppHost` wiring for Phase 3's engines and a live
-weather-injection surface ("heat spike") are the natural next increments if this work is
-revisited. **This file has a gap: PRs
+**The owner then asked for a full pass: review every decision record for deferred work that can
+start now, and fix the dashboard - which, run for real, turned out to be far more broken than the
+"Phase 4 complete" status implied.** The fleet map showed nothing, Fleet stayed on "No circuits/
+devices reporting," and clicking any control produced no visible feedback. Four decision records
+cover what was found and built: [0071](../docs/decisions/0071-dashboard-circuit-and-browser-assets.md),
+[0072](../docs/decisions/0072-live-registry-and-home-map.md),
+[0073](../docs/decisions/0073-interactive-city-controls.md), and
+[0074](../docs/decisions/0074-ci-deferrals-closed.md).
+
+**0071 - the actual root cause, found by reproducing the bug directly rather than guessing:**
+under Aspire's default `Production` environment, Dashboard's Blazor Server circuit never even
+sent the `/_blazor/negotiate` request - no exception anywhere, just a page frozen on its static
+prerendered defaults forever, which is why every control looked dead regardless of which one was
+clicked. Fixed in the real `AppHost/Program.cs` this time (decision 0070 had only fixed it for
+the test harness and wrongly assumed real usage was unaffected). Also closed: a broken plain
+`<script src="map.js">` tag in `App.razor` (map.js is an ES module; this threw a real, if
+harmless, syntax error on every load) and the page layout itself - the fleet map now stays
+visible above seven tabs (Fleet/Events/Forecast/Money/Health/Controls/Replay) instead of every
+view stacking vertically, per the owner's explicit ask.
+
+**0072 - the deeper gap underneath "no circuits/devices reporting": neither of Sim.Host's two
+modes (stub or city) had ever published a `Registry` message, so `Vpp.Fleet.DeviceRegistry` was
+permanently empty and pooling/eligibility had no device to evaluate, regardless of which rules
+profile was active.** Both modes now publish a retained, QoS 1 registry before any telemetry. The
+stub registers two honest fake devices (one real battery, one solar device that stays correctly
+ineligible under every profile - decision 0056's own documented `DispatchableOnSignal` gap, not
+hidden by mislabeling it a battery just to look busier). The map itself was rebuilt around a new
+`GET /home-map` ingest projection - one row per registered home, not per raw device reading -
+with its own measured-vs-estimated-vs-unknown power distinction and separate dispatch/stress
+coloring modes.
+
+**0073 - picking up the "live weather injection" gap my own audit had flagged as resumable:** an
+operator can now request a synthetic +8°C heat spike (3,600 sim-seconds) against a configured
+city, applied at a step boundary and sampled identically by both physics engines with no change to
+either kernel. Pause/resume/pacing, previously stub-only, now work for city runs too, at sim-step
+boundaries, including a genuine comms-outage model (telemetry/clock suppressed, live dispatch
+ignored, meter/grid-safety delivery continues through the reliable outbox).
+
+**0074 formally closes decision 0028's six-item Phase 0.2 CI deferral table**, with real CI run
+links as evidence for each, superseding it per this project's append-only decision convention.
+
+**Verified:** solution builds clean, `dotnet format --verify-no-changes` clean, 982/983
+Docker-free (1 unrelated deliberate skip), 37/37 Integration, 3/3 EndToEnd, 7/7
+`Dashboard.E2E.Tests` (full suite, including the `Playwright`/`Load` categories the README
+documents running separately).
+
+A live `Market.Sim`/`AppHost` wiring for Phase 3's engines - sized in decision 0068 as "comparable
+to everything 2.1-2.8 combined" - and the Phase 1 ResStock-provenance partial (1.4) remain the
+natural next increments if this work is revisited; both were confirmed still genuinely open by a
+full decision-record audit this round, not assumed. **This file has a gap: PRs
 #25-#29 were done in other worktrees and never recorded here**; the entries below stop at #24.
 History retained below this point is superseded by the above but kept for provenance - it also
 still carries the PR #30-#37 blow-by-blow (squash-merge conflicts, CI investigations, the

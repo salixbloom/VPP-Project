@@ -36,8 +36,7 @@ namespace Integration.Tests;
 /// </para>
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection(MosquittoCollectionDefinition.Name)]
-public sealed class SimControlIntegrationTests
+public sealed class SimControlIntegrationTests : IClassFixture<MosquittoContainer>
 {
     private const int IntervalSeconds = 1;
 

@@ -15,20 +15,40 @@ internal sealed class SimControlState
     private volatile bool _paused;
     private volatile bool _commsOutage;
     private double _speedMultiplier = 1.0;
+    private volatile bool _heatSpikeSupported;
+    private int _heatSpikeRequested;
+    private long _heatSpikeEndSeconds = -1;
 
     /// <summary>While true, the publish loop stops advancing entirely - the sim's own clock stands still.</summary>
     public bool Paused => _paused;
 
     /// <summary>
-    /// While true, the publish loop keeps stepping and advancing sim time, but stops actually
-    /// publishing - a real comms outage, not a paused sim. This is exactly the shape decision
-    /// 0060's closed-loop driver already catches up from for free: no message arrives until this
-    /// ends, and the next one that does carries every reading that became due in between.
+    /// While true, the simulator keeps advancing, with device telemetry and the clock suppressed.
+    /// In city mode the settlement intervals and grid safety messages retain their reliable path.
     /// </summary>
     public bool CommsOutage => _commsOutage;
 
     /// <summary>Multiplies the publish loop's own pacing delay - above 1 runs faster, below 1 slower.</summary>
     public double SpeedMultiplier => Volatile.Read(ref _speedMultiplier);
+    public bool HeatSpikeSupported => _heatSpikeSupported;
+    public bool HeatSpikePending => Volatile.Read(ref _heatSpikeRequested) != 0;
+    public long HeatSpikeEndSeconds => Interlocked.Read(ref _heatSpikeEndSeconds);
+
+    internal void InitializeSpeed(double speed) => Volatile.Write(ref _speedMultiplier, speed);
+    internal void EnableHeatSpike() => _heatSpikeSupported = true;
+    internal bool TakeHeatSpikeRequest() => Interlocked.Exchange(ref _heatSpikeRequested, 0) != 0;
+    internal void ReportHeatSpikeEnd(long endSeconds) => Interlocked.Exchange(ref _heatSpikeEndSeconds, endSeconds);
+
+    public bool RequestHeatSpike()
+    {
+        if (!HeatSpikeSupported)
+        {
+            return false;
+        }
+
+        Interlocked.Exchange(ref _heatSpikeRequested, 1);
+        return true;
+    }
 
     public void Pause() => _paused = true;
 

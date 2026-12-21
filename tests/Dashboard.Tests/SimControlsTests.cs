@@ -62,4 +62,13 @@ public sealed class SimControlsTests : Bunit.BunitContext
 
         component.Find("button").HasAttribute("disabled").ShouldBeTrue();
     }
+
+    [Fact]
+    public async Task Failed_control_request_is_visible_to_the_operator()
+    {
+        Services.AddSingleton(new BackendClient(new FakeHttpClientFactory(HttpStatusCode.ServiceUnavailable, "{}")));
+        IRenderedComponent<SimControls> component = Render<SimControls>();
+        await component.InvokeAsync(() => component.Find("button").Click());
+        component.Find("[role=status]").TextContent.ShouldContain("Command failed");
+    }
 }

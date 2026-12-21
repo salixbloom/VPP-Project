@@ -15,8 +15,8 @@ This is a private, non-commercial project. Full design and rationale live in `PL
 | 0 — Foundations | Repo, orchestration, contracts, conventions, test infrastructure | Complete |
 | 1 — Simulation | City, device physics, occupants, grid, comms, telemetry, event-driven engine | Complete |
 | 2 — VPP server | Ingest, fleet state, eligibility, pooling, dispatch, utility constraints, closed loop | Complete |
-| 3 — Market and money | Price engines, clearing, settlement, forecasting, bidding, the full loop | Complete |
-| 4 — Dashboard | Blazor dashboard: live map, five views, replay, sim controls | Complete |
+| 3 — Market and money | Price engines, clearing, settlement, forecasting, bidding, the full loop | Model engines tested; live market host wiring pending |
+| 4 — Dashboard | Blazor dashboard: live map, five views, replay, sim controls | Live map and controls implemented; live forecast and market results pending |
 | 5 — Scale and studies | Large-scale runs, a study runner, headline studies | Not started |
 
 See `PLAN.md` (Phases 0–1) and `PLAN-phase2.md` (Phases 2–5) for the checklist behind each row,
@@ -65,11 +65,23 @@ and sim controls — is the `dashboard` resource:
 2. Click its endpoint URL (shown in the **Endpoints** column, or opened via the link icon) to open
    it in a new tab. This loads the dashboard's home page at `/`, with the fleet map at the top.
 
-The map starts empty (`Sim.Host` runs its telemetry stub by default, publishing two synthetic
-devices on one circuit every 2s) and fills in as `Vpp.Ingest` receives data — give it a few
-seconds after the resources go healthy. Use the **Controls** section to pause/resume the sim,
-change its speed, or inject a comms outage, and **Replay** to scrub a stored window of past
-readings.
+The default run registers two synthetic homes and publishes readings every two seconds.
+The map remains above the tabs, with color modes for net load, dispatch status, and circuit
+stress. The **Controls** tab shows command feedback and lets you pause/resume, change speed,
+or inject an operational comms outage. **Replay** scrubs a stored window of past readings.
+
+To start a configured city using a scenario file, pass its absolute path to AppHost.
+
+```powershell
+$env:SIM_SCENARIO_PATH = 'C:\path\to\scenario.json'
+dotnet run --project src/AppHost
+```
+
+`SIM_CITY_PATH` with an optional `SIM_GRID_PATH` also selects a loaded city. A configured
+city supports the one-hour +8 °C heat-spike control. The real map draws one point per
+registered home, using the latest completed meter interval or a reported-device estimate
+before metering becomes available. See `PLAN-phase2.md` for the remaining live forecast
+and market-host work.
 
 ## Test
 
@@ -77,7 +89,7 @@ Docker-free categories (`Unit`, `Property`, `Architecture`, and most others — 
 tier):
 
 ```
-dotnet test SpokaneVpp.sln --configuration Release -- --filter-not-trait "Category=Integration" --filter-not-trait "Category=EndToEnd" --filter-not-trait "Category=Validation" --filter-not-trait "Category=Performance"
+dotnet test SpokaneVpp.sln --configuration Release -- --filter-not-trait "Category=Integration" --filter-not-trait "Category=EndToEnd" --filter-not-trait "Category=Validation" --filter-not-trait "Category=Performance" --filter-not-trait "Category=Playwright" --filter-not-trait "Category=Load"
 ```
 
 `Integration` and `EndToEnd` (need Docker running; CI runs these on PRs and on `develop`/`main`
@@ -87,6 +99,16 @@ pushes, sequentially — not combined, so the two don't fight for the runner):
 dotnet test SpokaneVpp.sln --configuration Release -- --filter-trait "Category=EndToEnd"
 dotnet test SpokaneVpp.sln --configuration Release -- --filter-trait "Category=Integration"
 ```
+
+After building Release, run the browser and load checks with Chromium installed.
+
+```powershell
+pwsh tests/Dashboard.E2E.Tests/bin/Release/net11.0/playwright.ps1 install chromium
+dotnet test --project tests/Dashboard.E2E.Tests/Dashboard.E2E.Tests.csproj --configuration Release --filter-trait Category=Playwright --filter-trait Category=Load
+```
+
+For the configured-city browser test to use a real city file, set
+`VPP_DASHBOARD_CITY_PATH` to its absolute path before invoking that test method.
 
 Format check (CI gates on this):
 
