@@ -13,6 +13,8 @@ let pointCount = 0;
 let dataPointCount = 0;
 let measuredPointCount = 0;
 let latestSnapshot = null;
+let lastLiveSnapshot = null;
+let replayFrame = null;
 let colorMode = "load";
 let modeSelect = null;
 let status = null;
@@ -178,7 +180,7 @@ function render(snapshot, refresh = true) {
     gl.drawArrays(gl.POINTS, highlighted, 1);
   }
   if (status) {
-    status.textContent = `${pointCount.toLocaleString()} homes · ${measuredPointCount.toLocaleString()} metered · ${(dataPointCount - measuredPointCount).toLocaleString()} estimated · t=${snapshot.simTimeSeconds}s`;
+    status.textContent = `${replayFrame === null ? "" : "Replay · "}${pointCount.toLocaleString()} homes · ${measuredPointCount.toLocaleString()} metered · ${(dataPointCount - measuredPointCount).toLocaleString()} estimated · t=${snapshot.simTimeSeconds}s`;
   }
   updateSelectionLabel();
 }
@@ -262,6 +264,7 @@ export function focusSelection(circuitId, homeId) {
 
 function choose(circuitId, homeId) {
   focusSelection(circuitId, homeId);
+  if (replayFrame !== null) return;
   receiver?.invokeMethodAsync("SelectHomeAsync", circuitId, homeId)
     .catch(error => console.error("fleet-map: selection failed", error));
 }
@@ -369,7 +372,10 @@ export async function startFleetMap(canvasId, hubPath, selectionReceiver) {
       .withUrl(hubPath)
       .withAutomaticReconnect()
       .build();
-    connection.on("mapUpdate", (snapshot) => render(snapshot));
+    connection.on("mapUpdate", (snapshot) => {
+      lastLiveSnapshot = snapshot;
+      if (replayFrame === null) render(snapshot);
+    });
     connection.onreconnecting(() => status.textContent = "Reconnecting to fleet data…");
     connection.onclose(() => status.textContent = "Fleet data connection closed.");
     await connection.start();
@@ -409,6 +415,19 @@ export async function stopFleetMap() {
   if (connection) {
     await connection.stop();
     connection = null;
+  }
+}
+
+export async function setReplayFrame(time) {
+  replayFrame = time;
+  if (time === null) {
+    if (lastLiveSnapshot) render(lastLiveSnapshot);
+    return;
+  }
+  const result = await fetch(`/replay/frames/${time}/map`);
+  if (result.ok && replayFrame === time) {
+    const snapshot = await result.json();
+    if (replayFrame === time) render(snapshot);
   }
 }
 

@@ -56,6 +56,28 @@ public sealed class ClosedLoopDriverTests
     }
 
     [Fact]
+    public void Live_awards_are_idempotent_future_aligned_profile_compatible_and_nonoverlapping()
+    {
+        (ClosedLoopDriver driver, DispatchPublisherService dispatch) = BuildDriver(new DispatchSchedule([]));
+        using (dispatch)
+        {
+            DispatchScheduleEntry call = new(1, 600, 40, 300, new("Capacity", 1, 50, 300));
+            driver.TrySchedule(call, 300).ShouldBeTrue();
+            driver.TrySchedule(call, 700).ShouldBeTrue();
+            driver.TrySchedule(call with { TargetKw = 41 }, 300).ShouldBeFalse();
+            driver.TrySchedule(call with { CircuitId = 2, TargetKw = 60 }, 300).ShouldBeFalse();
+            driver.TrySchedule(call with { CircuitId = 2, TriggerSimTimeSeconds = 601 }, 300).ShouldBeFalse();
+            driver.TrySchedule(call with { CircuitId = 2 }, 600).ShouldBeFalse();
+            driver.TrySchedule(call with { CircuitId = 2, Market = new("UtilityEvent", 2, 50, 0.5m) }, 300).ShouldBeFalse();
+            driver.TrySchedule(call with { CircuitId = 2, Market = new("Reserves", 3, 50, 20) }, 300).ShouldBeFalse();
+            driver.Entries.ShouldBe([call]);
+            driver.OnClockAdvanced(600);
+            driver.OnClockAdvanced(601);
+            driver.History.Count.ShouldBe(1);
+        }
+    }
+
+    [Fact]
     public async Task An_entry_fires_once_its_trigger_time_is_reached()
     {
         (ClosedLoopDriver driver, DispatchPublisherService dispatch) =

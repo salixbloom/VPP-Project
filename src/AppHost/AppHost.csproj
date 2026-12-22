@@ -24,6 +24,8 @@
     <PackageReference Include="Aspire.Hosting.AppHost" />
     <PackageReference Include="Aspire.Hosting.Dotnet" />
     <PackageReference Include="Aspire.Hosting.PostgreSQL" />
+    <!-- Pin Aspire's transitive YAML parser to the patched version for GHSA-r5w3-c3gf-w53h. -->
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 
 </Project>

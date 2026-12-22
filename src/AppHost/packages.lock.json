@@ -102,6 +102,12 @@
           "YamlDotNet": "18.1.0"
         }
       },
+      "YamlDotNet": {
+        "type": "Direct",
+        "requested": "[18.1.2, )",
+        "resolved": "18.1.2",
+        "contentHash": "tICOyA2dfHxfaz1zYUQuos988sMUk/EMjmZ+BR97Y0I6vdjwSdAsIiZM5ev8abxYc+8Sbej1mYCYT2J3sjJ98w=="
+      },
       "Aspire.Hosting": {
         "type": "Transitive",
         "resolved": "17.0.1",
@@ -543,11 +549,6 @@
         "resolved": "11.0.0",
         "contentHash": "U+Bv2qCYt6eONi+arSP0QIp4uTO6os6uceBsqiAwruZ+Wo2HrRhO/0tj38M9URJtS+4DhAtT3ka2TGNFYsnhyQ=="
       },
-      "YamlDotNet": {
-        "type": "Transitive",
-        "resolved": "18.1.0",
-        "contentHash": "5K+9KFg2TdTl7VXv88Qzi/0lqK6JFoNP3lRuImPYGRV7K/QYklDyTrj4+A+KAki1JsQi6qKY+hDyY7d6WRqjrw=="
-      },
       "contracts": {
         "type": "Project",
         "dependencies": {
@@ -558,6 +559,7 @@
         "type": "Project",
         "dependencies": {
           "Contracts": "[1.0.0, )",
+          "Npgsql": "[11.0.0, )",
           "ServiceDefaults": "[1.0.0, )",
           "Vpp.Settlement": "[1.0.0, )"
         }
@@ -568,6 +570,7 @@
           "Contracts": "[1.0.0, )",
           "Npgsql": "[11.0.0, )",
           "ServiceDefaults": "[1.0.0, )",
+          "Vpp.Bidding": "[1.0.0, )",
           "Vpp.Settlement": "[1.0.0, )"
         }
       },
@@ -612,6 +615,12 @@
         "type": "Project",
         "dependencies": {
           "Sim.Core": "[1.0.0, )"
+        }
+      },
+      "vpp.bidding": {
+        "type": "Project",
+        "dependencies": {
+          "Contracts": "[1.0.0, )"
         }
       },
       "vpp.dispatch": {

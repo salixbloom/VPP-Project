@@ -3,8 +3,8 @@ using Vpp.Settlement;
 
 namespace Vpp.Ingest;
 
-internal sealed record EventCommitment(uint DeviceId, uint HomeId, float CommittedKw);
-internal sealed record EventDeviceDelivery(uint DeviceId, uint HomeId, float CommittedKw, decimal MeasuredKwh);
+internal sealed record EventCommitment(uint DeviceId, uint HomeId, float CommittedKw, bool NetMetered = false);
+internal sealed record EventDeviceDelivery(uint DeviceId, uint HomeId, float CommittedKw, decimal MeasuredKwh, bool NetMetered = false);
 internal sealed record EventDeliveryResult(int ExpectedHomes, int MeteredHomes, decimal? MeasuredKwh,
     IReadOnlyList<EventDeviceDelivery> Devices);
 
@@ -65,7 +65,7 @@ internal static class EventDelivery
                 EventCommitment device = members[index];
                 decimal share = index == members.Length - 1
                     ? delivered - assigned : delivered * (decimal)device.CommittedKw / committed;
-                results.Add(new EventDeviceDelivery(device.DeviceId, device.HomeId, device.CommittedKw, share));
+                results.Add(new EventDeviceDelivery(device.DeviceId, device.HomeId, device.CommittedKw, share, device.NetMetered));
                 assigned += share;
             }
         }

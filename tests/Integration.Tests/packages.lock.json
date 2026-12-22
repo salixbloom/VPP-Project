@@ -371,6 +371,7 @@
           "Contracts": "[1.0.0, )",
           "Npgsql": "[11.0.0, )",
           "ServiceDefaults": "[1.0.0, )",
+          "Vpp.Bidding": "[1.0.0, )",
           "Vpp.Settlement": "[1.0.0, )"
         }
       },
@@ -427,6 +428,12 @@
           "Sim.Core": "[1.0.0, )",
           "Testcontainers": "[4.17.0, )",
           "xunit.v3.extensibility.core": "[4.0.4, )"
+        }
+      },
+      "vpp.bidding": {
+        "type": "Project",
+        "dependencies": {
+          "Contracts": "[1.0.0, )"
         }
       },
       "vpp.dispatch": {

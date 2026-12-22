@@ -30,10 +30,17 @@ public sealed record PoolDto(
     bool AtRisk,
     bool IsPoolable);
 
+public sealed record UtilityCircuitDto(uint CircuitId, float AvailableKw, float RatedKw,
+    IReadOnlyList<uint> DeviceIds);
+public sealed record UtilityFleetDto(string Profile, long SimTimeSeconds, IReadOnlyList<UtilityCircuitDto> Circuits);
+
 public sealed record LiveEventDto(uint CircuitId, long TriggerSimTimeSeconds, float TargetKw,
     uint DurationSeconds, string Status, string? RefusalReason, float? AllocatedKw, float? AcceptedKw,
     int IssuedCount, int AcknowledgedCount, int ExpectedHomes, int MeteredHomes,
-    decimal? MeasuredKwh, decimal? MeasuredKw);
+    decimal? MeasuredKwh, decimal? MeasuredKw, MarketCallDto? Market = null);
+
+public sealed record MarketCallDto(string Product, ulong BidId, float ForecastKw, decimal ClearingPriceUsd,
+    decimal RealTimePriceUsdPerMwh = 0);
 
 public sealed record LiveEventFeedDto(string Profile, long SimTimeSeconds, IReadOnlyList<LiveEventDto> Events);
 
@@ -46,7 +53,7 @@ public sealed record LiveForecastDto(string Profile, long SimTimeSeconds, int Sa
     int HorizonSeconds, int HistoryWindowSeconds, IReadOnlyList<AvailabilitySeriesDto> Series);
 
 public sealed record CapacitySettlementStatusDto(bool Enabled, decimal PriceUsdPerMwDay,
-    decimal ShortfallUsdPerKw, decimal CustomerSharePercent, int SettledEvents);
+    decimal ShortfallUsdPerKw, decimal CustomerSharePercent, int SettledEvents, string? Product = null);
 
 public sealed record IngestStatsDto(long Batches, long Readings, IReadOnlyList<CircuitStatsDto> Circuits);
 

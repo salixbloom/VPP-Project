@@ -33,6 +33,9 @@ internal sealed class BackendClient(IHttpClientFactory httpClientFactory)
     public Task<IReadOnlyList<PoolDto>> GetPoolsAsync(CancellationToken ct) =>
         GetAsync<IReadOnlyList<PoolDto>>("vpp-ingest", "/pools", [], ct);
 
+    public Task<UtilityFleetDto?> GetUtilityFleetAsync(CancellationToken ct) =>
+        GetAsync<UtilityFleetDto?>("vpp-ingest", "/market/utility-candidates", null, ct);
+
     public Task<LiveEventFeedDto?> GetEventsAsync(CancellationToken ct) =>
         GetAsync<LiveEventFeedDto?>("vpp-ingest", "/events", null, ct);
 

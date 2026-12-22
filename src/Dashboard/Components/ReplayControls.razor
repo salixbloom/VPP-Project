@@ -42,9 +42,11 @@
             @CurrentReading.PowerKw.ToString("F2") kW · SoC @((CurrentReading.StateOfChargeFraction * 100).ToString("F0"))%
         </p>
     }
+    <DashboardReplay OnFrameChanged="OnFrameChanged" />
 </section>
 
 @code {
+    [Parameter] public EventCallback<long?> OnFrameChanged { get; set; }
     private long _from;
     private long _to = 5;
     private bool _loaded;

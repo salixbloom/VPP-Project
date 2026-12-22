@@ -40,6 +40,12 @@
           "OpenTelemetry.Instrumentation.Runtime": "[1.21.0, )"
         }
       },
+      "vpp.bidding": {
+        "type": "Project",
+        "dependencies": {
+          "Contracts": "[1.0.0, )"
+        }
+      },
       "vpp.market": {
         "type": "Project"
       },

@@ -74,17 +74,16 @@ builder.Services.AddSingleton<EligibilityEngine>();
 builder.Services.AddSingleton<CircuitConstraintTracker>();
 builder.Services.AddSingleton<PoolingEngine>();
 builder.Services.AddSingleton<LiveForecast>();
+builder.Services.AddSingleton<MarketCandidates>();
 
 // PLAN-phase2.md 2.8 (decision 0060): the scripted driver that actually closes the loop, issuing
 // dispatch targets on a schedule read from a file. Opt-in: an unset path leaves every behaviour
 // above exactly as it already was, the same "preserve prior behaviour" shape 2.7's own new
 // parameters used.
 string? dispatchSchedulePath = builder.Configuration["DISPATCH_SCHEDULE_PATH"];
-if (!string.IsNullOrWhiteSpace(dispatchSchedulePath))
-{
-    builder.Services.AddSingleton(DispatchSchedule.Load(dispatchSchedulePath));
-    builder.Services.AddSingleton<ClosedLoopDriver>();
-}
+builder.Services.AddSingleton(string.IsNullOrWhiteSpace(dispatchSchedulePath)
+    ? new DispatchSchedule([]) : DispatchSchedule.Load(dispatchSchedulePath));
+builder.Services.AddSingleton<ClosedLoopDriver>();
 
 builder.Services.AddHostedService<TelemetrySubscriber>();
 builder.Services.AddHostedService<MeterSubscriber>();
@@ -135,6 +134,12 @@ app.MapGet("/pools", (PoolingEngine engine, ClockTracker clock, RulesProfile pro
         .Select(PoolResponse.From)
         .ToArray()));
 app.MapGet("/forecast", (LiveForecast forecast) => Results.Json(forecast.Snapshot()));
+app.MapGet("/market/utility-candidates", (RulesProfile profile, MarketCandidates candidates) =>
+    Results.Json(profile.WholesaleMarketAccess ? null : candidates.Read(300, includeMeteredLoad: false)));
+app.MapGet("/market/candidates", (uint duration, bool? energyOnly, MarketCandidates candidates) =>
+    duration is >= 300 and <= 86400 ? Results.Json(candidates.Read(duration, energyOnly == true)) : Results.BadRequest("Invalid duration."));
+app.MapPost("/market/calls", (DispatchScheduleEntry entry, ClosedLoopDriver driver, ClockTracker clock) =>
+    driver.TrySchedule(entry, clock.SimTimeSeconds) ? Results.Ok() : Results.Conflict("Invalid, late or overlapping call."));
 
 // PLAN-phase2.md 4's replay view: every reading decision 0053 already stored durably, over a
 // sim-time window - the first thing that reads device_readings back rather than only writing it.
@@ -177,6 +182,10 @@ app.MapPost("/dispatch/pool/{circuitId}", async (
         ? Results.Json(DispatchTargetResponse.From(circuitId, attempt.Result!.Value))
         : Results.Json(DispatchTargetResponse.Refused(circuitId, request.TargetKw, attempt.RefusalReason!));
 });
+
+app.MapPost("/dispatch/acknowledgements", (ulong[] commands, EventHistory history) =>
+    Results.Json(commands.Distinct().Select(id => new { CommandId = id, Ack = history.FindAcknowledgement(id) })
+        .Where(item => item.Ack.HasValue)));
 
 // PLAN-phase2.md 2.8 (decision 0060): what the closed-loop driver has fired so far, if one is
 // configured at all. Empty, not missing, when DISPATCH_SCHEDULE_PATH is unset - a caller should

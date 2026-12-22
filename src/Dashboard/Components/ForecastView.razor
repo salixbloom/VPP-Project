@@ -19,11 +19,11 @@
         AvailabilityPointDto[] points = [.. series.Points.OrderByDescending(p => p.SimTimeSeconds).Take(20)];
         float maximum = Math.Max(1, points.Max(p => Math.Max(p.ActualKw ?? 0, p.P50Kw ?? 0)));
         <div class="controls-row">
-            <label for="forecast-circuit">Pool</label>
+            <label for="forecast-circuit">@(Forecast.Profile == "SpokaneToday" ? "Utility circuit" : "Pool")</label>
             <select id="forecast-circuit" @bind="_circuit">
                 @foreach (AvailabilitySeriesDto item in Forecast.Series)
                 {
-                    <option value="@item.CircuitId">@(item.CircuitId == 0 ? "All poolable circuits" : $"Circuit {item.CircuitId}")</option>
+                    <option value="@item.CircuitId">@(item.CircuitId == 0 ? (Forecast.Profile == "SpokaneToday" ? "All utility circuits" : "All poolable circuits") : $"Circuit {item.CircuitId}")</option>
                 }
             </select>
             <span class="caption">@Forecast.Profile · Sim second @Forecast.SimTimeSeconds</span>

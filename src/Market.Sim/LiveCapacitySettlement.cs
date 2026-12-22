@@ -31,12 +31,12 @@ internal sealed record CapacitySettlementSettings(bool Enabled, decimal PriceUsd
     }
 }
 
-internal sealed record EventDeviceDelivery(uint DeviceId, uint HomeId, float CommittedKw, decimal MeasuredKwh);
+internal sealed record EventDeviceDelivery(uint DeviceId, uint HomeId, float CommittedKw, decimal MeasuredKwh, bool NetMetered = false);
 internal sealed record CompletedCapacityEvent(uint CircuitId, long TriggerSimTimeSeconds, uint DurationSeconds,
-    IReadOnlyList<EventDeviceDelivery> Devices);
+    IReadOnlyList<EventDeviceDelivery> Devices, MarketCallTerms? Market = null, float TargetKw = 0);
 internal sealed record CapacityEventFeed(string Profile, IReadOnlyList<CompletedCapacityEvent> Events);
 internal sealed record CapacitySettlementStatus(bool Enabled, decimal PriceUsdPerMwDay,
-    decimal ShortfallUsdPerKw, decimal CustomerSharePercent, int SettledEvents);
+    decimal ShortfallUsdPerKw, decimal CustomerSharePercent, int SettledEvents, string? Product = null);
 
 /// <summary>Turns a scheduled capacity commitment and actual metered delivery into ledger entries.</summary>
 internal static class CapacityEventSettlement
@@ -44,22 +44,56 @@ internal static class CapacityEventSettlement
     internal static IReadOnlyList<LedgerEntry> Calculate(CompletedCapacityEvent completed, CapacitySettlementSettings settings)
     {
         List<LedgerEntry> entries = [];
-        foreach (EventDeviceDelivery device in completed.Devices)
+        string product = completed.Market?.Product ?? "Capacity";
+        List<EventDeviceDelivery> devices = [.. completed.Devices];
+        if (completed.Market is not null && product != "UtilityEvent")
         {
+            float remaining = Math.Max(0, completed.TargetKw - devices.Sum(device => device.CommittedKw));
+            if (remaining > 0.001f)
+            {
+                devices.Add(new EventDeviceDelivery(0, 0, remaining, 0));
+            }
+        }
+
+        foreach (EventDeviceDelivery device in devices)
+        {
+            if (product == "UtilityEvent")
+            {
+                UtilityEventPayment payment = SpokaneTodayProgram.Pay(
+                    new PeakEvent(completed.TriggerSimTimeSeconds, completed.TriggerSimTimeSeconds + completed.DurationSeconds),
+                    Math.Max(0, device.MeasuredKwh), completed.Market!.ClearingPriceUsd);
+                entries.Add(new(device.DeviceId, "UtilityEvent", completed.TriggerSimTimeSeconds,
+                    completed.DurationSeconds, payment.PaymentUsd, 0));
+                continue;
+            }
+
+            MarketProduct marketProduct = Enum.Parse<MarketProduct>(product);
+            if (!NetMeteringRule.IsPayable(device.NetMetered, marketProduct))
+            {
+                continue;
+            }
+
             Award award = new()
             {
-                Product = MarketProduct.Capacity,
+                Product = marketProduct,
                 IntervalStartSeconds = completed.TriggerSimTimeSeconds,
                 IntervalDurationSeconds = completed.DurationSeconds,
                 AwardedKw = device.CommittedKw,
-                ClearingPriceUsd = settings.PriceUsdPerMwDay.ToString(CultureInfo.InvariantCulture),
+                ClearingPriceUsd = (completed.Market?.ClearingPriceUsd ?? settings.PriceUsdPerMwDay).ToString(CultureInfo.InvariantCulture),
             };
             decimal measuredKw = Math.Max(0m, device.MeasuredKwh * 3600m / completed.DurationSeconds);
-            SettlementStatement statement = Settlements.SettleCapacity(award, measuredKw, settings.ShortfallUsdPerKw);
-            entries.Add(Entry(device.DeviceId, LedgerServices.Capacity, statement, statement.RevenueUsd, settings));
+            SettlementStatement statement = marketProduct switch
+            {
+                MarketProduct.Capacity => Settlements.SettleCapacity(award, measuredKw, settings.ShortfallUsdPerKw),
+                MarketProduct.DayAheadEnergy => Settlements.SettleEnergy(award, completed.Market!.RealTimePriceUsdPerMwh, device.MeasuredKwh),
+                MarketProduct.Reserves => Settlements.SettleReserves(award),
+                _ => throw new InvalidOperationException("Unsupported settlement product."),
+            };
+            string suffix = device.DeviceId == 0 ? $"/Circuit{completed.CircuitId}" : "";
+            entries.Add(Entry(device.DeviceId, product + suffix, statement, statement.RevenueUsd, settings));
             if (statement.PenaltyUsd > 0)
             {
-                entries.Add(Entry(device.DeviceId, LedgerServices.CapacityPenalty, statement, -statement.PenaltyUsd, settings));
+                entries.Add(Entry(device.DeviceId, LedgerServices.CapacityPenalty + suffix, statement, -statement.PenaltyUsd, settings));
             }
         }
 
@@ -69,20 +103,20 @@ internal static class CapacityEventSettlement
     private static LedgerEntry Entry(uint deviceId, string service, SettlementStatement statement,
         decimal amount, CapacitySettlementSettings settings)
     {
-        (decimal customer, decimal vpp) = RevenueSplit.Split(amount, settings.CustomerSharePercent);
+        (decimal customer, decimal vpp) = RevenueSplit.Split(amount, deviceId == 0 ? 0 : settings.CustomerSharePercent);
         return new(deviceId, service, statement.IntervalStartSeconds, statement.IntervalDurationSeconds, customer, vpp);
     }
 }
 
 internal sealed partial class LiveCapacitySettlement(
-    IHttpClientFactory clients, TimescaleSettlementLedger ledger, CapacitySettlementSettings settings,
+    IHttpClientFactory clients, TimescaleSettlementLedger ledger, CapacitySettlementSettings settings, LiveMarketSettings market,
     ILogger<LiveCapacitySettlement> logger) : BackgroundService
 {
     private readonly HashSet<(uint Circuit, long Start)> _processed = [];
     private volatile int _settledEvents;
 
     internal CapacitySettlementStatus Status => new(settings.Enabled, settings.PriceUsdPerMwDay,
-        settings.ShortfallUsdPerKw, settings.CustomerSharePercent, _settledEvents);
+        settings.ShortfallUsdPerKw, settings.CustomerSharePercent, _settledEvents, market.Enabled ? market.Product : null);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -99,10 +133,15 @@ internal sealed partial class LiveCapacitySettlement(
                 using HttpClient client = clients.CreateClient("vpp-ingest");
                 CapacityEventFeed? feed = await client.GetFromJsonAsync<CapacityEventFeed>("/settlement-events", stoppingToken)
                     .ConfigureAwait(false);
-                if (feed?.Profile == "RtoBaaja2108")
+                if (feed is not null)
                 {
                     foreach (CompletedCapacityEvent completed in feed.Events)
                     {
+                        if (feed.Profile == "SpokaneToday" && completed.Market?.Product != "UtilityEvent")
+                        {
+                            continue;
+                        }
+
                         var key = (completed.CircuitId, completed.TriggerSimTimeSeconds);
                         if (_processed.Contains(key))
                         {

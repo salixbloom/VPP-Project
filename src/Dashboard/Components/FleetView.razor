@@ -3,7 +3,20 @@
 
 <section class="view" aria-label="Fleet">
     <h2>Fleet</h2>
-    @if (Pools.Count == 0)
+    @if (Utility is { } utility)
+    {
+        <p class="caption">Utility event capacity · five-minute sustainable discharge · sim second @utility.SimTimeSeconds</p>
+        <table>
+            <thead><tr><th>Circuit</th><th>Eligible devices</th><th>Available kW</th><th>Rated kW</th></tr></thead>
+            <tbody>
+                @foreach (UtilityCircuitDto circuit in utility.Circuits)
+                {
+                    <tr><td>@circuit.CircuitId</td><td>@circuit.DeviceIds.Count</td><td>@circuit.AvailableKw.ToString("F1")</td><td>@circuit.RatedKw.ToString("F1")</td></tr>
+                }
+            </tbody>
+        </table>
+    }
+    else if (Pools.Count == 0)
     {
         <p class="empty">
             @if (Devices.Count == 0)
@@ -50,7 +63,9 @@
     }
     else
     {
-        HashSet<uint> eligibleIds = [.. Eligibility.Where(e => e.IsEligible).Select(e => e.DeviceId)];
+        HashSet<uint> eligibleIds = Utility is { } service
+            ? [.. service.Circuits.SelectMany(circuit => circuit.DeviceIds)]
+            : [.. Eligibility.Where(e => e.IsEligible).Select(e => e.DeviceId)];
         int start = Math.Min(_page * PageSize, ((Devices.Count - 1) / PageSize) * PageSize);
         <p>@Devices.Count devices · @eligibleIds.Count eligible</p>
         <table>
@@ -93,4 +108,7 @@
 
     [Parameter, EditorRequired]
     public IReadOnlyList<EligibilityResultDto> Eligibility { get; set; } = [];
+
+    [Parameter]
+    public UtilityFleetDto? Utility { get; set; }
 }
