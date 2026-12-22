@@ -10,10 +10,10 @@ namespace Vpp.Ingest;
 internal sealed record LiveEventResponse(uint CircuitId, long TriggerSimTimeSeconds, float TargetKw,
     uint DurationSeconds, string Status, string? RefusalReason, float? AllocatedKw, float? AcceptedKw,
     int IssuedCount, int AcknowledgedCount, int ExpectedHomes, int MeteredHomes,
-    decimal? MeasuredKwh, decimal? MeasuredKw);
+    decimal? MeasuredKwh, decimal? MeasuredKw, MarketCallTerms? Market = null);
 
 internal sealed record SettlementEvent(uint CircuitId, long TriggerSimTimeSeconds, uint DurationSeconds,
-    IReadOnlyList<EventDeviceDelivery> Devices);
+    IReadOnlyList<EventDeviceDelivery> Devices, MarketCallTerms? Market = null, float TargetKw = 0);
 
 internal sealed record LiveEventFeed(string Profile, long SimTimeSeconds, IReadOnlyList<LiveEventResponse> Events);
 internal sealed record SettlementEventFeed(string Profile, IReadOnlyList<SettlementEvent> Events);
@@ -40,7 +40,7 @@ internal sealed class LiveEventService(IServiceProvider services, DeviceRegistry
             if (firing is null)
             {
                 rows.Add(new(entry.CircuitId, entry.TriggerSimTimeSeconds, entry.TargetKw, entry.DurationSeconds,
-                    now < entry.TriggerSimTimeSeconds ? "Scheduled" : "Issuing", null, null, null, 0, 0, 0, 0, null, null));
+                    now < entry.TriggerSimTimeSeconds ? "Scheduled" : "Issuing", null, null, null, 0, 0, 0, 0, null, null, entry.Market));
                 continue;
             }
 
@@ -57,7 +57,7 @@ internal sealed class LiveEventService(IServiceProvider services, DeviceRegistry
             rows.Add(new(entry.CircuitId, entry.TriggerSimTimeSeconds, entry.TargetKw, entry.DurationSeconds,
                 status, dispatch.RefusalReason, dispatch.AchievedKw, dispatch.AcceptedKw, dispatch.IssuedCount,
                 dispatch.AcknowledgedCount, delivery?.ExpectedHomes ?? 0, delivery?.MeteredHomes ?? 0,
-                delivery?.MeasuredKwh, delivery?.MeasuredKwh * 3600m / entry.DurationSeconds));
+                delivery?.MeasuredKwh, delivery?.MeasuredKwh * 3600m / entry.DurationSeconds, entry.Market));
         }
 
         return new(profile.Name, now, rows);
@@ -65,7 +65,7 @@ internal sealed class LiveEventService(IServiceProvider services, DeviceRegistry
 
     internal async Task<SettlementEventFeed> ReadSettlementAsync(CancellationToken ct)
     {
-        if (!profile.WholesaleMarketAccess || services.GetService<ClosedLoopDriver>() is not { } driver)
+        if (services.GetService<ClosedLoopDriver>() is not { } driver)
         {
             return new(profile.Name, []);
         }
@@ -74,6 +74,11 @@ internal sealed class LiveEventService(IServiceProvider services, DeviceRegistry
         List<SettlementEvent> result = [];
         foreach (ClosedLoopFiring firing in fired)
         {
+            if (!profile.WholesaleMarketAccess && firing.Entry.Market?.Product != "UtilityEvent")
+            {
+                continue;
+            }
+
             if (EventDelivery.HasOverlap(firing.Entry, driver.Entries))
             {
                 continue;
@@ -83,7 +88,14 @@ internal sealed class LiveEventService(IServiceProvider services, DeviceRegistry
             if (delivery?.MeasuredKwh is not null)
             {
                 result.Add(new(firing.Entry.CircuitId, firing.Entry.TriggerSimTimeSeconds,
-                    firing.Entry.DurationSeconds, delivery.Devices));
+                    firing.Entry.DurationSeconds, delivery.Devices, firing.Entry.Market, firing.Entry.TargetKw));
+            }
+            else if (firing.Entry.Market is { } market && market.Product != "UtilityEvent"
+                && clock.SimTimeSeconds >= firing.Entry.TriggerSimTimeSeconds + firing.Entry.DurationSeconds
+                && (firing.Attempt.Result is not { } attempt || attempt.Outcomes.All(outcome => outcome.Command is null)))
+            {
+                result.Add(new(firing.Entry.CircuitId, firing.Entry.TriggerSimTimeSeconds,
+                    firing.Entry.DurationSeconds, [], market, firing.Entry.TargetKw));
             }
         }
 
@@ -107,11 +119,14 @@ internal sealed class LiveEventService(IServiceProvider services, DeviceRegistry
         }
 
         List<EventCommitment> commitments = [];
+        RegistrySnapshot roster = registry.Snapshot();
         foreach (DispatchOutcome outcome in dispatch.Outcomes)
         {
             if (outcome.Command is { SetpointKw: < 0 } command && registry.Find(command.DeviceId) is { } device)
             {
-                commitments.Add(new(command.DeviceId, device.HomeId, -command.SetpointKw));
+                bool netMetered = roster.DevicesByHome[device.HomeId]
+                    .Any(item => item.Kind == Contracts.V1.DeviceKind.SolarPv);
+                commitments.Add(new(command.DeviceId, device.HomeId, -command.SetpointKw, netMetered));
             }
         }
 

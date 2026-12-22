@@ -15,7 +15,11 @@ namespace Vpp.Ingest;
 /// <param name="TargetKw">The aggregate discharge magnitude to request.</param>
 /// <param name="DurationSeconds">How long the resulting commands should run.</param>
 internal sealed record DispatchScheduleEntry(
-    uint CircuitId, long TriggerSimTimeSeconds, float TargetKw, uint DurationSeconds);
+    uint CircuitId, long TriggerSimTimeSeconds, float TargetKw, uint DurationSeconds,
+    MarketCallTerms? Market = null);
+
+internal sealed record MarketCallTerms(string Product, ulong BidId, float ForecastKw,
+    decimal ClearingPriceUsd, decimal RealTimePriceUsdPerMwh = 0);
 
 /// <summary>
 /// An ordered set of <see cref="DispatchScheduleEntry"/>, driving <see cref="ClosedLoopDriver"/>.

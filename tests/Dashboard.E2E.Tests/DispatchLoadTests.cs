@@ -1,0 +1,178 @@
+using System.Diagnostics;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Aspire.Hosting.Testing;
+using EndToEnd.Tests;
+using Microsoft.Playwright;
+using Shouldly;
+using Xunit;
+
+namespace Dashboard.E2E.Tests;
+
+public sealed class DispatchLoadFixture : IAsyncLifetime
+{
+    private string? _scenarioPath;
+    internal AppHostFixture Host { get; } = new();
+
+    public async ValueTask InitializeAsync()
+    {
+        string source = Path.Combine(RepositoryLocator.Root, "scenarios", "dashboard-test-1k.json");
+        JsonNode scenario = JsonNode.Parse(await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken))!;
+        scenario["durationSeconds"] = 3600;
+        scenario["speed"] = 5;
+        _scenarioPath = Path.GetTempFileName();
+        await File.WriteAllTextAsync(_scenarioPath, scenario.ToJsonString(), TestContext.Current.CancellationToken);
+        await Host.InitializeAsync([$"--SIM_SCENARIO_PATH={_scenarioPath}", "--RULES_PROFILE=RtoBaaja2108"]);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await Host.DisposeAsync();
+        }
+        finally
+        {
+            if (_scenarioPath is not null)
+            {
+                File.Delete(_scenarioPath);
+            }
+        }
+    }
+}
+
+[CollectionDefinition(Name)]
+public sealed class DispatchLoadCollectionDefinition : ICollectionFixture<DispatchLoadFixture>, ICollectionFixture<BrowserFixture>
+{
+    public const string Name = "dashboard-dispatch-load";
+}
+
+[Trait("Category", "Load")]
+[Collection(DispatchLoadCollectionDefinition.Name)]
+public sealed class DispatchLoadTests(DispatchLoadFixture fixture, BrowserFixture browser)
+{
+    [Fact]
+    public async Task Five_live_dashboards_preserve_ingest_and_acknowledged_dispatch_throughput()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using HttpClient ingest = fixture.Host.App.CreateHttpClient("vpp-ingest");
+        using HttpClient dashboard = fixture.Host.App.CreateHttpClient("dashboard");
+        await WaitForTimeAsync(ingest, 120, ct);
+        Throughput baseline = await MeasureAsync(ingest, ct);
+        List<IPage> pages = [];
+        try
+        {
+            foreach (string tab in (string[])["Fleet", "Events", "Forecast", "Money", "Health"])
+            {
+                IPage page = await browser.Browser.NewPageAsync();
+                pages.Add(page);
+                await page.GotoAsync(dashboard.BaseAddress!.ToString());
+                await page.Locator("nav[data-interactive=true]").WaitForAsync(new() { Timeout = 120_000 });
+                await page.GetByRole(AriaRole.Tab, new() { Name = tab, Exact = true }).ClickAsync();
+                await page.WaitForFunctionAsync(
+                    "() => typeof window.__fleetMapPointCountForTest === 'function' && window.__fleetMapPointCountForTest() === 1000",
+                    null, new() { Timeout = 120_000 });
+            }
+
+            Throughput loaded = await MeasureAsync(ingest, ct);
+            if (Environment.GetEnvironmentVariable("VPP_PHASE4_LOAD_RESULT") is { Length: > 0 } path)
+            {
+                await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { baseline, loaded }), ct);
+            }
+
+            TestContext.Current.SendDiagnosticMessage(
+                $"Acknowledged commands/s: baseline {baseline.Commands:F1}, five dashboards {loaded.Commands:F1}; "
+                + $"published commands/s: baseline {baseline.Published:F1}, five dashboards {loaded.Published:F1}; "
+                + $"ingest batches/s: baseline {baseline.Batches:F1}, five dashboards {loaded.Batches:F1}");
+            loaded.Published.ShouldBeGreaterThanOrEqualTo(baseline.Published * 0.7,
+                "the median published-command throughput with five dashboards must retain at least 70% of the baseline");
+            loaded.Commands.ShouldBeGreaterThanOrEqualTo(baseline.Commands * 0.7,
+                "the median acknowledged-command throughput with five actual dashboards must retain at least 70% of the baseline");
+            loaded.Batches.ShouldBeGreaterThanOrEqualTo(baseline.Batches * 0.7,
+                "ingest throughput with five actual dashboards must retain at least 70% of the baseline");
+        }
+        finally
+        {
+            foreach (IPage page in pages)
+            {
+                await page.CloseAsync();
+            }
+        }
+    }
+
+    private static async Task<Throughput> MeasureAsync(HttpClient ingest, CancellationToken ct)
+    {
+        long before = (await ingest.GetFromJsonAsync<Stats>("/stats", ct))!.Batches;
+        long measurementStart = Stopwatch.GetTimestamp();
+        double[] rates = new double[3];
+        double[] publishedRates = new double[3];
+        for (int i = 0; i < rates.Length; i++)
+        {
+            long now = await ReadTimeAsync(ingest, ct);
+            long start = now + 20;
+            const uint Duration = 15;
+            long stamp = Stopwatch.GetTimestamp();
+            using HttpResponseMessage response = await ingest.PostAsJsonAsync("/dispatch/pool/1",
+                new { TargetKw = 100f, StartTimeSeconds = start, DurationSeconds = Duration }, ct);
+            response.EnsureSuccessStatusCode();
+            DispatchResponse result = (await response.Content.ReadFromJsonAsync<DispatchResponse>(ct))!;
+            result.Attempted.ShouldBeTrue();
+            result.AchievedKw.ShouldBeGreaterThanOrEqualTo(99f);
+            ulong[] ids = [.. result.Outcomes.Where(outcome => outcome.CommandId.HasValue).Select(outcome => outcome.CommandId!.Value)];
+            ids.ShouldNotBeEmpty();
+            publishedRates[i] = ids.Length / Stopwatch.GetElapsedTime(stamp).TotalSeconds;
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            deadline.CancelAfter(TimeSpan.FromSeconds(30));
+            using PeriodicTimer timer = new(TimeSpan.FromMilliseconds(100));
+            do
+            {
+                using HttpResponseMessage ackResponse = await ingest.PostAsJsonAsync("/dispatch/acknowledgements", ids, deadline.Token);
+                Acknowledgement[] acks = (await ackResponse.Content.ReadFromJsonAsync<Acknowledgement[]>(deadline.Token))!;
+                if (acks.Length == ids.Length)
+                {
+                    acks.Sum(ack => Math.Abs(ack.Ack.AcceptedKw)).ShouldBeGreaterThan(0f);
+                    rates[i] = ids.Length / Stopwatch.GetElapsedTime(stamp).TotalSeconds;
+                    break;
+                }
+            }
+            while (await timer.WaitForNextTickAsync(deadline.Token));
+
+            rates[i].ShouldBeGreaterThan(0);
+            await WaitForTimeAsync(ingest, start + Duration, ct);
+        }
+
+        Array.Sort(rates);
+        Array.Sort(publishedRates);
+        long after = (await ingest.GetFromJsonAsync<Stats>("/stats", ct))!.Batches;
+        double batches = (after - before) / Stopwatch.GetElapsedTime(measurementStart).TotalSeconds;
+        batches.ShouldBeGreaterThan(0);
+        return new(rates[1], publishedRates[1], batches);
+    }
+
+    private static async Task WaitForTimeAsync(HttpClient ingest, long target, CancellationToken ct)
+    {
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromMinutes(3));
+        using PeriodicTimer timer = new(TimeSpan.FromMilliseconds(250));
+        do
+        {
+            if (await ReadTimeAsync(ingest, deadline.Token) >= target)
+            {
+                return;
+            }
+        }
+        while (await timer.WaitForNextTickAsync(deadline.Token));
+    }
+
+    private static async Task<long> ReadTimeAsync(HttpClient ingest, CancellationToken ct) =>
+        (await ingest.GetFromJsonAsync<Stats>("/stats", ct))!.Circuits.Select(circuit => circuit.LastSimTimeSeconds).DefaultIfEmpty().Max();
+
+    private sealed record Throughput(double Commands, double Published, double Batches);
+    private sealed record Stats(long Batches, IReadOnlyList<CircuitStatus> Circuits);
+    private sealed record CircuitStatus(long LastSimTimeSeconds);
+    private sealed record DispatchResponse(bool Attempted, float AchievedKw, Outcome[] Outcomes);
+    private sealed record Outcome(ulong? CommandId);
+    private sealed record Acknowledgement(ulong CommandId, AckResult Ack);
+    private sealed record AckResult(float AcceptedKw);
+}

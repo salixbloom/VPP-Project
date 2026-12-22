@@ -1,0 +1,142 @@
+@namespace Dashboard.Components
+@using Dashboard.Services
+@using Microsoft.Extensions.DependencyInjection
+@using System.Globalization
+@inject IServiceProvider Services
+@implements IDisposable
+
+@if (_store is not null)
+{
+    <h3>Recorded dashboard views</h3>
+    <div class="controls-row">
+        <label for="replay-frame">Recorded sim time</label>
+        <select id="replay-frame" @bind="_selected" @bind:after="LoadFrameAsync">
+            <option value="">Choose a frame</option>
+            @foreach (long time in _times)
+            {
+                <option value="@time">@time s</option>
+            }
+        </select>
+        <button type="button" @onclick="RefreshAsync">Refresh frames</button>
+    </div>
+    @if (_loading)
+    {
+        <p role="status">Loading recorded dashboard…</p>
+    }
+    else if (_frame is { } frame)
+    {
+        <p class="caption" data-replay-time="@frame.SimTimeSeconds">Recorded dashboard at sim second @frame.SimTimeSeconds · map sample @frame.Map.SimTimeSeconds</p>
+        <div class="controls-row">
+            @foreach (string view in Views)
+            {
+                <button type="button" aria-pressed="@(_view == view ? "true" : "false")" @onclick="() => _view = view">Recorded @view</button>
+            }
+        </div>
+        @switch (_view)
+        {
+            case "Fleet":
+                <FleetView Devices="frame.Devices" Pools="frame.Pools" Eligibility="frame.Eligibility" Utility="frame.Utility" />
+                break;
+            case "Events":
+                <EventsView Feed="frame.Events" />
+                break;
+            case "Forecast":
+                <ForecastView Forecast="frame.Forecast" />
+                break;
+            case "Money":
+                <MoneyView Entries="frame.Ledger" Status="frame.Settlement" />
+                break;
+            case "Health":
+                <HealthView IngestStats="frame.Ingest" PublishStats="frame.Published" PublishLag="frame.PublishLag"
+                            BatchesPerSecond="frame.BatchesPerSecond" ReadingsPerSecond="frame.ReadingsPerSecond" />
+                break;
+            case "Controls":
+                <section class="view" aria-label="Recorded controls">
+                    <h2>Recorded controls</h2>
+                    @if (frame.Controls is { } controls)
+                    {
+                        <p>@(controls.Paused ? "Paused" : "Running") · speed @controls.SpeedMultiplier.ToString("F1")x ·
+                            @(controls.CommsOutage ? "comms outage" : "communications online")</p>
+                        @if (controls.Weather is { } weather)
+                        {
+                            <p>Outdoor temperature @(weather.OutdoorC?.ToString("F1") ?? "—") °C · weather adjustment @weather.DeltaC °C</p>
+                        }
+                    }
+                    else
+                    {
+                        <p>Control status unavailable at this recorded time.</p>
+                    }
+                </section>
+                break;
+        }
+    }
+    else if (_times.Count == 0)
+    {
+        <p class="empty">Waiting for recorded dashboard frames.</p>
+    }
+}
+
+@code {
+    private static readonly string[] Views = ["Fleet", "Events", "Forecast", "Money", "Health", "Controls"];
+    private ReplayFrameStore? _store;
+    private IReadOnlyList<long> _times = [];
+    private string _selected = "";
+    private string _view = "Events";
+    private ReplayFrame? _frame;
+    private bool _loading;
+    private int _loadVersion;
+    private readonly CancellationTokenSource _cancellation = new();
+    [Parameter] public EventCallback<long?> OnFrameChanged { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _store = Services.GetService<ReplayFrameStore>();
+        await RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_store is not null)
+        {
+            _times = await _store.TimesAsync(_cancellation.Token);
+        }
+    }
+
+    private async Task LoadFrameAsync()
+    {
+        int version = ++_loadVersion;
+        _frame = null;
+        _loading = true;
+        try
+        {
+            ReplayFrame? frame = _store is not null && long.TryParse(_selected, CultureInfo.InvariantCulture, out long time)
+                ? await _store.ReadAsync(time, _cancellation.Token) : null;
+            if (version != _loadVersion)
+            {
+                return;
+            }
+
+            _frame = frame;
+            await OnFrameChanged.InvokeAsync(frame?.SimTimeSeconds);
+        }
+        catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
+        {
+            // The operator left the replay view while a frame was loading.
+        }
+        finally
+        {
+            if (version == _loadVersion)
+            {
+                _loading = false;
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        _loadVersion++;
+        _cancellation.Cancel();
+        _cancellation.Dispose();
+        GC.SuppressFinalize(this);
+    }
+}

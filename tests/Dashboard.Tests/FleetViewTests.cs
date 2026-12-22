@@ -10,6 +10,20 @@ namespace Dashboard.Tests;
 public sealed class FleetViewTests : Bunit.BunitContext
 {
     [Fact]
+    public void Utility_fleet_displays_eligible_batteries_and_duration_bounded_capacity()
+    {
+        DeviceSnapshotDto[] devices = [new(1, 300, 0, 0.8f, 20, 1, 5, 5), new(2, 300, 2, 0, 20, 1, 0, 0)];
+        UtilityFleetDto utility = new("SpokaneToday", 300, [new(1, 4.5f, 5, [1])]);
+        IRenderedComponent<FleetView> component = Render<FleetView>(parameters => parameters
+            .Add(p => p.Devices, devices).Add(p => p.Pools, []).Add(p => p.Eligibility, []).Add(p => p.Utility, utility));
+
+        component.Markup.ShouldContain("Utility event capacity");
+        component.Markup.ShouldContain("4.5");
+        component.Markup.ShouldContain("2 devices · 1 eligible");
+        component.FindAll("tr.stale").Count.ShouldBe(1);
+    }
+
+    [Fact]
     public void Empty_fleet_shows_empty_state_messages_not_empty_tables()
     {
         IRenderedComponent<FleetView> component = Render<FleetView>(parameters => parameters

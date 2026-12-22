@@ -22,30 +22,73 @@ internal sealed record ClosedLoopFiring(DispatchScheduleEntry Entry, PoolDispatc
 internal sealed partial class ClosedLoopDriver
 {
     private readonly ILogger<ClosedLoopDriver> _logger;
-    private readonly DispatchSchedule _schedule;
+    private readonly List<DispatchScheduleEntry> _entries;
+    private readonly HashSet<DispatchScheduleEntry> _started = [];
     private readonly DispatchPublisherService _dispatch;
     private readonly PoolingEngine _poolingEngine;
     private readonly RulesProfile _profile;
     private readonly Lock _gate = new();
     private readonly List<ClosedLoopFiring> _history = [];
-    private int _firedCount;
+    private readonly MarketCandidates? _candidates;
 
     public ClosedLoopDriver(
         ILogger<ClosedLoopDriver> logger,
         DispatchSchedule schedule,
         DispatchPublisherService dispatch,
         PoolingEngine poolingEngine,
-        RulesProfile profile)
+        RulesProfile profile, MarketCandidates? candidates = null)
     {
         _logger = logger;
-        _schedule = schedule;
+        _entries = [.. schedule.Entries];
         _dispatch = dispatch;
         _poolingEngine = poolingEngine;
         _profile = profile;
+        _candidates = candidates;
     }
 
     /// <summary>Every entry fired so far, in order.</summary>
-    public IReadOnlyList<DispatchScheduleEntry> Entries => _schedule.Entries;
+    public IReadOnlyList<DispatchScheduleEntry> Entries
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _entries];
+            }
+        }
+    }
+
+    internal bool TrySchedule(DispatchScheduleEntry entry, long now)
+    {
+        lock (_gate)
+        {
+            if (_entries.Contains(entry))
+            {
+                return true;
+            }
+
+            if (entry.CircuitId == 0 || !float.IsFinite(entry.TargetKw) || entry.TargetKw <= 0
+                || entry.TriggerSimTimeSeconds <= now || !EventDelivery.IsMeterAligned(entry)
+                || entry.Market is not { } terms || terms.BidId == 0 || !float.IsFinite(terms.ForecastKw)
+                || terms.ForecastKw < entry.TargetKw
+                || (terms.Product is "DayAheadEnergy" or "Reserves"
+                    && (entry.DurationSeconds != 3600 || entry.TriggerSimTimeSeconds % 3600 != 0))
+                || (terms.Product != "DayAheadEnergy" && terms.ClearingPriceUsd < 0)
+                || (_profile.WholesaleMarketAccess
+                    ? terms.Product is not ("Capacity" or "DayAheadEnergy" or "Reserves")
+                    : terms.Product != "UtilityEvent")
+                || _entries.Any(existing => existing.CircuitId == entry.CircuitId
+                    && existing.TriggerSimTimeSeconds < entry.TriggerSimTimeSeconds + entry.DurationSeconds
+                    && existing.TriggerSimTimeSeconds + existing.DurationSeconds > entry.TriggerSimTimeSeconds))
+            {
+                return false;
+            }
+
+            _entries.Add(entry);
+            _entries.Sort((left, right) => left.TriggerSimTimeSeconds.CompareTo(right.TriggerSimTimeSeconds));
+            return true;
+        }
+    }
 
     public IReadOnlyList<ClosedLoopFiring> History
     {
@@ -67,8 +110,7 @@ internal sealed partial class ClosedLoopDriver
         IReadOnlyList<DispatchScheduleEntry> due;
         lock (_gate)
         {
-            due = _schedule.DueSince(simTimeSeconds, _firedCount);
-            _firedCount += due.Count;
+            due = [.. _entries.Where(entry => entry.TriggerSimTimeSeconds <= simTimeSeconds && _started.Add(entry))];
         }
 
         foreach (DispatchScheduleEntry entry in due)
@@ -87,10 +129,24 @@ internal sealed partial class ClosedLoopDriver
     {
         try
         {
-            PoolDispatchAttempt attempt = await _dispatch.DispatchToPoolAsync(
-                entry.CircuitId, entry.TargetKw, entry.TriggerSimTimeSeconds, entry.DurationSeconds,
-                _poolingEngine, _profile, nowSimTimeSeconds, CancellationToken.None)
-                .ConfigureAwait(false);
+            PoolDispatchAttempt attempt;
+            if (entry.Market is { Product: "UtilityEvent" or "DayAheadEnergy" } terms && _candidates is not null)
+            {
+                MarketCircuitCandidate? candidate = _candidates.Read(entry.DurationSeconds, terms.Product == "DayAheadEnergy",
+                    includeMeteredLoad: false).Circuits
+                    .FirstOrDefault(circuit => circuit.CircuitId == entry.CircuitId);
+                attempt = candidate is { AvailableKw: > 0 }
+                    ? new PoolDispatchAttempt(true, null, await _dispatch.DispatchTargetAsync(candidate.DeviceIds,
+                        entry.TargetKw, entry.TriggerSimTimeSeconds, entry.DurationSeconds, CancellationToken.None).ConfigureAwait(false))
+                    : new PoolDispatchAttempt(false, "NoEligibleMarketDevices", null);
+            }
+            else
+            {
+                attempt = await _dispatch.DispatchToPoolAsync(
+                    entry.CircuitId, entry.TargetKw, entry.TriggerSimTimeSeconds, entry.DurationSeconds,
+                    _poolingEngine, _profile, nowSimTimeSeconds, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
 
             lock (_gate)
             {

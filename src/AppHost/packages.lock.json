@@ -558,6 +558,7 @@
         "type": "Project",
         "dependencies": {
           "Contracts": "[1.0.0, )",
+          "Npgsql": "[11.0.0, )",
           "ServiceDefaults": "[1.0.0, )",
           "Vpp.Settlement": "[1.0.0, )"
         }
@@ -568,6 +569,7 @@
           "Contracts": "[1.0.0, )",
           "Npgsql": "[11.0.0, )",
           "ServiceDefaults": "[1.0.0, )",
+          "Vpp.Bidding": "[1.0.0, )",
           "Vpp.Settlement": "[1.0.0, )"
         }
       },
@@ -612,6 +614,12 @@
         "type": "Project",
         "dependencies": {
           "Sim.Core": "[1.0.0, )"
+        }
+      },
+      "vpp.bidding": {
+        "type": "Project",
+        "dependencies": {
+          "Contracts": "[1.0.0, )"
         }
       },
       "vpp.dispatch": {

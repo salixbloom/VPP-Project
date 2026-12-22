@@ -27,7 +27,13 @@ builder.Services.AddSingleton<ISettlementLedger>(services => services.GetRequire
 builder.Services.AddSingleton<ISettlementLedgerReader>(
     services => new TimescaleSettlementLedgerReader(services.GetRequiredService<NpgsqlDataSource>()));
 CapacitySettlementSettings settlementSettings = CapacitySettlementSettings.Read(builder.Configuration);
+LiveMarketSettings marketSettings = LiveMarketSettings.Read(builder.Configuration, settlementSettings);
+if (marketSettings.Enabled)
+{
+    settlementSettings = settlementSettings with { Enabled = true };
+}
 builder.Services.AddSingleton(settlementSettings);
+builder.Services.AddSingleton(marketSettings);
 builder.Services.AddHttpClient();
 if (settlementSettings.Enabled)
 {
@@ -38,6 +44,7 @@ if (settlementSettings.Enabled)
 
 builder.Services.AddSingleton<LiveCapacitySettlement>();
 builder.Services.AddHostedService(services => services.GetRequiredService<LiveCapacitySettlement>());
+builder.Services.AddHostedService<LiveMarketPlanner>();
 
 WebApplication app = builder.Build();
 app.MapDefaultEndpoints();

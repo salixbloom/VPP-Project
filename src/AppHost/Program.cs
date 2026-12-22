@@ -136,7 +136,9 @@ var marketSim = builder.AddDotnetProject("market-sim", MarketSimProject)
     .WaitFor(vppIngest);
 
 foreach (string key in new[] { "LIVE_CAPACITY_SETTLEMENT", "CAPACITY_PRICE_USD_PER_MW_DAY",
-    "CAPACITY_SHORTFALL_USD_PER_KW", "CUSTOMER_SHARE_PERCENT" })
+    "CAPACITY_SHORTFALL_USD_PER_KW", "CUSTOMER_SHARE_PERCENT", "LIVE_MARKET_PRODUCT",
+    "MARKET_DURATION_SECONDS", "MARKET_LIMIT_KW", "MARKET_MAX_CALLS", "MARKET_SAFETY_MARGIN",
+    "MARKET_ENERGY_PRICE", "MARKET_REALTIME_PRICE", "MARKET_RESERVES_PRICE", "UTILITY_EVENT_RATE", "UTILITY_PEAK_KW" })
 {
     if (builder.Configuration[key] is { Length: > 0 } value)
     {
@@ -164,6 +166,7 @@ builder.AddDotnetProject("dashboard", DashboardProject)
     .WithReference(simHost)
     .WithReference(vppIngest)
     .WithReference(marketSim)
+    .WithReference(telemetryDb)
     .WaitFor(simHost)
     .WaitFor(vppIngest)
     .WaitFor(marketSim)

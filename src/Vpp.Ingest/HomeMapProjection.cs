@@ -80,8 +80,11 @@ internal static class HomeMapProjection
             kw += reading.LastPowerKw;
             reporting = true;
             dispatched |= reading.UnderDispatch;
-            FacilitySnapshot? facility = FacilitySnapshotBuilder.Build(device, reading);
-            eligible |= facility.HasValue && FacilityEligibility.Evaluate(facility.Value, profile).IsEligible;
+            if (profile.WholesaleMarketAccess && !eligible)
+            {
+                FacilitySnapshot? facility = FacilitySnapshotBuilder.Build(device, reading);
+                eligible = facility.HasValue && FacilityEligibility.Evaluate(facility.Value, profile).IsEligible;
+            }
         }
 
         HomeMapState.MeterReading? meter = meters.Latest(home.HomeId, now);

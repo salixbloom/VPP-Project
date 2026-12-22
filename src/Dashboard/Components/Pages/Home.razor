@@ -30,7 +30,7 @@
             }
             else
             {
-                <FleetView Devices="_fleet" Pools="_pools" Eligibility="_eligibility" />
+                <FleetView Devices="_fleet" Pools="_pools" Eligibility="_eligibility" Utility="_utility" />
             }
             break;
         case EventsTab:
@@ -50,7 +50,7 @@
             <SimControls Status="_control" OnChanged="RefreshControlAsync" />
             break;
         case ReplayTab:
-            <ReplayControls />
+            <ReplayControls OnFrameChanged="SetReplayFrameAsync" />
             break;
     }
 </div>
@@ -79,6 +79,7 @@
     private IReadOnlyList<DeviceSnapshotDto> _fleet = [];
     private IReadOnlyList<PoolDto> _pools = [];
     private IReadOnlyList<EligibilityResultDto> _eligibility = [];
+    private UtilityFleetDto? _utility;
     private LiveEventFeedDto? _events;
     private LiveForecastDto? _forecast;
     private CapacitySettlementStatusDto? _settlement;
@@ -133,8 +134,9 @@
                 }
 
                 _fleet = await Backend.GetFleetAsync(ct);
-                _pools = await Backend.GetPoolsAsync(ct);
-                _eligibility = await Backend.GetEligibilityAsync(ct);
+                _utility = await Backend.GetUtilityFleetAsync(ct);
+                _pools = _utility is null ? await Backend.GetPoolsAsync(ct) : [];
+                _eligibility = _utility is null ? await Backend.GetEligibilityAsync(ct) : [];
                 break;
             case EventsTab:
                 _events = await Backend.GetEventsAsync(ct);
@@ -162,6 +164,7 @@
 
     private async Task SelectTabAsync(string tab)
     {
+        bool leavingReplay = _activeTab == ReplayTab && tab != ReplayTab;
         if (tab == HealthTab && _activeTab != tab)
         {
             _lastHealthStats = null;
@@ -170,7 +173,20 @@
         }
 
         _activeTab = tab;
+        if (leavingReplay)
+        {
+            await SetReplayFrameAsync(null);
+        }
+
         await RefreshAsync();
+    }
+
+    private async Task SetReplayFrameAsync(long? time)
+    {
+        if (_map is not null && (time is null || _activeTab == ReplayTab))
+        {
+            await _map.SetReplayFrameAsync(time);
+        }
     }
 
     private async Task SelectMapAsync(MapSelection selection)

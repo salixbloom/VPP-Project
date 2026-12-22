@@ -18,7 +18,7 @@ internal readonly record struct ObservedCapacity(float AvailableKw, float RatedK
 
 /// <summary>Records real pool observations and immutable five-minute-ahead forecasts on the sim clock.</summary>
 internal sealed class LiveForecast(DeviceRegistry registry, FleetState fleet, EventHistory history,
-    PoolingEngine pooling, RulesProfile profile)
+    PoolingEngine pooling, RulesProfile profile, MarketCandidates? candidates = null)
 {
     internal const int SampleSeconds = 60;
     internal const int HorizonSeconds = 300;
@@ -39,27 +39,37 @@ internal sealed class LiveForecast(DeviceRegistry registry, FleetState fleet, Ev
         RegistrySnapshot roster = registry.Snapshot();
         Dictionary<uint, ObservedCapacity> observations = roster.Homes.Values
             .Select(home => home.CircuitId).Distinct().ToDictionary(id => id, _ => default(ObservedCapacity));
-        foreach (Pool pool in pooling.BuildPools(now, profile).Where(pool => pool.IsPoolable))
+        if (!profile.WholesaleMarketAccess && candidates is not null)
         {
-            float available = 0;
-            float rated = 0;
-            foreach (uint id in pool.DeviceIds)
+            foreach (MarketCircuitCandidate candidate in candidates.Read(HorizonSeconds, includeMeteredLoad: false).Circuits)
             {
-                if (roster.Devices.GetValueOrDefault(id) is not { } device
-                    || fleet.Snapshot(id, now) is not { } snapshot || snapshot.LastSimTimeSeconds > now)
-                {
-                    continue;
-                }
-
-                float kw = Dispatcher.AvailableDischargeKw(device, snapshot, HorizonSeconds);
-                if (EnrollmentValidator.Validate(device, snapshot, history, -kw, now, HorizonSeconds) == DenialReason.None)
-                {
-                    available += kw;
-                    rated += device.MaxDischargeKw;
-                }
+                observations[candidate.CircuitId] = new(candidate.AvailableKw, candidate.RatedKw);
             }
+        }
+        else
+        {
+            foreach (Pool pool in pooling.BuildPools(now, profile).Where(pool => pool.IsPoolable))
+            {
+                float available = 0;
+                float rated = 0;
+                foreach (uint id in pool.DeviceIds)
+                {
+                    if (roster.Devices.GetValueOrDefault(id) is not { } device
+                        || fleet.Snapshot(id, now) is not { } snapshot || snapshot.LastSimTimeSeconds > now)
+                    {
+                        continue;
+                    }
 
-            observations[pool.CircuitId] = new(available, rated);
+                    float kw = Dispatcher.AvailableDischargeKw(device, snapshot, HorizonSeconds);
+                    if (EnrollmentValidator.Validate(device, snapshot, history, -kw, now, HorizonSeconds) == DenialReason.None)
+                    {
+                        available += kw;
+                        rated += device.MaxDischargeKw;
+                    }
+                }
+
+                observations[pool.CircuitId] = new(available, rated);
+            }
         }
 
         // Circuit IDs start at one. Zero denotes the sum of the currently poolable circuits.

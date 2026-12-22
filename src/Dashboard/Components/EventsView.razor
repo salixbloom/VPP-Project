@@ -9,7 +9,7 @@
     }
     else if (Feed.Events.Count == 0)
     {
-        <p class="empty">No events scheduled. Launch AppHost with a dispatch schedule to exercise the fleet.</p>
+        <p class="empty">No events scheduled. Launch AppHost with a dispatch schedule or live market program to exercise the fleet.</p>
     }
     else
     {
@@ -23,8 +23,8 @@
         <div class="table-scroll">
             <table>
                 <thead>
-                    <tr><th>Circuit</th><th>Start (sim s)</th><th>Duration (min)</th><th>Target (kW)</th>
-                        <th>Allocated (kW)</th><th>Accepted (kW)</th><th>Acknowledged</th><th>Metered homes</th>
+                    <tr><th>Circuit</th><th>Product</th><th>Start (sim s)</th><th>Duration (min)</th><th>Target (kW)</th>
+                        <th>Forecast (kW)</th><th>Clearing price</th><th>Allocated (kW)</th><th>Accepted (kW)</th><th>Acknowledged</th><th>Metered homes</th>
                         <th>Delivered (kW)</th><th>Delivered (kWh)</th><th>Status</th></tr>
                 </thead>
                 <tbody>
@@ -32,9 +32,12 @@
                     {
                         <tr class="@(entry.Status == "Refused" ? "refused" : "")" data-event-start="@entry.TriggerSimTimeSeconds">
                             <td>@entry.CircuitId</td>
+                            <td>@(entry.Market?.Product ?? "Scheduled capacity")</td>
                             <td>@entry.TriggerSimTimeSeconds</td>
                             <td>@((entry.DurationSeconds / 60.0).ToString("F1"))</td>
                             <td>@entry.TargetKw.ToString("F1")</td>
+                            <td>@(entry.Market?.ForecastKw.ToString("F2") ?? "—")</td>
+                            <td>@if (entry.Market is { } terms) { <span>$@terms.ClearingPriceUsd.ToString("F2") @(terms.Product == "Capacity" ? "/MW-day" : terms.Product == "UtilityEvent" ? "/kWh" : "/MWh")</span> } else { <span>—</span> }</td>
                             <td>@(entry.AllocatedKw?.ToString("F1") ?? "—")</td>
                             <td>@(entry.AcceptedKw?.ToString("F1") ?? "—")</td>
                             <td>@entry.AcknowledgedCount / @entry.IssuedCount</td>

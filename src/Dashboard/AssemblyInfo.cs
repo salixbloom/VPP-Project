@@ -6,3 +6,4 @@ using System.Runtime.CompilerServices;
 // assembly's internals, but SyntheticLayout's own tests do), so it is granted access rather than
 // the types being made public purely for testing.
 [assembly: InternalsVisibleTo("Dashboard.Tests")]
+[assembly: InternalsVisibleTo("Dashboard.E2E.Tests")]

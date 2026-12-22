@@ -5,23 +5,27 @@
     <h2>Money</h2>
     @if (Status is { Enabled: true } settings)
     {
-        <p class="caption">Simulated capacity program · $@settings.PriceUsdPerMwDay.ToString("F2")/MW-day ·
-            $@settings.ShortfallUsdPerKw.ToString("F2")/kW shortfall · @settings.CustomerSharePercent.ToString("F0")% customer share ·
+        <p class="caption">Simulated @(settings.Product ?? "capacity") program ·
+            @if (settings.Product is null or "Capacity")
+            {
+                <text>$@settings.PriceUsdPerMwDay.ToString("F2")/MW-day · $@settings.ShortfallUsdPerKw.ToString("F2")/kW shortfall · </text>
+            }
+            @(settings.Product == "UtilityEvent" ? "100" : settings.CustomerSharePercent.ToString("F0"))% customer share ·
             @settings.SettledEvents settled events</p>
     }
     else if (Status is { Enabled: false })
     {
-        <p class="caption">Live capacity settlement is disabled for this run.</p>
+        <p class="caption">Live market settlement is disabled for this run.</p>
     }
     @if (Entries.Count == 0)
     {
         <p class="empty">
-            No settlement entries yet. Completed capacity events appear here once their meter coverage is complete and the ledger is written.
+            No settlement entries yet. Completed events appear here once their meter coverage is complete and the ledger is written.
         </p>
     }
     else
     {
-        decimal penalties = -Entries.Where(e => e.Service == "CapacityPenalty").Sum(e => e.TotalUsd);
+        decimal penalties = -Entries.Where(e => e.Service.StartsWith("CapacityPenalty", StringComparison.Ordinal)).Sum(e => e.TotalUsd);
         decimal net = Entries.Sum(e => e.TotalUsd);
         LedgerEntryDto[] matching = [.. Entries.Where(e => _interval.Length == 0 || e.IntervalStartSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture) == _interval)
             .OrderByDescending(e => e.IntervalStartSeconds).ThenBy(e => e.DeviceId).ThenBy(e => e.Service)];
@@ -41,8 +45,8 @@
                 @foreach (var group in Entries.GroupBy(e => e.IntervalStartSeconds).OrderByDescending(g => g.Key))
                 {
                     <tr><td>@group.Key</td><td>@group.Select(e => e.DeviceId).Distinct().Count()</td>
-                        <td>$@group.Where(e => e.Service != "CapacityPenalty").Sum(e => e.TotalUsd).ToString("F2")</td>
-                        <td>$@((-group.Where(e => e.Service == "CapacityPenalty").Sum(e => e.TotalUsd)).ToString("F2"))</td>
+                        <td>$@group.Where(e => !e.Service.StartsWith("CapacityPenalty", StringComparison.Ordinal)).Sum(e => e.TotalUsd).ToString("F2")</td>
+                        <td>$@((-group.Where(e => e.Service.StartsWith("CapacityPenalty", StringComparison.Ordinal)).Sum(e => e.TotalUsd)).ToString("F2"))</td>
                         <td>$@group.Sum(e => e.TotalUsd).ToString("F2")</td></tr>
                 }
             </tbody>
