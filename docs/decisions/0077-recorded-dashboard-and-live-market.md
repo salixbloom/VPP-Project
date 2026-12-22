@@ -84,7 +84,8 @@ market-access and battery-adoption study.
 
 The final 2026-12-22 host run passed locked restore, the Release build with
 zero warnings or errors, the format gate, and the Docker-disabled core suite
-(1,003 passed, one deliberate golden-regeneration skip).
+(1,003 passed, one deliberate golden-regeneration skip). The local Docker
+integration suite passed 38/38 and the EndToEnd suite passed 3/3.
 
 The browser runs used the actual broker, simulator, ingest, market and database.
 
@@ -116,3 +117,11 @@ The five-browser load test measured:
 
 All three met the 70% acceptance floor. Artifacts, logs and browser screenshots
 are written under the ignored `artifacts/phase4-acceptance` directory.
+
+On 2026-12-22, the first PR CI attempt failed locked restore because its
+updated NuGet audit identified Aspire's transitive YamlDotNet 18.1.0 in
+[GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h).
+AppHost explicitly pins the published patched
+[18.1.2 package](https://www.nuget.org/packages/YamlDotNet/18.1.2) under central
+package management. The three affected lock files resolve 18.1.2. The audit
+gate remains enabled.
