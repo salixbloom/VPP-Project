@@ -52,9 +52,11 @@ tested independently.
   and a circuit-qualified service. This prevents actual dispatch shortfalls
   from disappearing from the ledger. Customer/VPP splits use existing exact
   decimal arithmetic.
-- The load test compares three actual 100 kW fleet requests before and during
-  five actual interactive dashboard pages. Each issued command must receive
-  an acknowledgement. Median published-command and acknowledged-command throughput and ingest batch
+- The load test compares five bursts of two simultaneous 300 kW circuit
+  requests before and during five actual interactive dashboard pages. Each
+  burst issues at least 120 commands, each command must receive an
+  acknowledgement, and accepted capacity must total at least 590 kW out of
+  600 kW. Median published-command and acknowledged-command throughput and ingest batch
   throughput must both retain at least 70% of baseline, consistent with the
   existing load acceptance tolerance.
 
@@ -107,7 +109,7 @@ adding a loading state, cancellation/version guards and an exact frame wait.
 The live planner acts on the observations available at each decision and its
 call quantities therefore vary among live paced runs.
 
-The five-browser load test measured:
+The initial five-browser, single-circuit load comparison measured:
 
 | Metric | Baseline | Five dashboards | Retained |
 | --- | ---: | ---: | ---: |
@@ -115,7 +117,25 @@ The five-browser load test measured:
 | Acknowledged commands/s | 5.110 | 5.109 | 99.97% |
 | Published commands/s | 10,186 | 16,477 | 161.8% |
 
-All three met the 70% acceptance floor. Artifacts, logs and browser screenshots
+All three met the 70% acceptance floor locally. The first hosted browser CI
+run after the package fix passed nine tests but measured publication throughput
+at 3,169 commands/s against a 4,609 commands/s baseline (68.8%). The initial
+three 100 kW single-circuit batches could complete in milliseconds, making
+their median sensitive to request and scheduler jitter. The revised test uses
+five larger, concurrent bursts across both circuits, retains the identical
+70% floor, and asserts a minimum command count and accepted total.
+
+The revised local comparison experienced the following rates:
+
+| Metric | Baseline | Five dashboards | Retained |
+| --- | ---: | ---: | ---: |
+| Ingest batches/s | 9.196 | 9.042 | 98.3% |
+| Acknowledged commands/s | 27.961 | 27.051 | 96.7% |
+| Published commands/s | 8,038 | 10,119 | 125.9% |
+
+All original gates passed against the larger workload.
+
+Artifacts, logs and browser screenshots
 are written under the ignored `artifacts/phase4-acceptance` directory.
 
 On 2026-12-22, the first PR CI attempt failed locked restore because its

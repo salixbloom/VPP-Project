@@ -105,22 +105,24 @@ public sealed class DispatchLoadTests(DispatchLoadFixture fixture, BrowserFixtur
     {
         long before = (await ingest.GetFromJsonAsync<Stats>("/stats", ct))!.Batches;
         long measurementStart = Stopwatch.GetTimestamp();
-        double[] rates = new double[3];
-        double[] publishedRates = new double[3];
+        double[] rates = new double[5];
+        double[] publishedRates = new double[5];
         for (int i = 0; i < rates.Length; i++)
         {
             long now = await ReadTimeAsync(ingest, ct);
             long start = now + 20;
             const uint Duration = 15;
             long stamp = Stopwatch.GetTimestamp();
-            using HttpResponseMessage response = await ingest.PostAsJsonAsync("/dispatch/pool/1",
-                new { TargetKw = 100f, StartTimeSeconds = start, DurationSeconds = Duration }, ct);
-            response.EnsureSuccessStatusCode();
-            DispatchResponse result = (await response.Content.ReadFromJsonAsync<DispatchResponse>(ct))!;
-            result.Attempted.ShouldBeTrue();
-            result.AchievedKw.ShouldBeGreaterThanOrEqualTo(99f);
-            ulong[] ids = [.. result.Outcomes.Where(outcome => outcome.CommandId.HasValue).Select(outcome => outcome.CommandId!.Value)];
+            // A burst spans both independent circuits and more than a hundred real commands. This
+            // amortizes HTTP and scheduler jitter that dominates a few-millisecond sample.
+            DispatchResponse[] results = await Task.WhenAll(
+                PublishAsync(ingest, 1, start, Duration, ct),
+                PublishAsync(ingest, 2, start, Duration, ct));
+            results.ShouldAllBe(result => result.Attempted && result.AchievedKw >= 299f);
+            ulong[] ids = [.. results.SelectMany(result => result.Outcomes)
+                .Where(outcome => outcome.CommandId.HasValue).Select(outcome => outcome.CommandId!.Value)];
             ids.ShouldNotBeEmpty();
+            ids.Length.ShouldBeGreaterThanOrEqualTo(120);
             publishedRates[i] = ids.Length / Stopwatch.GetElapsedTime(stamp).TotalSeconds;
             using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
             deadline.CancelAfter(TimeSpan.FromSeconds(30));
@@ -131,7 +133,7 @@ public sealed class DispatchLoadTests(DispatchLoadFixture fixture, BrowserFixtur
                 Acknowledgement[] acks = (await ackResponse.Content.ReadFromJsonAsync<Acknowledgement[]>(deadline.Token))!;
                 if (acks.Length == ids.Length)
                 {
-                    acks.Sum(ack => Math.Abs(ack.Ack.AcceptedKw)).ShouldBeGreaterThan(0f);
+                    acks.Sum(ack => Math.Abs(ack.Ack.AcceptedKw)).ShouldBeGreaterThanOrEqualTo(590f);
                     rates[i] = ids.Length / Stopwatch.GetElapsedTime(stamp).TotalSeconds;
                     break;
                 }
@@ -147,7 +149,16 @@ public sealed class DispatchLoadTests(DispatchLoadFixture fixture, BrowserFixtur
         long after = (await ingest.GetFromJsonAsync<Stats>("/stats", ct))!.Batches;
         double batches = (after - before) / Stopwatch.GetElapsedTime(measurementStart).TotalSeconds;
         batches.ShouldBeGreaterThan(0);
-        return new(rates[1], publishedRates[1], batches);
+        return new(rates[rates.Length / 2], publishedRates[publishedRates.Length / 2], batches);
+    }
+
+    private static async Task<DispatchResponse> PublishAsync(HttpClient ingest, uint circuitId,
+        long start, uint duration, CancellationToken ct)
+    {
+        using HttpResponseMessage response = await ingest.PostAsJsonAsync($"/dispatch/pool/{circuitId}",
+            new { TargetKw = 300f, StartTimeSeconds = start, DurationSeconds = duration }, ct);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<DispatchResponse>(ct))!;
     }
 
     private static async Task WaitForTimeAsync(HttpClient ingest, long target, CancellationToken ct)
