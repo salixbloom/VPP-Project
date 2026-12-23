@@ -50,7 +50,7 @@ public sealed class ScenarioTests
         // The existing one-hour preset is also the implicit adjustment in a v2
         // checkpoint. Verify restoration of an active event using that older format.
         byte[] current = await File.ReadAllBytesAsync(checkpoint, ct);
-        byte[] legacy = current[..^(SHA256.HashSizeInBytes + 2 * sizeof(float))];
+        byte[] legacy = current[..^(SHA256.HashSizeInBytes + 2 * sizeof(float) + sizeof(int))];
         BinaryPrimitives.WriteInt32LittleEndian(legacy.AsSpan(8, sizeof(int)), 2);
         await File.WriteAllBytesAsync(checkpoint, [.. legacy, .. SHA256.HashData(legacy)], ct);
         string resumed = input.TrimEnd().TrimEnd('}') + ", \"snapshots\": { \"restorePath\": \"heat.bin\" } }";
@@ -77,6 +77,7 @@ public sealed class ScenarioTests
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
+    [InlineData(3)]
     [Trait("Category", "Determinism")]
     public async Task Older_checkpoint_versions_remain_restorable_without_an_interactive_weather_event(int version)
     {
@@ -86,12 +87,12 @@ public sealed class ScenarioTests
         await original.StepAndPublishAsync((_, _) => Task.CompletedTask, null, null, ct);
         string checkpoint = Path.Combine(fixture.Directory, "legacy.bin");
         original.SaveCheckpoint(checkpoint);
-        byte[] versionThree = await File.ReadAllBytesAsync(checkpoint, ct);
+        byte[] current = await File.ReadAllBytesAsync(checkpoint, ct);
 
         // Version 1 ended at the publication outbox. Version 2 appended two Int64
-        // weather-event fields. Re-create each version's header and checksum.
-        int removed = (version == 1 ? 2 * sizeof(long) : 0) + 2 * sizeof(float);
-        byte[] legacy = versionThree[..^(SHA256.HashSizeInBytes + removed)];
+        // weather-event fields, version 3 two adjustments and version 4 the sky changes. Re-create each version's header and checksum.
+        int removed = (version == 1 ? 2 * sizeof(long) : 0) + (version < 3 ? 2 * sizeof(float) : 0) + sizeof(int);
+        byte[] legacy = current[..^(SHA256.HashSizeInBytes + removed)];
         BinaryPrimitives.WriteInt32LittleEndian(legacy.AsSpan(8, sizeof(int)), version);
         await File.WriteAllBytesAsync(checkpoint, [.. legacy, .. SHA256.HashData(legacy)], ct);
 

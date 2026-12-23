@@ -42,6 +42,7 @@ public sealed class ReferenceEngine
     private readonly DeviceCommunications? _communications;
     private readonly IGridObserver? _gridObserver;
     private readonly IWeatherSource? _weather;
+    private readonly ILocalSunlight? _localSunlight;
     private readonly GridBroadcasts? _broadcasts;
     private GridBroadcast _gridInput;
     private readonly bool _relaxHeatingInWarmWeather;
@@ -172,6 +173,7 @@ public sealed class ReferenceEngine
         _communications = communications;
         _gridObserver = gridObserver;
         _weather = weather;
+        _localSunlight = weather as ILocalSunlight;
         _broadcasts = broadcasts;
         _relaxHeatingInWarmWeather = relaxHeatingInWarmWeather;
         _seed = seed;
@@ -489,7 +491,8 @@ public sealed class ReferenceEngine
                         simTime,
                         _internalGainKw[home]),
                     DeviceKind.SolarPv => SolarPv.Output(
-                        (SolarPvSpec)_deviceSpecs[t][i]!, _state.IrradianceWPerM2).PowerKw,
+                        (SolarPvSpec)_deviceSpecs[t][i]!,
+                        _state.IrradianceWPerM2 * (_localSunlight?.SunFraction(home, simTime) ?? 1f)).PowerKw,
                     DeviceKind.WaterHeater => WaterHeaterPowerKw(
                         (WaterHeaterSpec)_deviceSpecs[t][i]!,
                         states[t],

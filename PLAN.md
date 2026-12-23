@@ -390,6 +390,7 @@ Phase 3. See [0044](docs/decisions/0044-household-occupancy.md) for model limits
 
 - [x] Load historical KGEG temperature and NSRDB irradiance on the scenario clock.
 - [x] Synthetic heat dome, four-day Arctic cold snap and wildfire smoke week.
+- [x] Sky conditions for synthetic weather: clear, thin, broken and three severities of overcast, with cloud shadows that differ by home ([0082](docs/decisions/0082-sky-conditions.md)).
 - [x] Interpolate on each source time grid and sample once per reference-engine step.
 - [x] CsCheck generator for weather traces in `Tests.Shared`.
 

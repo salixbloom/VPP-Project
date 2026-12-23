@@ -54,7 +54,8 @@ internal sealed class DayChartModel
         ChartPoint[] points = [.. history.Where(sample => sample.SimTimeSeconds >= start).GroupBy(sample => sample.SimTimeSeconds / slice)
             .Select(group => new ChartPoint(X(group.Average(sample => (double)sample.SimTimeSeconds)), new PowerSample(
                 (long)group.Average(sample => (double)sample.SimTimeSeconds), group.Average(sample => sample.UsedKw),
-                group.Average(sample => sample.SolarKw), group.Average(sample => sample.VppKw), group.Average(sample => sample.BatteryKw))))];
+                group.Average(sample => sample.SolarKw), group.Average(sample => sample.VppKw), group.Average(sample => sample.BatteryKw),
+                group.Average(sample => sample.SunPercent))))];
         double peak = Math.Max(1, points.Max(point => Total(point.Power)));
         double step = NiceStep(peak / 4);
         return new DayChartModel(start, end, Math.Ceiling(peak / step) * step, step, points,

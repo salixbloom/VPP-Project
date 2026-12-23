@@ -1,4 +1,5 @@
 using Sim.Core.Engine;
+using Sim.Weather;
 
 namespace Sim.Host;
 
@@ -13,8 +14,16 @@ internal sealed record WeatherAdjustment(float DeltaC, float SolarMultiplier, lo
 }
 
 /// <summary>One operator-requested weather adjustment on the simulation clock.</summary>
-internal sealed class InteractiveWeather(IWeatherSource baseline) : IWeatherSource
+internal sealed class InteractiveWeather(IWeatherSource baseline, Sky? sky = null) : IWeatherSource, ILocalSunlight
 {
+    private readonly List<SkyChange> _skyChanges = [];
+
+    /// <summary>The clouds, or null when measured sunlight already includes them.</summary>
+    internal Sky? Sky => sky;
+
+    /// <summary>The skies an operator has asked for so far, which a checkpoint must carry.</summary>
+    internal IReadOnlyList<SkyChange> SkyChanges => _skyChanges;
+
     internal long StartSeconds { get; private set; } = -1;
     internal long EndSeconds { get; private set; } = -1;
     internal float DeltaC { get; private set; }
@@ -61,6 +70,14 @@ internal sealed class InteractiveWeather(IWeatherSource baseline) : IWeatherSour
         DeltaC = deltaC;
         SolarMultiplier = solarMultiplier;
     }
+
+    internal void ChangeSky(SkyChange change)
+    {
+        (sky ?? throw new InvalidOperationException("This run's sunlight already includes its clouds.")).Change(change);
+        _skyChanges.Add(change);
+    }
+
+    public float SunFraction(int home, long simTimeSeconds) => sky?.SunFraction(home, simTimeSeconds) ?? 1f;
 
     public WeatherSample Sample(long simTimeSeconds)
     {

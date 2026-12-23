@@ -155,6 +155,13 @@ public sealed class ConfiguredCityTests(ConfiguredCityFixture city, BrowserFixtu
             await Expect(controls).ToContainTextAsync("0.0 °C · 100% sun", new() { Timeout = 60_000 });
             await Expect(controls).ToContainTextAsync($"{city.OutdoorC:F1} °C");
 
+            // A new sky reaches the simulation, the controls, the status bar and the map's ground.
+            await page.WaitForFunctionAsync("() => document.getElementById('fleet-map').dataset.sunlight === '1.00'", null, new() { Timeout = 60_000 });
+            await page.GetByRole(AriaRole.Button, new() { Name = "Overcast, high" }).ClickAsync();
+            await Expect(controls.Locator("[aria-pressed=true]")).ToContainTextAsync("Overcast, high", new() { Timeout = 60_000 });
+            await Expect(page.Locator("[data-bar=weather]")).ToContainTextAsync("Overcast, high");
+            await page.WaitForFunctionAsync("() => Number(document.getElementById('fleet-map').dataset.sunlight) < 1", null, new() { Timeout = 60_000 });
+
             // Select a sector, click a live home point, then select a different
             // home through the linked fleet list.
             ILocator circuit = page.Locator("#fleet-map-circuit");

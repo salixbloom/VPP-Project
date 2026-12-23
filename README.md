@@ -79,6 +79,8 @@ searchable Fleet list also highlights the map point. **Reset map** returns to th
 
 The **Controls** tab shows command feedback and lets you pause/resume, choose preset or custom
 speed, or inject an operational comms outage. **Replay** scrubs a stored window of past readings.
+It also sets the sky: clear, thin cloud, broken cloud, or low, medium or high overcast. Clouds dim each home's solar as
+their shadows cross it on the map. See [decision 0082](docs/decisions/0082-sky-conditions.md).
 
 Select a circuit to see power moving: each home ripples outward while it sends power and inward
 while it draws. Select a home to open its electric panel, with the grid, the VPP and every device

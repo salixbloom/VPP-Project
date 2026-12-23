@@ -78,10 +78,28 @@ public sealed record HistoryRangeDto(long FirstSimTimeSeconds, long LastSimTimeS
 public sealed record SimControlStatusDto(bool Paused, bool CommsOutage, double SpeedMultiplier,
     bool HeatSpikeSupported = false, bool HeatSpikePending = false, long HeatSpikeEndSeconds = -1,
     LiveWeatherStatusDto? Weather = null, long CompletedAtSeconds = -1,
-    DateTime? LocalStart = null)
+    DateTime? LocalStart = null, SkyStatusDto? Sky = null)
 {
     /// <summary>The scenario reached its duration: the run cannot advance and accepts no commands.</summary>
     public bool Completed => CompletedAtSeconds >= 0;
+}
+
+/// <summary>
+/// The clouds now. Percentages are of full sun across the city's homes, and <see cref="Field"/> is a
+/// base64 square of sunlight over the whole map, 0-255. Null when a run has no sky to control.
+/// </summary>
+public sealed record SkyStatusDto(string Kind, int LowPercent, int HighPercent, int AveragePercent, int Columns, string Field)
+{
+    public string Name => Kind switch
+    {
+        "Clear" => "Clear sky",
+        "ThinCloud" => "Thin cloud",
+        "BrokenCloud" => "Broken cloud",
+        "OvercastLow" => "Overcast, low",
+        "OvercastMedium" => "Overcast, medium",
+        "OvercastHigh" => "Overcast, high",
+        _ => Kind,
+    };
 }
 
 public sealed record LiveWeatherStatusDto(long SimTimeSeconds, float? OutdoorC, float? IrradianceWPerM2,

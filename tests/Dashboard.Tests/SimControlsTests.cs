@@ -78,6 +78,21 @@ public sealed class SimControlsTests : Bunit.BunitContext
     }
 
     [Fact]
+    public async Task Operator_can_pick_a_sky_and_sees_which_one_is_in_place()
+    {
+        FakeHttpClientFactory factory = new(HttpStatusCode.OK, "{}");
+        Services.AddSingleton(new BackendClient(factory));
+        IRenderedComponent<SimControls> component = Render<SimControls>(parameters => parameters
+            .Add(p => p.Status, new SimControlStatusDto(false, false, 1, HeatSpikeSupported: true,
+                Weather: new LiveWeatherStatusDto(0, 20, 800, -1, 0, 1), Sky: new SkyStatusDto("BrokenCloud", 0, 100, 50, 1, "AA=="))));
+
+        component.Find("[aria-pressed=true]").TextContent.ShouldContain("Broken cloud");
+        component.Markup.ShouldContain("400 W/m²");
+        await component.InvokeAsync(() => component.FindAll(".sky-choice button").Single(b => b.TextContent.Contains("Overcast, medium", StringComparison.Ordinal)).Click());
+        factory.LastRequestedPath.ShouldBe("/control/sky?kind=OvercastMedium");
+    }
+
+    [Fact]
     public async Task Failed_control_request_is_visible_to_the_operator()
     {
         Services.AddSingleton(new BackendClient(new FakeHttpClientFactory(HttpStatusCode.ServiceUnavailable, "{}")));

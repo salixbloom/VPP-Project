@@ -14,6 +14,18 @@ public interface IWeatherSource
     WeatherSample Sample(long simTimeSeconds);
 }
 
+/// <summary>
+/// Weather whose sunlight differs from home to home. An <see cref="IEventWeatherSource"/> that also
+/// implements this must report every second at which any home's share may change.
+/// </summary>
+public interface ILocalSunlight
+{
+    /// <summary>The share of the citywide irradiance reaching one home, 0 to 1. Called from several threads.</summary>
+    /// <param name="home">The home's ordinal in the city.</param>
+    /// <param name="simTimeSeconds">The simulated second.</param>
+    float SunFraction(int home, long simTimeSeconds);
+}
+
 /// <summary>Weather that guarantees a constant sample until its next reported change.</summary>
 public interface IEventWeatherSource : IWeatherSource
 {

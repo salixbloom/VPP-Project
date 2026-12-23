@@ -23,6 +23,7 @@ internal sealed class CityMonitor(BackendClient backend) : BackgroundService
     private volatile CityState _state = CityState.Empty;
 
     public CityState State => _state;
+    internal IReadOnlyList<PowerSample> History => _history;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -45,10 +46,12 @@ internal sealed class CityMonitor(BackendClient backend) : BackgroundService
         Task<LiveEventFeedDto?> eventsTask = backend.GetEventsAsync(timeout.Token);
         Task<LiveForecastDto?> forecastTask = backend.GetForecastAsync(timeout.Token);
         Task<CapacitySettlementStatusDto?> settlementTask = backend.GetSettlementStatusAsync(timeout.Token);
+        Task<SimControlStatusDto?> controlTask = backend.GetSimControlAsync(timeout.Token);
         PowerMixDto? mix = await mixTask.ConfigureAwait(false);
         LiveEventFeedDto? events = await eventsTask.ConfigureAwait(false);
         LiveForecastDto? forecast = await forecastTask.ConfigureAwait(false);
         CapacitySettlementStatusDto? settlement = await settlementTask.ConfigureAwait(false);
+        SimControlStatusDto? control = await controlTask.ConfigureAwait(false);
         if (stoppingToken.IsCancellationRequested)
         {
             return;
@@ -56,7 +59,7 @@ internal sealed class CityMonitor(BackendClient backend) : BackgroundService
 
         if (mix is not null)
         {
-            Record(mix);
+            Record(mix, control?.Sky?.AveragePercent);
         }
 
         List<string> silent = [];
@@ -112,7 +115,7 @@ internal sealed class CityMonitor(BackendClient backend) : BackgroundService
         return new EarningsDto(ledger.Sum(entry => entry.TotalUsd), ledger.Sum(entry => entry.CustomerShareUsd), settlement.SettledEvents);
     }
 
-    internal void Record(PowerMixDto mix)
+    internal void Record(PowerMixDto mix, double? sunPercent = null)
     {
         long last = _history.Count > 0 ? _history[^1].SimTimeSeconds : -1;
         if (mix.SimTimeSeconds != (_state.Mix?.SimTimeSeconds ?? -1))
@@ -135,7 +138,7 @@ internal sealed class CityMonitor(BackendClient backend) : BackgroundService
             return;
         }
 
-        _history.Add(PowerSample.From(mix));
+        _history.Add(PowerSample.From(mix, sunPercent));
         if (_history.Count > MaxSamples)
         {
             // Keep the whole run at half the detail rather than losing its start.

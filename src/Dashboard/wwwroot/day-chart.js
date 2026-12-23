@@ -22,10 +22,12 @@ export function attach(stage) {
     crosshair.classList.add("shown");
     const heading = document.createElement("strong");
     heading.textContent = nearest[1];
-    tip.replaceChildren(heading, ...NAMES.map((name, index) => {
+    const rows = NAMES.map((name, index) => [name, `${nearest[index + 2]} kW`]);
+    if (nearest[7]) rows.push(["Sunlight", nearest[7]]);
+    tip.replaceChildren(heading, ...rows.map(([name, text]) => {
       const row = document.createElement("div");
       const value = document.createElement("b");
-      value.textContent = `${nearest[index + 2]} kW`;
+      value.textContent = text;
       row.append(name, value);
       return row;
     }));

@@ -3,7 +3,11 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Latest handoff — 2026-12-23T18:30Z [TOOL]:** PR #55 is merged (`develop` 23ab94b). Work is on `feature/operator-overview`; the user asked for it to be pushed and squash-merged once checks pass: status bar, Overview tab, day chart, reordered Events, map docked at the side. Decision 0081.
+**Latest handoff — 2026-12-23T20:00Z [TOOL]:** PR #56 (operator Overview) is merged (`develop` db57ea5). Work is on `feature/sky-conditions`; the user asked for it to be pushed and squash-merged once checks pass. Decision 0082.
+- [DECISIONS] 2026-12-23T20:00Z [USER] Requested skies that change ground irradiance: clear, steady cover at 85-95%, patchy cover from 0% to 100%, overcast at 0%. Then replaced overcast with low/medium/high severity at 20-45%, 10-25% and 5-10%, on top of seasonal sunlight. [ASSUMPTION] The percentages mean sunlight reaching the ground.
+- [DISCOVERIES] 2026-12-23T20:00Z [TOOL] Clouds added about 0.4 ms to a 2.3 ms reference step for 75,000 homes, with no extra allocation. A full solution build died once with 0.9 GB of memory free; `-m:3` completed.
+
+**Earlier handoff — 2026-12-23T18:30Z [TOOL]:** PR #55 is merged (`develop` 23ab94b). Work was on `feature/operator-overview`: status bar, Overview tab, day chart, reordered Events, map docked at the side. Decision 0081.
 - [DECISIONS] 2026-12-23T18:30Z [USER] The dashboard is primarily for someone running the VPP day to day, with some visually striking parts because it is a resume project. Approved: top bar, Overview page, Events cleanup.
 - [DISCOVERIES] 2026-12-23T18:30Z [TOOL] Readings can arrive before the clock message for their own second. Ingest dropped them, so `/power-mix` briefly reported healthy devices missing; the live forecast, market candidates and home map had the same rule. All now use `ReadingClock`.
 - [DISCOVERIES] 2026-12-23T18:30Z [TOOL] Under SwiftShader the animated page presented about 0-1 frames/s and Playwright screenshots timed out; on the laptop's Intel GPU the same page presented 30-50. `map.js` now stills all motion when it detects software rendering.

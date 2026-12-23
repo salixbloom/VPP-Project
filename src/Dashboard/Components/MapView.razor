@@ -8,7 +8,8 @@
     <h2>Fleet map</h2>
     <p class="caption">
         Each square is a home, grouped by circuit rather than by real location. The city view uses the
-        latest meter reading; a selected circuit shows live power.
+        latest meter reading; a selected circuit shows live power. The ground is lit by the sun, and
+        clouds cast their shadows on it.
     </p>
     <div class="controls-row">
         <label for="fleet-map-mode">Color by</label>
@@ -40,6 +41,7 @@
     private DotNetObjectReference<MapView>? _receiver;
     private bool _ready;
     private DateTime? _shownStart;
+    private (string? Field, double Light) _shownSky;
 
     [CascadingParameter]
     public SimClock? Clock { get; set; }
@@ -50,6 +52,14 @@
     /// <summary>The selected home, drawn over the map as a power-flow diagram. Null shows the map alone.</summary>
     [Parameter]
     public HomeDetailDto? Home { get; set; }
+
+    /// <summary>The clouds to cast over the map, or null for none.</summary>
+    [Parameter]
+    public SkyStatusDto? Sky { get; set; }
+
+    /// <summary>Sunlight above the clouds.</summary>
+    [Parameter]
+    public float SunWPerM2 { get; set; }
 
     [Parameter]
     public EventCallback OnBack { get; set; }
@@ -77,6 +87,21 @@
             try
             {
                 await _module!.InvokeVoidAsync("setLocalStart", new DateTimeOffset(start, TimeSpan.Zero).ToUnixTimeMilliseconds());
+            }
+            catch (JSDisconnectedException)
+            {
+                // The page has disconnected.
+            }
+        }
+
+        // Rounded, so a slowly moving sun does not resend an unchanged sky every second.
+        (string? Field, double Light) sky = (Sky?.Field, Math.Round(Math.Clamp(SunWPerM2 / 900, 0, 1), 2));
+        if (_ready && sky != _shownSky)
+        {
+            _shownSky = sky;
+            try
+            {
+                await _module!.InvokeVoidAsync("setSky", sky.Field, Sky?.Columns ?? 0, sky.Light);
             }
             catch (JSDisconnectedException)
             {

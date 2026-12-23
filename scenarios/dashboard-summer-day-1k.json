@@ -25,7 +25,13 @@
       "peakIrradianceWPerM2": 900,
       "sunriseHour": 5,
       "sunsetHour": 20.75
-    }
+    },
+    "sky": [
+      { "atSeconds": 0, "kind": "clear" },
+      { "atSeconds": 10800, "kind": "thinCloud" },
+      { "atSeconds": 21600, "kind": "brokenCloud" },
+      { "atSeconds": 36000, "kind": "clear" }
+    ]
   },
   "gridSignals": [
     {
