@@ -74,6 +74,7 @@ app.MapGet("/control", (SimControlState control) => Results.Json(
         control.Paused,
         control.CommsOutage,
         control.SpeedMultiplier,
+        control.WaitingForVpp,
         control.HeatSpikeSupported,
         control.HeatSpikePending,
         control.HeatSpikeEndSeconds,

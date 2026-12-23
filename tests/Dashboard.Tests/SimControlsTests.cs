@@ -63,6 +63,20 @@ public sealed class SimControlsTests : Bunit.BunitContext
         component.Find("button").HasAttribute("disabled").ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_run_slowed_for_the_VPP_says_so(bool waiting)
+    {
+        Services.AddSingleton(new BackendClient(new FakeHttpClientFactory(HttpStatusCode.OK, "{}")));
+
+        IRenderedComponent<SimControls> component = Render<SimControls>(parameters => parameters
+            .Add(p => p.Status, new SimControlStatusDto(Paused: false, CommsOutage: false, SpeedMultiplier: 60,
+                WaitingForVpp: waiting)));
+
+        component.Markup.Contains("slowed so the VPP can keep up", StringComparison.Ordinal).ShouldBe(waiting);
+    }
+
     [Fact]
     public void Completed_run_is_reported_and_accepts_no_commands()
     {

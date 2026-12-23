@@ -85,12 +85,14 @@ builder.Services.AddSingleton(string.IsNullOrWhiteSpace(dispatchSchedulePath)
     ? new DispatchSchedule([]) : DispatchSchedule.Load(dispatchSchedulePath));
 builder.Services.AddSingleton<ClosedLoopDriver>();
 
+builder.Services.AddSingleton(_ => new IngestProgressTracker());
 builder.Services.AddHostedService<TelemetrySubscriber>();
 builder.Services.AddHostedService<MeterSubscriber>();
 builder.Services.AddHostedService<ClockSubscriber>();
 builder.Services.AddHostedService<RegistrySubscriber>();
 builder.Services.AddHostedService<AckSubscriber>();
 builder.Services.AddHostedService<ConstraintSubscriber>();
+builder.Services.AddHostedService<ProgressReporter>();
 
 // Registered as itself too, not only as IHostedService: the /dispatch endpoint below resolves
 // it directly to call DispatchAsync, and AddHostedService<T>() alone only makes T resolvable as

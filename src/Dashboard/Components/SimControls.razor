@@ -17,6 +17,7 @@
         else
         {
             <span>@(Status.Paused ? "Paused" : "Running") · speed @(Status.SpeedMultiplier == 0 ? "unpaced" : $"{Status.SpeedMultiplier:F1}x")
+                @(Status.WaitingForVpp ? "· slowed so the VPP can keep up" : "")
                 @(Status.CommsOutage ? "· comms outage" : "")</span>
             @if (Status.HeatSpikePending)
             {

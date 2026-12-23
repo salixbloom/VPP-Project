@@ -180,7 +180,7 @@ SpokaneVpp.sln
   - `DispatchCommand` / `DispatchAck`
   - `ClockState`
   - `GridConstraint` (circuit-constrained flag for the future utility agent)
-- [x] MQTT topic layout constants: `sim/clock`, `sim/registry`, `sim/{circuit}/telemetry`, `sim/{circuit}/meters`, `sim/{circuit}/acks`, `sim/{circuit}/constraints`, `vpp/dispatch/{circuit}`.
+- [x] MQTT topic layout constants: `sim/clock`, `sim/registry`, `sim/{circuit}/telemetry`, `sim/{circuit}/meters`, `sim/{circuit}/acks`, `sim/{circuit}/constraints`, `vpp/dispatch/{circuit}`, `vpp/progress`.
 - [x] Serializer helpers with pooled buffers (no per-message allocations on hot paths).
 
 **Tests (`Contract` category):**
