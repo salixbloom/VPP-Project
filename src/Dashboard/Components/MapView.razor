@@ -7,8 +7,8 @@
 <section class="view map-view" aria-label="Map">
     <h2>Fleet map</h2>
     <p class="caption">
-        Synthetic layout by circuit and home. Load uses the latest completed meter interval,
-        or reported device power when metering is unavailable.
+        Synthetic layout by circuit and home. The city view uses the latest completed meter interval,
+        or reported device power when metering is unavailable. A selected circuit shows live device power.
     </p>
     <div class="controls-row">
         <label for="fleet-map-mode">Color by</label>
@@ -26,7 +26,13 @@
     </div>
     <p id="fleet-map-legend" class="caption">Draw (blue-purple) · Export (green) · Unknown (gray)</p>
     <p id="fleet-map-selection" class="caption">Choose a circuit or click the map to explore homes.</p>
-    <canvas id="fleet-map" width="640" height="640" aria-label="Interactive fleet map"></canvas>
+    <div class="map-stage">
+        <canvas id="fleet-map" width="640" height="640" aria-label="Interactive fleet map"></canvas>
+        @if (Home is { } home)
+        {
+            <HomeFlowDiagram @key="home.Home.HomeId" Detail="home" OnBack="OnBack" />
+        }
+    </div>
 </section>
 
 @code {
@@ -35,6 +41,13 @@
 
     [Parameter]
     public EventCallback<MapSelection> OnSelection { get; set; }
+
+    /// <summary>The selected home, drawn over the map as a power-flow diagram. Null shows the map alone.</summary>
+    [Parameter]
+    public HomeDetailDto? Home { get; set; }
+
+    [Parameter]
+    public EventCallback OnBack { get; set; }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

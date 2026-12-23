@@ -34,15 +34,43 @@ let centerY = 0.5;
 let zoom = 1;
 let pointer = null;
 
+// The view actually on screen. It eases toward centerX/centerY/zoom after a selection, while hit
+// testing and labels use the destination directly.
+let view = { x: 0.5, y: 0.5, zoom: 1 };
+let tween = null;
+let frame = 0;
+let lastDraw = 0;
+let rippleProgram = null;
+let flowBuffer = null;
+let visibleCount = 0;
+let highlighted = -1;
+let rippleCount = 0;
+let homeSpacing = 0;
+let homeZoom = 1;
+
+const MAX_ZOOM = 400;
+const TWEEN_MS = 500;
+const IDLE_KW = 0.05;
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+const VIEW_TRANSFORM = `
+  uniform vec2 u_center;
+  uniform float u_zoom;
+  uniform float u_pointSize;
+  vec4 toClip(vec2 position) {
+    // position is in [0, 1] x [0, 1]; clip space is [-1, 1] with Y flipped.
+    vec2 clip = (position - u_center) * u_zoom * 2.0;
+    return vec4(clip.x, -clip.y, 0.0, 1.0);
+  }
+`;
+
 const VERTEX_SHADER = `#version 300 es
   layout(location = 0) in vec2 a_position;
   layout(location = 1) in vec3 a_color;
-  uniform float u_pointSize;
+  ${VIEW_TRANSFORM}
   out vec3 v_color;
   void main() {
-    // a_position is in [0, 1] x [0, 1]; clip space is [-1, 1] with Y flipped.
-    vec2 clip = a_position * 2.0 - 1.0;
-    gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+    gl_Position = toClip(a_position);
     gl_PointSize = u_pointSize;
     v_color = a_color;
   }
@@ -54,6 +82,42 @@ const FRAGMENT_SHADER = `#version 300 es
   out vec4 outColor;
   void main() {
     outColor = vec4(v_color, 1.0);
+  }
+`;
+
+// a_flow.x is signed strength in [-1, 1] (positive draws, decision 0001); a_flow.y staggers homes.
+const RIPPLE_VERTEX_SHADER = `#version 300 es
+  layout(location = 0) in vec2 a_position;
+  layout(location = 2) in vec2 a_flow;
+  ${VIEW_TRANSFORM}
+  out vec2 v_flow;
+  void main() {
+    gl_Position = a_flow.x == 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : toClip(a_position);
+    gl_PointSize = u_pointSize;
+    v_flow = a_flow;
+  }
+`;
+
+// Rings leave a home that is sending power out and close in on one that is drawing it.
+const RIPPLE_FRAGMENT_SHADER = `#version 300 es
+  precision highp float;
+  uniform float u_time;
+  uniform float u_pointSize;
+  in vec2 v_flow;
+  out vec4 outColor;
+  void main() {
+    float d = length(gl_PointCoord - 0.5) * 2.0;
+    bool sending = v_flow.x < 0.0;
+    float alpha = 0.0;
+    for (int i = 0; i < 2; i++) {
+      float age = fract(u_time * 0.4 + v_flow.y + float(i) * 0.5);
+      float radius = sending ? age : 1.0 - age;
+      // Fade at the rim, and at the center so a ring never pops in or out.
+      float fade = (1.0 - radius) * smoothstep(0.0, 0.2, radius);
+      alpha += (1.0 - smoothstep(0.0, 4.0 / u_pointSize, abs(d - radius))) * fade;
+    }
+    vec3 color = sending ? vec3(0.25, 0.9, 0.45) : vec3(0.35, 0.7, 1.0);
+    outColor = vec4(color, clamp(alpha * (0.6 + 1.1 * abs(v_flow.x)), 0.0, 1.0));
   }
 `;
 
@@ -70,6 +134,23 @@ function compileShader(glContext, type, source) {
   return shader;
 }
 
+function linkProgram(vertexSource, fragmentSource) {
+  const linked = gl.createProgram();
+  gl.attachShader(linked, compileShader(gl, gl.VERTEX_SHADER, vertexSource));
+  gl.attachShader(linked, compileShader(gl, gl.FRAGMENT_SHADER, fragmentSource));
+  gl.linkProgram(linked);
+  if (!gl.getProgramParameter(linked, gl.LINK_STATUS)) {
+    throw new Error(`Program link failed: ${gl.getProgramInfoLog(linked)}`);
+  }
+
+  return linked;
+}
+
+// A sector shows what each home is doing now. The city overview keeps the metered interval.
+function loadOf(point) {
+  return selectedCircuit == null ? point.netLoadKw : point.liveKw ?? point.netLoadKw;
+}
+
 function initGl(canvasId) {
   canvas = document.getElementById(canvasId);
   gl = canvas.getContext("webgl2");
@@ -78,18 +159,13 @@ function initGl(canvasId) {
     return;
   }
 
-  const vertexShader = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
-  const fragmentShader = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
-  program = gl.createProgram();
-  gl.attachShader(program, vertexShader);
-  gl.attachShader(program, fragmentShader);
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    throw new Error(`Program link failed: ${gl.getProgramInfoLog(program)}`);
-  }
+  program = linkProgram(VERTEX_SHADER, FRAGMENT_SHADER);
+  rippleProgram = linkProgram(RIPPLE_VERTEX_SHADER, RIPPLE_FRAGMENT_SHADER);
 
   positionBuffer = gl.createBuffer();
   colorBuffer = gl.createBuffer();
+  flowBuffer = gl.createBuffer();
+  gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   gl.clearColor(0.08, 0.08, 0.1, 1.0);
 }
 
@@ -107,11 +183,12 @@ function colorFor(point) {
     return point.eligible ? [0.25, 0.75, 0.65] : [0.35, 0.35, 0.35];
   }
 
-  if (point.netLoadKw == null) {
+  const kw = loadOf(point);
+  if (kw == null) {
     return [0.35, 0.35, 0.35];
   }
 
-  const load = Math.max(-10, Math.min(10, point.netLoadKw)) / 10; // normalize to [-1, 1]
+  const load = Math.max(-10, Math.min(10, kw)) / 10; // normalize to [-1, 1]
   if (load >= 0) {
     return [0.2 + (0.6 * load), 0.6, 0.9]; // drawing power: warmer as load increases
   }
@@ -140,49 +217,131 @@ function render(snapshot, refresh = true) {
       }
     }
   }
+  upload(points);
+  draw(performance.now());
+  if (status) {
+    status.textContent = `${replayFrame === null ? "" : "Replay · "}${pointCount.toLocaleString()} homes · ${measuredPointCount.toLocaleString()} metered · ${(dataPointCount - measuredPointCount).toLocaleString()} estimated · t=${snapshot.simTimeSeconds}s`;
+  }
+  updateSelectionLabel();
+}
+
+// Sends the visible homes to the GPU. Panning, zooming and animating only redraw.
+function upload(points) {
   const visible = selectedCircuit == null ? points : (circuits.get(selectedCircuit)?.points ?? []);
   const positions = new Float32Array(visible.length * 2);
   const colors = new Float32Array(visible.length * 3);
-  let highlighted = -1;
+  const flows = new Float32Array(selectedCircuit == null ? 0 : visible.length * 2);
+  highlighted = -1;
+  rippleCount = 0;
+  visibleCount = visible.length;
   for (let i = 0; i < visible.length; i++) {
     const point = visible[i];
-    positions[(i * 2) + 0] = (point.x - centerX) * zoom + 0.5;
-    positions[(i * 2) + 1] = (point.y - centerY) * zoom + 0.5;
-    const [r, g, b] = colorFor(point);
-    colors[(i * 3) + 0] = r;
-    colors[(i * 3) + 1] = g;
-    colors[(i * 3) + 2] = b;
+    positions[(i * 2) + 0] = point.x;
+    positions[(i * 2) + 1] = point.y;
+    colors.set(colorFor(point), i * 3);
     if (selectedHome != null && point.homeId === selectedHome) {
       highlighted = i;
       colors.set([1, 0.75, 0.35], i * 3);
     }
+    const kw = selectedCircuit == null ? null : loadOf(point);
+    if (kw != null && Math.abs(kw) >= IDLE_KW) {
+      flows[(i * 2) + 0] = Math.sign(kw) * Math.min(1, Math.sqrt(Math.abs(kw) / 6));
+      flows[(i * 2) + 1] = (point.homeId * 0.618034) % 1;
+      rippleCount++;
+    }
   }
 
-  gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
-  gl.clear(gl.COLOR_BUFFER_BIT);
-  gl.useProgram(program);
-  const pointSize = Math.min(7, Math.max(1, gl.canvas.width * 0.7 * zoom / Math.sqrt(Math.max(1, pointCount))));
-  gl.uniform1f(gl.getUniformLocation(program, "u_pointSize"), pointSize);
+  const bounds = circuits.get(selectedCircuit);
+  const side = Math.ceil(Math.sqrt(visible.length));
+  homeSpacing = bounds && side > 1 ? (bounds.maxX - bounds.minX) / (side - 1) : 0.05;
 
   gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
   gl.bufferData(gl.ARRAY_BUFFER, positions, gl.DYNAMIC_DRAW);
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-
   gl.bindBuffer(gl.ARRAY_BUFFER, colorBuffer);
   gl.bufferData(gl.ARRAY_BUFFER, colors, gl.DYNAMIC_DRAW);
   gl.enableVertexAttribArray(1);
   gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+  if (flows.length > 0) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, flowBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, flows, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0);
+  } else {
+    gl.disableVertexAttribArray(2);
+  }
+}
 
-  gl.drawArrays(gl.POINTS, 0, visible.length);
+function useView(target, pointSize) {
+  gl.useProgram(target);
+  gl.uniform2f(gl.getUniformLocation(target, "u_center"), view.x, view.y);
+  gl.uniform1f(gl.getUniformLocation(target, "u_zoom"), view.zoom);
+  gl.uniform1f(gl.getUniformLocation(target, "u_pointSize"), pointSize);
+}
+
+function draw(now) {
+  if (!gl || !program) return;
+  advanceTween(now);
+  lastDraw = now;
+  const width = gl.canvas.width;
+  gl.viewport(0, 0, width, gl.canvas.height);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  if (rippleCount > 0) {
+    const largest = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1];
+    useView(rippleProgram, Math.min(largest, 160, Math.max(12, homeSpacing * view.zoom * width * 1.6)));
+    gl.uniform1f(gl.getUniformLocation(rippleProgram, "u_time"), reducedMotion.matches ? 1 : (now / 1000) % 1000);
+    gl.enable(gl.BLEND);
+    gl.drawArrays(gl.POINTS, 0, visibleCount);
+    gl.disable(gl.BLEND);
+  }
+
+  const pointSize = Math.min(7, Math.max(1, width * 0.7 * view.zoom / Math.sqrt(Math.max(1, pointCount))));
+  useView(program, pointSize);
+  gl.drawArrays(gl.POINTS, 0, visibleCount);
   if (highlighted >= 0) {
     gl.uniform1f(gl.getUniformLocation(program, "u_pointSize"), Math.max(9, pointSize + 3));
     gl.drawArrays(gl.POINTS, highlighted, 1);
   }
-  if (status) {
-    status.textContent = `${replayFrame === null ? "" : "Replay · "}${pointCount.toLocaleString()} homes · ${measuredPointCount.toLocaleString()} metered · ${(dataPointCount - measuredPointCount).toLocaleString()} estimated · t=${snapshot.simTimeSeconds}s`;
+
+  animate();
+}
+
+// Runs only while something moves, so an idle city overview costs nothing between broadcasts.
+function animate() {
+  if (frame || !(tween || (rippleCount > 0 && !reducedMotion.matches))) return;
+  frame = requestAnimationFrame(now => {
+    frame = 0;
+    // Ripples do not need more than 30 frames a second.
+    if (tween || now - lastDraw >= 32) draw(now);
+    else animate();
+  });
+}
+
+function advanceTween(now) {
+  if (!tween) return;
+  const t = Math.min(1, Math.max(0, (now - tween.start) / TWEEN_MS));
+  const eased = t * t * (3 - 2 * t);
+  view.zoom = tween.zoom * Math.pow(zoom / tween.zoom, eased);
+  // Follow the zoom, so the destination stays on screen the whole way in.
+  const ratio = tween.zoom / zoom;
+  const k = Math.abs(1 - ratio) < 0.001 ? eased : (1 - tween.zoom / view.zoom) / (1 - ratio);
+  view.x = tween.x + (centerX - tween.x) * k;
+  view.y = tween.y + (centerY - tween.y) * k;
+  if (t === 1) {
+    tween = null;
+    snapView();
   }
-  updateSelectionLabel();
+}
+
+function snapView() {
+  tween = null;
+  view = { x: centerX, y: centerY, zoom };
+}
+
+function easeView() {
+  if (reducedMotion.matches) snapView();
+  else tween = { ...view, start: performance.now() };
 }
 
 function indexPoints(points) {
@@ -232,6 +391,12 @@ function redraw() {
   if (latestSnapshot) render(latestSnapshot, false);
 }
 
+function moved() {
+  snapView();
+  draw(performance.now());
+  updateSelectionLabel();
+}
+
 function fitCircuit(circuitId) {
   const bounds = circuits.get(circuitId);
   if (!bounds) return;
@@ -252,6 +417,13 @@ export function focusSelection(circuitId, homeId) {
   }
   if (homeId != null && homePositions.has(homeId)) {
     const home = homePositions.get(homeId);
+    if (replayFrame === null) {
+      // Move right in: the home's power-flow diagram opens here.
+      fitCircuit(circuitId);
+      homeZoom = zoom = Math.min(MAX_ZOOM / 4, zoom * 6);
+      centerX = home.x;
+      centerY = home.y;
+    }
     // Keep a list-selected home in view, including after the operator has panned.
     if (Math.abs(home.x - centerX) * zoom > 0.45 || Math.abs(home.y - centerY) * zoom > 0.45) {
       centerX = home.x;
@@ -259,6 +431,8 @@ export function focusSelection(circuitId, homeId) {
     }
   }
   if (circuitSelect) circuitSelect.value = circuitId ?? "";
+  easeView();
+  updateLegend();
   redraw();
 }
 
@@ -274,11 +448,15 @@ function selectCircuit() {
 }
 
 function setZoom(scale, x = 0.5, y = 0.5) {
-  const next = Math.max(1, Math.min(100, zoom * scale));
+  const next = Math.max(1, Math.min(MAX_ZOOM, zoom * scale));
+  if (selectedHome != null && replayFrame === null && next < homeZoom * 0.7) {
+    choose(selectedCircuit, null); // zooming back out leaves the home
+    return;
+  }
   centerX += (x - 0.5) * (1 / zoom - 1 / next);
   centerY += (y - 0.5) * (1 / zoom - 1 / next);
   zoom = next;
-  redraw();
+  moved();
 }
 
 function zoomMore() { setZoom(1.5); }
@@ -313,7 +491,7 @@ function pointerMove(event) {
   centerY -= dy / bounds.height / zoom;
   pointer.x = event.clientX;
   pointer.y = event.clientY;
-  redraw();
+  moved();
 }
 
 function pointerUp(event) {
@@ -385,22 +563,31 @@ export async function startFleetMap(canvasId, hubPath, selectionReceiver) {
   }
 }
 
+function updateLegend() {
+  const legend = document.getElementById("fleet-map-legend");
+  if (!legend) return;
+  const colors = colorMode === "dispatch"
+    ? "Under dispatch (amber) · Eligible (green) · Other (gray)"
+    : colorMode === "stress"
+      ? "Constrained (red) · Unconstrained (blue)"
+      : "Draw (blue-purple) · Export (green) · Unknown (gray)";
+  legend.textContent = selectedCircuit == null ? colors
+    : `${colors} · Ripples out (green): sending power · Ripples in (blue): drawing power, live`;
+}
+
 function changeMode() {
   colorMode = modeSelect.value;
-  const legend = document.getElementById("fleet-map-legend");
-  if (legend) {
-    legend.textContent = colorMode === "dispatch"
-      ? "Under dispatch (amber) · Eligible (green) · Other (gray)"
-      : colorMode === "stress"
-        ? "Constrained (red) · Unconstrained (blue)"
-        : "Draw (blue-purple) · Export (green) · Unknown (gray)";
-  }
+  updateLegend();
   if (latestSnapshot) {
     redraw();
   }
 }
 
 export async function stopFleetMap() {
+  cancelAnimationFrame(frame);
+  frame = 0;
+  rippleCount = 0;
+  tween = null;
   modeSelect?.removeEventListener("change", changeMode);
   circuitSelect?.removeEventListener("change", selectCircuit);
   zoomIn?.removeEventListener("click", zoomMore);
@@ -436,6 +623,7 @@ window.__fleetMapRenderForTest = render;
 window.__fleetMapPointCountForTest = () => pointCount;
 window.__fleetMapDataCountForTest = () => dataPointCount;
 window.__fleetMapMeasuredCountForTest = () => measuredPointCount;
+window.__fleetMapRippleCountForTest = () => rippleCount;
 window.__fleetMapReadyForTest = () => !!(gl && program);
 window.__fleetMapScreenPointForTest = homeId => {
   const point = homePositions.get(homeId);

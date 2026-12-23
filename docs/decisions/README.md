@@ -75,6 +75,7 @@ contributor would otherwise have to reverse-engineer from config files.
 | [0076](0076-live-dashboard-views.md) | Live event, forecast and capacity settlement views |
 | [0077](0077-recorded-dashboard-and-live-market.md) | Recorded dashboard projections and live market calls |
 | [0078](0078-completed-run-holds-sim-host.md) | A completed run holds Sim.Host open behind the dashboard |
+| [0079](0079-live-power-flow-views.md) | Live power flow in the sector and home views |
 
 ## Adding a record
 

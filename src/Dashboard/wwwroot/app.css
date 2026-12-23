@@ -142,7 +142,15 @@ body {
   text-align: center;
 }
 
+.map-stage {
+  position: relative;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+}
+
 .map-view canvas {
+  display: block;
   width: 100%;
   max-width: 640px;
   aspect-ratio: 1 / 1;
@@ -262,7 +270,7 @@ body {
 .forecast-key { color: #d9b76d; }
 .actual-key { color: #62c6b5; }
 
-.analysis-view .map-view canvas { max-width: 320px; }
+.analysis-view .map-stage { max-width: 320px; }
 
 @media (min-width: 800px) {
   .analysis-view .map-view {
@@ -274,14 +282,82 @@ body {
     text-align: left;
   }
 
-  .analysis-view .map-view > :not(canvas) {
+  .analysis-view .map-view > :not(.map-stage) {
     grid-column: 1;
     margin: 0;
   }
 
-  .analysis-view .map-view canvas {
+  .analysis-view .map-view .map-stage {
     grid-column: 2;
     grid-row: 1 / span 5;
     width: 260px;
   }
+}
+
+/* Power by device kind. The hue belongs to the kind everywhere it appears (decision 0079). */
+.kind-BaseLoad { --kind: #338ced; }
+.kind-HeatPump { --kind: #e76624; }
+.kind-WaterHeater { --kind: #00a888; }
+.kind-EvCharger { --kind: #d28e05; }
+.kind-Battery { --kind: #e24d8b; }
+.kind-SolarPv { --kind: #0aac23; }
+.kind-Grid, .kind-Vpp, .kind-Other { --kind: #9c9c9c; }
+
+.power-mix {
+  display: grid;
+  grid-template-columns: minmax(150px, 240px) minmax(210px, 1fr);
+  gap: 0.75rem 1.25rem;
+  align-items: center;
+}
+.power-mix svg { width: 100%; }
+.power-mix .slice { fill: none; stroke: var(--kind); stroke-width: 22; }
+.power-mix .track { fill: none; stroke: #303440; stroke-width: 22; }
+.power-mix text { fill: #e6e6e6; text-anchor: middle; }
+.power-mix .total { font-size: 26px; font-weight: 600; }
+.power-mix .unit { font-size: 12px; fill: #a9adba; }
+.power-mix td:not(:first-child), .power-mix th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 0.45rem; background: var(--kind); }
+.power-mix + .caption, .power-mix .caption { margin: 0; }
+@media (max-width: 480px) { .power-mix { grid-template-columns: 1fr; } }
+
+.home-flow {
+  position: absolute;
+  inset: 0;
+  background: rgba(11, 12, 16, 0.94);
+  border-radius: 4px;
+  animation: home-flow-in 0.4s 0.25s ease-out backwards;
+}
+.home-flow svg { display: block; width: 100%; height: 100%; }
+.home-flow button {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid #434957;
+  border-radius: 4px;
+  background: #272b34;
+  color: #e6e6e6;
+  cursor: pointer;
+}
+.home-flow button:focus-visible { outline: 2px solid #4ea1ff; outline-offset: 2px; }
+.home-flow text { fill: #e6e6e6; text-anchor: middle; font-size: 15px; }
+.home-flow .sub { fill: #a9adba; font-size: 13px; }
+.home-flow .kw { font-size: 17px; font-weight: 600; }
+.home-flow .node { fill: #1d1f26; stroke: var(--kind); stroke-width: 2; }
+.home-flow .panel { fill: #242730; stroke: #e6e6e6; stroke-width: 2; }
+.home-flow .wire { fill: none; stroke: #434957; stroke-width: 2; }
+.home-flow .dots {
+  fill: none;
+  stroke: var(--kind);
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-dasharray: 0 22;
+  animation: flow linear infinite;
+}
+.home-flow .dots.reverse { animation-direction: reverse; }
+.home-flow .kind-Grid .dots, .home-flow .kind-Vpp .dots { stroke: #e6e6e6; }
+@keyframes flow { from { stroke-dashoffset: 22; } to { stroke-dashoffset: 0; } }
+@keyframes home-flow-in { from { opacity: 0; transform: scale(0.6); } }
+@media (prefers-reduced-motion: reduce) {
+  .home-flow, .home-flow .dots { animation: none; }
 }

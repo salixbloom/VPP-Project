@@ -30,6 +30,11 @@ public sealed class HomeMapProjectionTests
         FleetState fleet = new(registry);
         fleet.Record(new DeviceReading { DeviceId = 1, SimTimeSeconds = 600, PowerKw = 3, UnderDispatch = true });
         fleet.Record(new DeviceReading { DeviceId = 2, SimTimeSeconds = 600, PowerKw = -1 });
+        PowerMixResponse mix = HomeMapProjection.Mix(registry, fleet, 600);
+        mix.Kinds.ShouldBe([new PowerMixRow("Battery", 3, 0, 1, 1), new PowerMixRow("SolarPv", 0, 1, 1, 1)]);
+        HomeMapProjection.Mix(registry, fleet, 600, 2).Kinds.ShouldBeEmpty();
+        HomeMapProjection.Mix(registry, fleet, 599).Kinds.ShouldAllBe(row => row.Reporting == 0 && row.DrawKw == 0);
+
         HomeMapState meters = new();
         CircuitConstraintTracker constraints = new();
         constraints.Record(new GridConstraint { CircuitId = 2, Constrained = true });
@@ -60,6 +65,7 @@ public sealed class HomeMapProjectionTests
         HomeMapRow measured = HomeMapProjection.Build(registry, fleet, meters, constraints, RulesProfile.RtoBaaja2108, 600).Homes[0];
         measured.Measured.ShouldBeTrue();
         measured.NetLoadKw.ShouldBe(9f);
+        measured.LiveKw.ShouldBe(2f);
         HomeMapProjection.Build(registry, fleet, meters, constraints, RulesProfile.RtoBaaja2108, 600, 2)
             .Homes.Select(home => home.HomeId).ShouldBe([12u]);
         HomeDetailResponse detail = HomeMapProjection.Describe(11, registry, fleet, meters, constraints,

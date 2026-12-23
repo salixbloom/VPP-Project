@@ -75,6 +75,11 @@ searchable Fleet list also highlights the map point. **Reset map** returns to th
 The **Controls** tab shows command feedback and lets you pause/resume, choose preset or custom
 speed, or inject an operational comms outage. **Replay** scrubs a stored window of past readings.
 
+Select a circuit to see power moving: each home ripples outward while it sends power and inward
+while it draws. Select a home to open its electric panel, with the grid, the VPP and every device
+connected by moving dots. A gauge shows what is using power now, for the city, the circuit and the
+home. See [decision 0079](docs/decisions/0079-live-power-flow-views.md).
+
 To start a configured city using a scenario file, pass its absolute path to AppHost.
 `scenarios/medium-city-75k.json` is a checked-in default sized for exploring the dashboard: a
 75,000-home synthetic city with default adoption rates, run for one simulated day as fast as
