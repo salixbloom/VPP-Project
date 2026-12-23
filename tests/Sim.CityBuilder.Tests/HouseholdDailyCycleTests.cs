@@ -14,6 +14,10 @@ public sealed class HouseholdDailyCycleTests
     private const int Hour = 3600;
     private const int Day = 24 * Hour;
 
+    // CI repeats these day-long runs under coverage, where every simulated second costs far more
+    // and threads contend for the hit counters. So they use fewer homes, on one thread.
+    private static readonly CityParameters DayLongCity = CityParameters.Small with { HomeCount = 200 };
+
     [Fact]
     public void Lights_spike_in_the_morning_fall_by_midday_peak_at_nine_and_reach_night_level_by_one()
     {
@@ -97,9 +101,9 @@ public sealed class HouseholdDailyCycleTests
     [InlineData(38)]
     public void Homes_stay_between_60_and_80_fahrenheit_through_an_extreme_day(float outdoorC)
     {
-        City city = CityGenerator.Generate(CityParameters.Small);
+        City city = CityGenerator.Generate(DayLongCity);
         SimState state = new(city) { OutdoorC = outdoorC };
-        EventDrivenEngine engine = new(state, seed: 5);
+        EventDrivenEngine engine = new(state, maxDegreeOfParallelism: 1, seed: 5);
         float lowest = float.MaxValue;
         float highest = float.MinValue;
         for (int time = 300; time <= Day; time += 300)
@@ -121,11 +125,11 @@ public sealed class HouseholdDailyCycleTests
     [InlineData(5, true)]
     public void Homes_heat_for_comfort_only_when_it_is_cold_outside(float outdoorC, bool heats)
     {
-        City city = CityGenerator.Generate(CityParameters.Small);
+        City city = CityGenerator.Generate(DayLongCity);
         SimState state = new(city) { OutdoorC = outdoorC };
         SimState referenceState = new(city) { OutdoorC = outdoorC };
-        EventDrivenEngine engine = new(state, seed: 5, utcOffsetSeconds: 5 * Hour, relaxHeatingInWarmWeather: true);
-        ReferenceEngine reference = new(referenceState, seed: 5, utcOffsetSeconds: 5 * Hour, relaxHeatingInWarmWeather: true);
+        EventDrivenEngine engine = new(state, maxDegreeOfParallelism: 1, seed: 5, utcOffsetSeconds: 5 * Hour, relaxHeatingInWarmWeather: true);
+        ReferenceEngine reference = new(referenceState, maxDegreeOfParallelism: 1, seed: 5, utcOffsetSeconds: 5 * Hour, relaxHeatingInWarmWeather: true);
         bool heated = false;
         for (int time = 60; time <= 5 * Hour; time += 60)
         {
@@ -165,11 +169,11 @@ public sealed class HouseholdDailyCycleTests
 
     private static double[] HourlyKwh(DeviceKind kind, float outdoorC, bool useReference = false)
     {
-        City city = CityGenerator.Generate(CityParameters.Small);
+        City city = CityGenerator.Generate(DayLongCity);
         int table = Enumerable.Range(0, city.Devices.Count).Single(index => city.Devices[index].Kind == kind);
         SimState state = new(city) { OutdoorC = outdoorC };
-        EventDrivenEngine events = new(useReference ? new SimState(city) : state, seed: 5, utcOffsetSeconds: 0);
-        ReferenceEngine reference = new(state, seed: 5, utcOffsetSeconds: 0);
+        EventDrivenEngine events = new(useReference ? new SimState(city) : state, maxDegreeOfParallelism: 1, seed: 5, utcOffsetSeconds: 0);
+        ReferenceEngine reference = new(state, maxDegreeOfParallelism: 1, seed: 5, utcOffsetSeconds: 0);
         double[] kwh = new double[24];
         for (int second = 0; second < Day; second++)
         {

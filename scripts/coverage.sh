@@ -119,6 +119,10 @@ run_module() {
       --include "[$module]*"
       --exclude-by-attribute GeneratedCode
       --exclude-by-attribute DebuggerNonUserCode
+      # Thresholds ask whether a line ran, not how often. Counting every hit made the day-long
+      # simulation tests overrun the 20-minute CI limit: 88 s against 11 s for two of them, with
+      # identical line, branch and method coverage.
+      --single-hit
     )
 
     # Accumulate into the previous run's json. Without this each run would overwrite the last and
