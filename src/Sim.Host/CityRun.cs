@@ -12,6 +12,7 @@ using Sim.Core.Cities;
 using Sim.Core.Communications;
 using Sim.Core.Engine;
 using Sim.Grid;
+using Sim.Weather;
 
 namespace Sim.Host;
 
@@ -91,6 +92,10 @@ internal sealed partial class CityRun
         _interactiveWeather.Apply(State.SimTimeSeconds, adjustment);
     }
 
+    internal Sky? Sky => _interactiveWeather?.Sky;
+
+    internal void ChangeSky(SkyKind kind) => _interactiveWeather?.ChangeSky(new SkyChange(State.SimTimeSeconds, kind));
+
     internal LiveWeatherStatus WeatherStatus()
     {
         bool active = _interactiveWeather is { } weather && weather.EndSeconds > State.SimTimeSeconds;
@@ -128,7 +133,7 @@ internal sealed partial class CityRun
         SimState state = new(scenario.City, scenario.File.InitialBatterySocFraction);
         DeviceCommunications link = new(state, scenario.File.Seed);
         GridMonitor? grid = scenario.Ratings is { } ratings ? new GridMonitor(ratings) : null;
-        InteractiveWeather weather = new(scenario.BuildWeather());
+        InteractiveWeather weather = new(scenario.BuildWeather(), scenario.BuildSky());
         GridBroadcasts? broadcasts = scenario.BuildGridBroadcasts();
         CityRun run;
         if (scenario.File.Engine == ScenarioEngine.EventDriven)
@@ -163,7 +168,7 @@ internal sealed partial class CityRun
         string? ratingPath = string.IsNullOrWhiteSpace(gridPath) ? File.Exists(sibling) ? sibling : null : gridPath;
         GridMonitor? grid = ratingPath is null ? null : new GridMonitor(GridRatings.Load(state.City, ratingPath));
         DeviceCommunications link = new(state);
-        InteractiveWeather weather = new(new ConstantWeather(state.OutdoorC, state.IrradianceWPerM2));
+        InteractiveWeather weather = new(new ConstantWeather(state.OutdoorC, state.IrradianceWPerM2), CitySky.Over(state.City, seed: 1));
         EventDrivenEngine engine = new(state, communications: link, gridObserver: grid, weather: weather);
         return new CityRun(engine, link, lag, grid) { _interactiveWeather = weather };
     }

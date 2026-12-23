@@ -49,7 +49,7 @@
     {
         <div class="summary-grid">
             <div><span>Outdoor temperature</span><strong>@(weather.OutdoorC?.ToString("F1") ?? "—") °C</strong></div>
-            <div><span>Solar irradiance</span><strong>@(weather.IrradianceWPerM2?.ToString("F0") ?? "—") W/m²</strong></div>
+            <div><span>Solar irradiance</span><strong>@((weather.IrradianceWPerM2 * (Status.Sky?.AveragePercent ?? 100) / 100)?.ToString("F0") ?? "—") W/m²</strong></div>
             <div><span>Time</span><strong>@((Clock ?? SimClock.None).At(weather.SimTimeSeconds))</strong></div>
             <div><span>Active adjustment</span><strong>@weather.DeltaC.ToString("+0.0;-0.0;0.0") °C · @((weather.SolarMultiplier * 100).ToString("F0"))% sun</strong></div>
         </div>
@@ -57,6 +57,24 @@
     @if (Status?.HeatSpikeSupported != true)
     {
         <p class="caption">Weather controls require a configured city.</p>
+    }
+    @if (Status?.Sky is { } sky)
+    {
+        <div class="controls-row sky-choice" role="group" aria-label="Sky">
+            @foreach ((string kind, string name, string range) in Skies)
+            {
+                <button type="button" aria-pressed="@(sky.Kind == kind ? "true" : "false")" disabled="@Locked"
+                        @onclick="() => SkyAsync(kind)">@name <small>@range</small></button>
+            }
+        </div>
+        <p class="caption">
+            Homes are getting @(sky.LowPercent == sky.HighPercent ? $"{sky.LowPercent}%" : $"{sky.LowPercent}–{sky.HighPercent}%, {sky.AveragePercent}% on average,")
+            of the sunlight for the season and time of day. A new sky moves in over 5 sim minutes and stays until the scenario's next change.
+        </p>
+    }
+    else if (Status?.HeatSpikeSupported == true)
+    {
+        <p class="caption">This run uses measured sunlight, which already includes its clouds.</p>
     }
     <div class="controls-row weather-inputs">
         <label for="temperature-delta">Temperature change (°C)</label>
@@ -84,6 +102,11 @@
     [Parameter]
     public EventCallback OnChanged { get; set; }
 
+    private static readonly (string Kind, string Name, string Range)[] Skies =
+        [("Clear", "Clear sky", "100% sun"), ("ThinCloud", "Thin cloud", "85–95%, steady"),
+            ("BrokenCloud", "Broken cloud", "0–100%, patchy"),
+            ("OvercastLow", "Overcast, low", "20–45%"), ("OvercastMedium", "Overcast, medium", "10–25%"), ("OvercastHigh", "Overcast, high", "5–10%")];
+
     private string? _feedback;
     private bool _busy;
     private bool Locked => _busy || Status?.Completed == true;
@@ -100,6 +123,7 @@
 
     private async Task EndCommsOutageAsync() => await SendAsync("/control/comms-outage/end");
     private async Task HeatSpikeAsync() => await SendAsync("/control/heat-spike");
+    private async Task SkyAsync(string kind) => await SendAsync($"/control/sky?kind={kind}");
     private async Task UnpacedAsync() => await SendAsync("/control/unpaced");
     private async Task ClearWeatherAsync() => await SendAsync("/control/weather/clear");
 

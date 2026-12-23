@@ -1,3 +1,5 @@
+using Sim.Weather;
+
 namespace Sim.Host;
 
 /// <summary>
@@ -18,6 +20,8 @@ internal sealed class SimControlState
     private volatile bool _heatSpikeSupported;
     private WeatherAdjustment? _weatherRequest;
     private long _completedAtSeconds = -1;
+    private volatile Sky? _sky;
+    private int _skyRequest = -1;
     private volatile Tuple<DateTime>? _localStart;
     private volatile LiveWeatherStatus _weather = new(0, null, null, -1, 0, 1);
 
@@ -37,6 +41,9 @@ internal sealed class SimControlState
     public long HeatSpikeEndSeconds => _weather.EndSeconds;
     public LiveWeatherStatus Weather => _weather;
 
+    /// <summary>The clouds now, worked out only when someone asks. Null when the run has none to control.</summary>
+    public SkyStatus? DescribeSky() => _sky is { } sky ? CitySky.Describe(sky, _weather.SimTimeSeconds) : null;
+
     /// <summary>The sim second at which the scenario reached its duration, or -1 while the run can still advance.</summary>
     public long CompletedAtSeconds => Volatile.Read(ref _completedAtSeconds);
     public bool Completed => CompletedAtSeconds >= 0;
@@ -47,6 +54,20 @@ internal sealed class SimControlState
     internal void ReportCompleted(long simTimeSeconds) => Volatile.Write(ref _completedAtSeconds, simTimeSeconds);
     internal void InitializeSpeed(double speed) => Volatile.Write(ref _speedMultiplier, speed);
     internal void InitializeCalendar(DateTime? localStart) => _localStart = localStart is { } start ? new(start) : null;
+    internal void InitializeSky(Sky? sky) => _sky = sky;
+    internal SkyKind? TakeSkyRequest() => Interlocked.Exchange(ref _skyRequest, -1) is >= 0 and int kind ? (SkyKind)kind : null;
+
+    public bool RequestSky(SkyKind kind)
+    {
+        if (_sky is null || !Enum.IsDefined(kind))
+        {
+            return false;
+        }
+
+        Interlocked.Exchange(ref _skyRequest, (int)kind);
+        return true;
+    }
+
     internal void EnableHeatSpike() => _heatSpikeSupported = true;
     internal WeatherAdjustment? TakeWeatherRequest() => Interlocked.Exchange(ref _weatherRequest, null);
     internal void ReportWeather(LiveWeatherStatus weather) => _weather = weather;

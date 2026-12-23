@@ -30,7 +30,7 @@
                     <linearGradient id="sky" x1="0" x2="1" y1="0" y2="0">
                         @for (int i = 0; i <= 48; i++)
                         {
-                            <stop offset="@N(i / 48.0)" stop-color="@Sky(clock.Local(model.Start + ((model.End - model.Start) * i / 48)))" />
+                            <stop offset="@N(i / 48.0)" stop-color="@Sky(clock, model, model.Start + ((model.End - model.Start) * i / 48))" />
                         }
                     </linearGradient>
                 </defs>
@@ -67,7 +67,7 @@
             <div class="now-halo" style="left:@N(model.Points[^1].X / 10)%;top:@N(model.YOf(model.Points[^1].Power.UsedKw) / 2.56)%"></div>
             <div class="chart-tip" hidden></div>
         </div>
-        <p class="caption">Stacked colors show where power comes from, in kW. Where they rise above the white line, the surplus goes out to the grid.</p>
+        <p class="caption">Stacked colors show where power comes from, in kW. Where they rise above the white line, the surplus goes out to the grid. The strip above is the sky: gray where cloud blocked the sun.</p>
         <details>
             <summary>Show as a table</summary>
             <div class="table-scroll">
@@ -90,7 +90,7 @@
     private static readonly (string Kind, string Name)[] Series =
         [("SolarPv", "Solar"), ("Vpp", "VPP"), ("Battery", "Batteries on their own"), ("Grid", "Grid")];
 
-    // Local hour -> strip color, blended in between. Decorative: it follows the clock, not the weather.
+    // Local hour -> strip color, blended in between. Past hours turn gray where clouds took the sun.
     private static readonly (double Hour, int R, int G, int B)[] SkyStops =
         [(0, 22, 27, 58), (4.5, 30, 36, 78), (6, 214, 120, 86), (7.5, 120, 176, 222), (12, 92, 170, 236),
             (17.5, 128, 178, 220), (19.5, 226, 128, 72), (21, 74, 52, 110), (24, 22, 27, 58)];
@@ -127,6 +127,7 @@
         {
             Math.Round(point.X, 1), clock.At(point.Power.SimTimeSeconds), Kw(point.Power.UsedKw), Kw(point.Power.SolarKw),
             Kw(point.Power.VppKw), Kw(point.Power.BatteryKw), Kw(point.Power.GridKw),
+            point.Power.SunPercent is { } sun ? $"{sun:F0}%" : "",
         }));
     }
 
@@ -155,15 +156,19 @@
         ? local.ToString(local.Minute == 0 ? "h tt" : "h:mm", CultureInfo.InvariantCulture)
         : $"{time / 60} min";
 
-    private static string Sky(DateTime? local)
+    private static string Sky(SimClock clock, DayChartModel model, long time)
     {
-        double hour = local?.TimeOfDay.TotalHours ?? 12;
+        double hour = clock.Local(time)?.TimeOfDay.TotalHours ?? 12;
         int after = Array.FindIndex(SkyStops, stop => stop.Hour > hour);
         (double Hour, int R, int G, int B) a = SkyStops[after - 1];
         (double Hour, int R, int G, int B) b = SkyStops[after];
         double t = (hour - a.Hour) / (b.Hour - a.Hour);
-        return $"rgb({Mix(a.R, b.R)},{Mix(a.G, b.G)},{Mix(a.B, b.B)})";
-        int Mix(int from, int to) => (int)(from + ((to - from) * t));
+        double cloud = time > model.Points[^1].Power.SimTimeSeconds ? 0
+            : 0.85 * (100 - (model.Points.MinBy(point => Math.Abs(point.Power.SimTimeSeconds - time))!.Power.SunPercent ?? 100)) / 100;
+        double gray = (Mix(a.R, b.R) + Mix(a.G, b.G) + Mix(a.B, b.B)) / 3 * 0.7;
+        return $"rgb({Dull(Mix(a.R, b.R))},{Dull(Mix(a.G, b.G))},{Dull(Mix(a.B, b.B))})";
+        double Mix(int from, int to) => from + ((to - from) * t);
+        int Dull(double color) => (int)(color + ((gray - color) * cloud));
     }
 
     private static string Describe(DayChartModel model, SimClock clock)

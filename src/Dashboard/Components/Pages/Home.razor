@@ -68,7 +68,7 @@
     }
 </div>
 </div>
-<MapView @ref="_map" OnSelection="SelectMapAsync" OnBack="LeaveHomeAsync"
+<MapView @ref="_map" Sky="_control?.Sky" SunWPerM2="_control?.Weather?.IrradianceWPerM2 ?? 0" OnSelection="SelectMapAsync" OnBack="LeaveHomeAsync"
          Home="@(_activeTab == FleetTab && _homeDetail?.Home.HomeId == _selection.HomeId ? _homeDetail : null)" />
 </div>
 </main>

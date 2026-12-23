@@ -25,18 +25,19 @@ public sealed record SimClock(DateTime? LocalStart)
     }
 }
 
-/// <summary>City power at one moment, in kW, split by who supplies it.</summary>
-public sealed record PowerSample(long SimTimeSeconds, double UsedKw, double SolarKw, double VppKw, double BatteryKw)
+/// <summary>City power at one moment, in kW, split by who supplies it, with the share of full sun getting past the clouds.</summary>
+public sealed record PowerSample(long SimTimeSeconds, double UsedKw, double SolarKw, double VppKw, double BatteryKw,
+    double? SunPercent = null)
 {
     public double GridKw => Math.Max(0, UsedKw - SolarKw - VppKw - BatteryKw);
 
-    public static PowerSample From(PowerMixDto mix)
+    public static PowerSample From(PowerMixDto mix, double? sunPercent = null)
     {
         ArgumentNullException.ThrowIfNull(mix);
         double solar = mix.Kinds.Where(row => row.Kind == "SolarPv").Sum(row => row.SupplyKw);
         double vpp = mix.Kinds.Sum(row => row.VppSupplyKw);
         return new(mix.SimTimeSeconds, mix.Kinds.Sum(row => row.DrawKw), solar, vpp,
-            mix.Kinds.Where(row => row.Kind != "SolarPv").Sum(row => row.SupplyKw) - vpp);
+            mix.Kinds.Where(row => row.Kind != "SolarPv").Sum(row => row.SupplyKw) - vpp, sunPercent);
     }
 }
 

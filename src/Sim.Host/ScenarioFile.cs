@@ -20,6 +20,7 @@ internal sealed record ScenarioFile
         Converters =
         {
             new JsonStringEnumConverter<WeatherExtremeKind>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new JsonStringEnumConverter<SkyKind>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
             new JsonStringEnumConverter<ScenarioEngine>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
         },
     };
@@ -193,6 +194,13 @@ internal sealed record ScenarioFile
             throw new InvalidDataException("weather.daily requires finite lowC no greater than highC, nonnegative peakIrradianceWPerM2, sunriseHour before sunsetHour within the day, and no other baseline weather.");
         }
 
+        if (Weather.Sky is null || Weather.Sky.Any(change => change is null || change.AtSeconds < 0 || change.AtSeconds >= DurationSeconds)
+            || Weather.Sky.Select(change => change.AtSeconds).Distinct().Count() != Weather.Sky.Length
+            || (Weather.Sky.Length > 0 && Weather.HistoricalDirectory is not null))
+        {
+            throw new InvalidDataException("weather.sky requires unique times inside the run, and cannot be combined with historicalDirectory, whose sunlight already includes clouds.");
+        }
+
         if (!float.IsFinite(FrequencyGainKw) || FrequencyGainKw < 0f)
         {
             throw new InvalidDataException("frequencyGainKw must be finite and nonnegative.");
@@ -330,6 +338,7 @@ internal sealed record WeatherInput(
 {
     public DailyWeatherInput? Daily { get; init; }
     public WeatherOverride[] Overrides { get; init; } = [];
+    public SkyChange[] Sky { get; init; } = [];
 }
 
 /// <summary>A repeating day: coolest at 05:00 local, hottest at 16:00, with sun between sunrise and sunset.</summary>

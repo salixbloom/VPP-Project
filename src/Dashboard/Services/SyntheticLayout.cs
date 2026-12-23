@@ -1,3 +1,5 @@
+using Contracts;
+
 namespace Dashboard.Services;
 
 /// <summary>
@@ -32,26 +34,8 @@ public sealed class SyntheticLayout
             throw new ArgumentOutOfRangeException(nameof(deviceCountInCircuit), deviceCountInCircuit, "Must be positive.");
         }
 
-        int gridSide = (int)Math.Ceiling(Math.Sqrt(circuitCount));
-        int circuitCol = circuitRank % gridSide;
-        int circuitRow = circuitRank / gridSide;
-        float cellWidth = 1f / gridSide;
-        float cellHeight = 1f / gridSide;
-
-        int deviceGridSide = (int)Math.Ceiling(Math.Sqrt(deviceCountInCircuit));
-        int deviceCol = deviceRankInCircuit % deviceGridSide;
-        int deviceRow = deviceRankInCircuit / deviceGridSide;
-
-        // A small inset so a circuit's own devices never touch the edge of its cell, which is
-        // what would otherwise make adjacent circuits' points appear to merge.
-        const float Inset = 0.1f;
-        float usableWidth = cellWidth * (1f - (2 * Inset));
-        float usableHeight = cellHeight * (1f - (2 * Inset));
-        float deviceStepX = deviceGridSide > 1 ? usableWidth / (deviceGridSide - 1) : 0f;
-        float deviceStepY = deviceGridSide > 1 ? usableHeight / (deviceGridSide - 1) : 0f;
-
-        float x = (circuitCol * cellWidth) + (cellWidth * Inset) + (deviceCol * deviceStepX);
-        float y = (circuitRow * cellHeight) + (cellHeight * Inset) + (deviceRow * deviceStepY);
+        // Shared with the simulator, whose clouds pass over the same positions (decision 0082).
+        (float x, float y) = CityLayout.PositionOf(circuitRank, circuitCount, deviceRankInCircuit, deviceCountInCircuit);
 
         // circuitId is not used for position (rank is - a stable, gapless index), but every
         // signature in this class names it anyway so a caller never has to pass just a rank and

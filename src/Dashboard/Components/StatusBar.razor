@@ -10,7 +10,7 @@
         LiveEventDto? next = VppCalls.Ordered(City.Events).FirstOrDefault(call => call.IsUpcoming());
     }
     <div class="bar-item" data-bar="time">
-        <span class="bar-icon" aria-hidden="true">@(local is null ? "◷" : local.Value.Hour is >= 6 and < 20 ? "☀" : "☾")</span>
+        <span class="bar-icon" aria-hidden="true">@SkyIcon(local)</span>
         <div>
             <strong>@(local?.ToString("ddd h:mm tt", CultureInfo.InvariantCulture) ?? $"{Now:N0} s")</strong>
             <span>@Pace</span>
@@ -21,7 +21,7 @@
         <div class="bar-item" data-bar="weather">
             <div>
                 <strong>@Fahrenheit(outdoor) °F</strong>
-                <span>Outdoors · @outdoor.ToString("F0", CultureInfo.InvariantCulture) °C</span>
+                <span>@Sky(outdoor)</span>
             </div>
         </div>
     }
@@ -72,6 +72,14 @@
         { SpeedMultiplier: 0 } => "Running as fast as possible",
         _ => $"Running · {Control.SpeedMultiplier.ToString("0.#", CultureInfo.InvariantCulture)}×",
     };
+
+    private string SkyIcon(DateTime? local) => local is null ? "◷"
+        : local.Value.Hour is < 6 or >= 20 ? "☾"
+        : Control?.Sky?.Kind switch { "OvercastLow" or "OvercastMedium" or "OvercastHigh" => "☁", "ThinCloud" or "BrokenCloud" => "⛅", _ => "☀" };
+
+    private string Sky(float outdoor) => Control?.Sky is { } sky
+        ? $"{sky.Name}{(Control.Weather?.IrradianceWPerM2 > 0 ? $" · {sky.AveragePercent}% sun" : "")}"
+        : $"Outdoors · {outdoor.ToString("F0", CultureInfo.InvariantCulture)} °C";
 
     private static string Fahrenheit(float celsius) =>
         ((celsius * 9 / 5) + 32).ToString("F0", CultureInfo.InvariantCulture);

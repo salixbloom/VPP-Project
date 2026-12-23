@@ -49,6 +49,14 @@ let homeSpacing = 0;
 let homeZoom = 1;
 let localStart = null; // the local time at sim second zero, as if it were UTC
 
+// The sunlight field moving over the ground: two textures, faded from the older to the newer.
+let groundProgram = null;
+let skyTextures = null;
+let skyLight = [0, 0];
+let skyShown = false;
+let skyFade = null;
+
+const SKY_FADE_MS = 900;
 const MAX_ZOOM = 400;
 const TWEEN_MS = 500;
 const IDLE_KW = 0.05;
@@ -90,6 +98,30 @@ const FRAGMENT_SHADER = `#version 300 es
   out vec4 outColor;
   void main() {
     outColor = vec4(v_color, 1.0);
+  }
+`;
+
+// The whole map as one rectangle, lit by the sun except where a cloud is in the way.
+const GROUND_VERTEX_SHADER = `#version 300 es
+  ${VIEW_TRANSFORM}
+  out vec2 v_place;
+  void main() {
+    v_place = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+    gl_Position = toClip(v_place);
+  }
+`;
+
+const GROUND_FRAGMENT_SHADER = `#version 300 es
+  precision mediump float;
+  uniform sampler2D u_before;
+  uniform sampler2D u_after;
+  uniform vec2 u_light;
+  uniform float u_fade;
+  in vec2 v_place;
+  out vec4 outColor;
+  void main() {
+    float sun = mix(texture(u_before, v_place).r * u_light.x, texture(u_after, v_place).r * u_light.y, u_fade);
+    outColor = vec4(mix(vec3(0.05, 0.055, 0.08), vec3(0.235, 0.215, 0.15), sun), 1.0);
   }
 `;
 
@@ -177,6 +209,8 @@ function initGl(canvasId) {
 
   program = linkProgram(VERTEX_SHADER, FRAGMENT_SHADER);
   rippleProgram = linkProgram(RIPPLE_VERTEX_SHADER, RIPPLE_FRAGMENT_SHADER);
+  groundProgram = linkProgram(GROUND_VERTEX_SHADER, GROUND_FRAGMENT_SHADER);
+  skyTextures = [gl.createTexture(), gl.createTexture()];
 
   positionBuffer = gl.createBuffer();
   colorBuffer = gl.createBuffer();
@@ -253,6 +287,53 @@ export function setLocalStart(milliseconds) {
   redraw();
 }
 
+// field is a base64 square of sunlight, 0-255, over the whole map. light is how strong the sun is.
+export function setSky(field, columns, light) {
+  if (!gl || !groundProgram) return;
+  if (!field) {
+    skyShown = false;
+    draw(performance.now());
+    return;
+  }
+
+  const first = !skyShown;
+  const bytes = Uint8Array.from(atob(field), character => character.charCodeAt(0));
+  if (canvas) canvas.dataset.sunlight = (bytes.reduce((sum, value) => sum + value, 0) / bytes.length / 255).toFixed(2);
+  skyTextures.reverse();
+  skyLight = [skyLight[1], light];
+  for (const texture of first ? skyTextures : [skyTextures[1]]) {
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, columns, columns, 0, gl.RED, gl.UNSIGNED_BYTE, bytes);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+
+  skyShown = true;
+  skyFade = first || motionOff() ? null : performance.now();
+  draw(performance.now());
+}
+
+function drawGround(now) {
+  // A replay frame does not record its sky, and today's would be the wrong one.
+  if (!skyShown || replayFrame !== null) return;
+  const fade = skyFade === null ? 1 : Math.min(1, Math.max(0, (now - skyFade) / SKY_FADE_MS));
+  if (fade === 1) skyFade = null;
+  useView(groundProgram, 1);
+  for (let unit = 0; unit < 2; unit++) {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, skyTextures[unit]);
+  }
+  gl.activeTexture(gl.TEXTURE0);
+  gl.uniform1i(gl.getUniformLocation(groundProgram, "u_before"), 0);
+  gl.uniform1i(gl.getUniformLocation(groundProgram, "u_after"), 1);
+  gl.uniform2f(gl.getUniformLocation(groundProgram, "u_light"), skyLight[0], skyLight[1]);
+  gl.uniform1f(gl.getUniformLocation(groundProgram, "u_fade"), fade);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
 // Sends the visible homes to the GPU. Panning, zooming and animating only redraw.
 function upload(points) {
   const visible = selectedCircuit == null ? points : (circuits.get(selectedCircuit)?.points ?? []);
@@ -322,6 +403,7 @@ function draw(now) {
   const width = gl.canvas.width;
   gl.viewport(0, 0, width, gl.canvas.height);
   gl.clear(gl.COLOR_BUFFER_BIT);
+  drawGround(now);
   if (rippleCount > 0) {
     const largest = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1];
     useView(rippleProgram, Math.min(largest, 160, Math.max(12, homeSpacing * view.zoom * width * 1.6)));
@@ -345,7 +427,7 @@ function draw(now) {
 
 // Runs only while something moves, so an idle city overview costs nothing between broadcasts.
 function animate() {
-  if (frame || !(tween || (rippleCount > 0 && !motionOff()))) return;
+  if (frame || !(tween || (skyFade !== null && replayFrame === null) || (rippleCount > 0 && !motionOff()))) return;
   frame = requestAnimationFrame(now => {
     frame = 0;
     // Ripples do not need more than 30 frames a second.
@@ -623,6 +705,8 @@ export async function stopFleetMap() {
   cancelAnimationFrame(frame);
   frame = 0;
   rippleCount = 0;
+  skyShown = false;
+  skyFade = null;
   tween = null;
   modeSelect?.removeEventListener("change", changeMode);
   circuitSelect?.removeEventListener("change", selectCircuit);

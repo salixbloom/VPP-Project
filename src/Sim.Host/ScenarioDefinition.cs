@@ -31,6 +31,9 @@ internal sealed record ScenarioDefinition(
         ? BaselineWeather
         : new WeatherTimeline(BaselineWeather, Overrides);
 
+    /// <summary>The clouds, or null with historical weather, whose measured sunlight already includes them.</summary>
+    internal Sky? BuildSky() => BaselineWeather is WeatherTrace ? null : CitySky.Over(City, File.Seed, File.Weather.Sky);
+
     internal GridBroadcasts? BuildGridBroadcasts() =>
         Broadcasts.Length == 0 ? null : new GridBroadcasts(Broadcasts, File.FrequencyGainKw);
 
@@ -146,6 +149,18 @@ internal sealed record ScenarioDefinition(
                 }
 
                 writer.Write(input.FrequencyDeviation);
+            }
+        }
+
+        SkyChange[] skies = [.. File.Weather.Sky.Where(change => change.AtSeconds < time).OrderBy(change => change.AtSeconds)];
+        if (skies.Length > 0)
+        {
+            writer.Write("sky");
+            writer.Write(skies.Length);
+            foreach (SkyChange change in skies)
+            {
+                writer.Write(change.AtSeconds);
+                writer.Write((int)change.Kind);
             }
         }
     });

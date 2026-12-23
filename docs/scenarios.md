@@ -85,6 +85,13 @@ This example creates a synthetic city with an enrolled battery at every home.
 - For a repeating day instead, use weather.daily, for example
   {"lowC":15,"highC":33,"peakIrradianceWPerM2":900,"sunriseHour":5,"sunsetHour":20.75}. It is
   coolest at 05:00 local time and hottest at 16:00, and accepts the same overrides.
+- To add clouds, use weather.sky, for example
+  [{"atSeconds":0,"kind":"clear"},{"atSeconds":21600,"kind":"brokenCloud"}]. Kinds, as a share of the
+  irradiance above: clear (100%), thinCloud (85-95%, steady), brokenCloud (0-100%, differing from home
+  to home as shadows pass), and overcast by severity: overcastLow (20-45%), overcastMedium (10-25%)
+  and overcastHigh (5-10%). Each new sky moves in over 300 seconds; one at zero is
+  there from the start. Without it the sky is clear. It cannot be combined with historicalDirectory,
+  whose measured sunlight already includes clouds. A branch may change skies at or after its checkpoint.
 
 ## Continue or branch
 

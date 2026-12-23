@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using ServiceDefaults;
 using Sim.Host;
+using Sim.Weather;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults("sim-host");
@@ -63,6 +64,8 @@ commands.MapPost("/weather", (float deltaC, float solarMultiplier, long duration
 });
 commands.MapPost("/weather/clear", (SimControlState control) => control.RequestWeather(WeatherAdjustment.Clear)
     ? Results.Ok() : Results.BadRequest("Requires a configured city."));
+commands.MapPost("/sky", (SkyKind kind, SimControlState control) => control.RequestSky(kind)
+    ? Results.Ok() : Results.BadRequest("Requires a configured city without historical weather, and kind Clear, ThinCloud, BrokenCloud, OvercastLow, OvercastMedium or OvercastHigh."));
 commands.MapPost("/unpaced", (SimControlState control) => control.SetUnpaced()
     ? Results.Ok() : Results.BadRequest("Unpaced mode requires a configured city."));
 app.MapGet("/control", (SimControlState control) => Results.Json(
@@ -75,6 +78,7 @@ app.MapGet("/control", (SimControlState control) => Results.Json(
         control.HeatSpikePending,
         control.HeatSpikeEndSeconds,
         control.Weather,
+        Sky = control.DescribeSky(),
         control.CompletedAtSeconds,
         control.LocalStart
     }));

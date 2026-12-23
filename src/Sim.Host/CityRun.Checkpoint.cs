@@ -4,6 +4,7 @@ using Contracts.V1;
 using Google.Protobuf;
 using Sim.Core.Communications;
 using Sim.Core.Engine;
+using Sim.Weather;
 
 namespace Sim.Host;
 
@@ -35,6 +36,13 @@ internal sealed partial class CityRun
             writer.Write(_interactiveWeather?.EndSeconds ?? -1);
             writer.Write(_interactiveWeather?.DeltaC ?? 0);
             writer.Write(_interactiveWeather?.SolarMultiplier ?? 1);
+            IReadOnlyList<SkyChange> skies = _interactiveWeather?.SkyChanges ?? [];
+            writer.Write(skies.Count);
+            foreach (SkyChange change in skies)
+            {
+                writer.Write(change.AtSeconds);
+                writer.Write((int)change.Kind);
+            }
         });
     }
 
@@ -95,6 +103,22 @@ internal sealed partial class CityRun
                 float delta = version >= 3 ? reader.ReadSingle() : 8;
                 float solar = version >= 3 ? reader.ReadSingle() : 1;
                 _interactiveWeather!.Restore(start, end, delta, solar);
+            }
+
+            if (version >= 4)
+            {
+                int skies = CheckpointColumns.ReadCount(reader, sizeof(long) + sizeof(int));
+                for (int index = 0; index < skies; index++)
+                {
+                    SkyChange change = new(reader.ReadInt64(), (SkyKind)reader.ReadInt32());
+                    if (change.AtSeconds < 0 || change.AtSeconds > State.SimTimeSeconds
+                        || !Enum.IsDefined(change.Kind) || Sky is null)
+                    {
+                        throw new InvalidDataException("Invalid sky change in checkpoint.");
+                    }
+
+                    _interactiveWeather!.ChangeSky(change);
+                }
             }
         });
     }

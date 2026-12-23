@@ -127,6 +127,35 @@ public sealed class OverviewTests : Bunit.BunitContext
     }
 
     [Fact]
+    public void Chart_and_history_remember_how_much_sun_got_through()
+    {
+        using CityMonitor monitor = new(new BackendClient(new FakeHttpClientFactory(HttpStatusCode.ServiceUnavailable, "")));
+        monitor.Record(Mix() with { SimTimeSeconds = 7200 }, 20);
+        monitor.Record(Mix() with { SimTimeSeconds = 7260 }, 40);
+
+        monitor.History.Select(sample => sample.SunPercent).ShouldBe([20d, 40d]);
+
+        PowerSample[] history = [new(7200, 1, 1, 0, 0, 20), new(7201, 1, 1, 0, 0, 40), new(7300, 1, 1, 0, 0)];
+        DayChartModel model = DayChartModel.Build(history, null)!;
+        model.Points[0].Power.SunPercent.ShouldBe(30);
+        model.Points[^1].Power.SunPercent.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Status_bar_names_the_sky_and_mentions_sunlight_only_by_day()
+    {
+        SkyStatusDto sky = new("BrokenCloud", 0, 100, 54, 1, "AA==");
+        Bar(600).ShouldContain("Broken cloud · 54% sun");
+        Bar(0).ShouldContain("Broken cloud");
+        Bar(0).ShouldNotContain("sun");
+
+        string Bar(float irradiance) => Render<StatusBar>(parameters => parameters.AddCascadingValue(FiveAm)
+            .Add(p => p.City, City(Mix(), Feed(8000)))
+            .Add(p => p.Control, Running with { Sky = sky, Weather = new LiveWeatherStatusDto(8000, 20, irradiance, -1, 0, 1) }))
+            .Find("[data-bar=weather]").TextContent;
+    }
+
+    [Fact]
     public void Status_bar_leads_with_the_time_the_vpp_and_any_problem()
     {
         CityState city = City(Mix(vppKw: 200), Feed(8000, Call(7200, "Active")));

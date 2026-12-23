@@ -45,4 +45,7 @@ public enum DrawPurpose
 
     /// <summary>How early or late a home's lighting day runs (decision 0080).</summary>
     LightingShift = 8,
+
+    /// <summary>Where the clouds are. The home coordinate carries a cloud column instead (decision 0082).</summary>
+    CloudField = 9,
 }

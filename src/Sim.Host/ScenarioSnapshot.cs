@@ -5,7 +5,7 @@ namespace Sim.Host;
 internal static class ScenarioSnapshot
 {
     private static ReadOnlySpan<byte> Magic => "SPOKVPPS"u8;
-    private const int Version = 3;
+    private const int Version = 4;
 
     internal static void Write(string path, Action<BinaryWriter> write)
     {

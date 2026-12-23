@@ -101,6 +101,7 @@ internal sealed partial class TelemetryPublisher : BackgroundService
             city.Metrics = _metrics;
             _control.InitializeSpeed(city.DefaultSpeed);
             _control.InitializeCalendar(city.LocalStart);
+            _control.InitializeSky(city.Sky);
             if (city.SupportsHeatSpike)
             {
                 _control.EnableHeatSpike();
@@ -179,6 +180,11 @@ internal sealed partial class TelemetryPublisher : BackgroundService
                     if (_control.TakeWeatherRequest() is { } adjustment)
                     {
                         city.ApplyWeather(adjustment);
+                    }
+
+                    if (_control.TakeSkyRequest() is { } sky)
+                    {
+                        city.ChangeSky(sky);
                     }
 
                     await city.StepAndPublishAsync(Send, RecordPublished, Activity, stoppingToken,
