@@ -64,6 +64,20 @@ public sealed class SimControlsTests : Bunit.BunitContext
     }
 
     [Fact]
+    public void Completed_run_is_reported_and_accepts_no_commands()
+    {
+        Services.AddSingleton(new BackendClient(new FakeHttpClientFactory(HttpStatusCode.OK, "{}")));
+
+        IRenderedComponent<SimControls> component = Render<SimControls>(parameters => parameters
+            .Add(p => p.Status, new SimControlStatusDto(Paused: false, CommsOutage: false, SpeedMultiplier: 10,
+                HeatSpikeSupported: true, CompletedAtSeconds: 2400)));
+
+        component.Markup.ShouldContain("Complete at sim second 2400");
+        component.Markup.ShouldNotContain("Running");
+        component.FindAll("button").ShouldAllBe(button => button.HasAttribute("disabled"));
+    }
+
+    [Fact]
     public async Task Failed_control_request_is_visible_to_the_operator()
     {
         Services.AddSingleton(new BackendClient(new FakeHttpClientFactory(HttpStatusCode.ServiceUnavailable, "{}")));

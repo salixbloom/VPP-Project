@@ -6,6 +6,7 @@
 // asserts anything, and Aspire's resource readiness uses the same endpoints.
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using ServiceDefaults;
 using Sim.Host;
@@ -27,10 +28,16 @@ app.MapDefaultEndpoints();
 app.MapGet("/published", (PublishLog log) => Results.Json(log.Snapshot()));
 app.MapGet("/publish-lag", (PublishLag lag) => Results.Json(lag.Snapshot()));
 
-// PLAN-phase2.md 4's dashboard controls.
-app.MapPost("/control/pause", (SimControlState control) => { control.Pause(); return Results.Ok(); });
-app.MapPost("/control/resume", (SimControlState control) => { control.Resume(); return Results.Ok(); });
-app.MapPost("/control/speed", (double multiplier, SimControlState control) =>
+// PLAN-phase2.md 4's dashboard controls. None of them can affect a run that has reached its
+// scenario's duration, so say so rather than accept a command that will never take effect.
+RouteGroupBuilder commands = app.MapGroup("/control");
+commands.AddEndpointFilter(async (context, next) =>
+    context.HttpContext.RequestServices.GetRequiredService<SimControlState>().Completed
+        ? Results.Conflict("The run is complete.")
+        : await next(context).ConfigureAwait(false));
+commands.MapPost("/pause", (SimControlState control) => { control.Pause(); return Results.Ok(); });
+commands.MapPost("/resume", (SimControlState control) => { control.Resume(); return Results.Ok(); });
+commands.MapPost("/speed", (double multiplier, SimControlState control) =>
 {
     try
     {
@@ -42,21 +49,21 @@ app.MapPost("/control/speed", (double multiplier, SimControlState control) =>
         return Results.BadRequest(exception.Message);
     }
 });
-app.MapPost("/control/comms-outage/start", (SimControlState control) => { control.StartCommsOutage(); return Results.Ok(); });
-app.MapPost("/control/comms-outage/end", (SimControlState control) => { control.EndCommsOutage(); return Results.Ok(); });
-app.MapPost("/control/heat-spike", (SimControlState control) => control.RequestHeatSpike()
+commands.MapPost("/comms-outage/start", (SimControlState control) => { control.StartCommsOutage(); return Results.Ok(); });
+commands.MapPost("/comms-outage/end", (SimControlState control) => { control.EndCommsOutage(); return Results.Ok(); });
+commands.MapPost("/heat-spike", (SimControlState control) => control.RequestHeatSpike()
     ? Results.Ok()
     : Results.BadRequest("Heat spike requires a configured city."));
-app.MapPost("/control/weather", (float deltaC, float solarMultiplier, long durationSeconds, SimControlState control) =>
+commands.MapPost("/weather", (float deltaC, float solarMultiplier, long durationSeconds, SimControlState control) =>
 {
     WeatherAdjustment adjustment = new(deltaC, solarMultiplier, durationSeconds);
     return adjustment.IsValid && control.RequestWeather(adjustment)
         ? Results.Ok()
         : Results.BadRequest("Requires a configured city, temperature delta -30 to +30 °C, sunlight factor 0 to 1, and duration 1 to 86400 seconds.");
 });
-app.MapPost("/control/weather/clear", (SimControlState control) => control.RequestWeather(WeatherAdjustment.Clear)
+commands.MapPost("/weather/clear", (SimControlState control) => control.RequestWeather(WeatherAdjustment.Clear)
     ? Results.Ok() : Results.BadRequest("Requires a configured city."));
-app.MapPost("/control/unpaced", (SimControlState control) => control.SetUnpaced()
+commands.MapPost("/unpaced", (SimControlState control) => control.SetUnpaced()
     ? Results.Ok() : Results.BadRequest("Unpaced mode requires a configured city."));
 app.MapGet("/control", (SimControlState control) => Results.Json(
     new
@@ -67,7 +74,8 @@ app.MapGet("/control", (SimControlState control) => Results.Json(
         control.HeatSpikeSupported,
         control.HeatSpikePending,
         control.HeatSpikeEndSeconds,
-        control.Weather
+        control.Weather,
+        control.CompletedAtSeconds
     }));
 
 await app.RunAsync().ConfigureAwait(false);

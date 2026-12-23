@@ -117,7 +117,19 @@ internal sealed partial class TelemetryPublisher : BackgroundService
 
         if (city?.Finished == true)
         {
-            _lifetime.StopApplication();
+            long completedAt = city.State.SimTimeSeconds;
+            _control.ReportCompleted(completedAt);
+
+            // Decision 0078: a scripted run exits when it is done. Behind the dashboard, exiting
+            // would take the control and health endpoints away from an operator still using them.
+            if (_config.GetValue<bool>("SIM_HOLD_WHEN_COMPLETE"))
+            {
+                LogHoldingCompletedRun(completedAt);
+            }
+            else
+            {
+                _lifetime.StopApplication();
+            }
         }
     }
 
@@ -492,6 +504,10 @@ internal sealed partial class TelemetryPublisher : BackgroundService
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Publishing city telemetry and meters with {Engine}. Grid ratings loaded: {HasGrid}")]
     private partial void LogCityMode(ScenarioEngine engine, bool hasGrid);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Scenario complete at sim time {SimTimeSeconds}s. Still serving status; the run will not advance further.")]
+    private partial void LogHoldingCompletedRun(long simTimeSeconds);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "MQTT publish unavailable. Retrying with {Pending} messages still pending.")]
     private partial void LogRetryPending(int pending, Exception exception);

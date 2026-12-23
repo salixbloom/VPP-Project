@@ -26,7 +26,19 @@ foreach (string serviceName in (string[])["sim-host", "vpp-ingest", "market-sim"
     string baseAddress = builder.Configuration[$"services:{serviceName}:http:0"]
         ?? throw new InvalidOperationException(
             $"Missing services:{serviceName}:http:0 - the AppHost must reference '{serviceName}'.");
-    builder.Services.AddHttpClient(serviceName, client => client.BaseAddress = new Uri(baseAddress));
+    builder.Services.AddHttpClient(serviceName, client =>
+    {
+        client.BaseAddress = new Uri(baseAddress);
+
+        // Aspire's proxy keeps accepting connections for a process that has exited, so a request
+        // to a dead Sim.Host hangs instead of failing, and the default 100 s timeout left the
+        // operator's click unanswered (decision 0078). Its endpoints only read or set in-memory
+        // state. The other two run queries that can legitimately take longer.
+        if (serviceName == "sim-host")
+        {
+            client.Timeout = TimeSpan.FromSeconds(5);
+        }
+    });
 }
 
 builder.Services.AddSingleton<BackendClient>(

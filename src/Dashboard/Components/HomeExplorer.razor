@@ -17,11 +17,13 @@
         <div class="summary-grid">
             <div><span>Homes</span><strong>@Homes.Homes.Count.ToString("N0")</strong></div>
             <div><span>Homes reporting</span><strong>@Homes.Homes.Count(home => home.NetLoadKw.HasValue).ToString("N0")</strong></div>
-            <div><span>Net load reported</span><strong>@Homes.Homes.Where(home => home.NetLoadKw.HasValue).Sum(home => (double)home.NetLoadKw!.Value).ToString("N1") kW</strong></div>
+            <div><span>Net load (@(Homes.Homes.Any(home => home.Measured) ? "last meter interval" : "live"))</span><strong>@Homes.Homes.Where(home => home.NetLoadKw.HasValue).Sum(home => (double)home.NetLoadKw!.Value).ToString("N1") kW</strong></div>
             <div><span>Under dispatch</span><strong>@Homes.Homes.Count(home => home.UnderDispatch)</strong></div>
             <div><span>Eligible homes</span><strong>@Homes.Homes.Count(home => home.Eligible)</strong></div>
             <div><span>Circuit stress</span><strong>@(Homes.Homes.Any(home => home.CircuitConstrained) ? "Constrained" : "Unconstrained")</strong></div>
         </div>
+        <h3>What this circuit is using now</h3>
+        <PowerMix Mix="Mix" />
         <div class="home-explorer-grid">
             <div>
                 <h3>Homes</h3>
@@ -71,10 +73,11 @@
                 {
                     <h3>Home @Detail.Home.HomeId</h3>
                     <p class="caption">Home snapshot at sim second @Detail.SimTimeSeconds</p>
+                    <PowerMix Mix="HomePowerFlow.Mix(Detail)" />
                     <dl class="home-detail">
                         <dt>Substation</dt><dd>@Detail.SubstationId</dd>
                         <dt>Transformer</dt><dd>@Detail.TransformerId</dd>
-                        <dt>Net load</dt><dd>@(Detail.Home.NetLoadKw?.ToString("F2") ?? "—") kW</dd>
+                        <dt>Net load (@(Detail.Home.Measured ? "meter average" : "live"))</dt><dd>@(Detail.Home.NetLoadKw?.ToString("F2") ?? "—") kW</dd>
                         <dt>Meter interval end</dt><dd>@(Detail.MeterEndSeconds?.ToString() ?? "—")</dd>
                     </dl>
                     @foreach (HomeDeviceDetailDto device in Detail.Devices)
@@ -126,6 +129,7 @@
     [Parameter] public HomeMapResponseDto? Homes { get; set; }
     [Parameter] public uint? SelectedHome { get; set; }
     [Parameter] public HomeDetailDto? Detail { get; set; }
+    [Parameter] public PowerMixDto? Mix { get; set; }
     [Parameter] public EventCallback<uint> OnHomeSelected { get; set; }
     [Parameter] public EventCallback OnClear { get; set; }
 

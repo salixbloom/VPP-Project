@@ -27,6 +27,9 @@ internal sealed class BackendClient(IHttpClientFactory httpClientFactory)
     public Task<HomeDetailDto?> GetHomeAsync(uint homeId, CancellationToken ct) =>
         GetAsync<HomeDetailDto?>("vpp-ingest", $"/homes/{homeId}", null, ct);
 
+    public Task<PowerMixDto?> GetPowerMixAsync(uint? circuitId, CancellationToken ct) =>
+        GetAsync<PowerMixDto?>("vpp-ingest", circuitId is { } id ? $"/power-mix?circuitId={id}" : "/power-mix", null, ct);
+
     public Task<IReadOnlyList<EligibilityResultDto>> GetEligibilityAsync(CancellationToken ct) =>
         GetAsync<IReadOnlyList<EligibilityResultDto>>("vpp-ingest", "/eligibility", [], ct);
 

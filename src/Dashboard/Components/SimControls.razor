@@ -10,6 +10,10 @@
         {
             <span>unknown</span>
         }
+        else if (Status.Completed)
+        {
+            <span>Complete at sim second @Status.CompletedAtSeconds</span>
+        }
         else
         {
             <span>@(Status.Paused ? "Paused" : "Running") · speed @(Status.SpeedMultiplier == 0 ? "unpaced" : $"{Status.SpeedMultiplier:F1}x")
@@ -25,20 +29,20 @@
         }
     </p>
     <div class="controls-row">
-        <button type="button" @onclick="PauseAsync" disabled="@(Status?.Paused == true || _busy)">Pause</button>
-        <button type="button" @onclick="ResumeAsync" disabled="@(Status?.Paused == false || _busy)">Resume</button>
-        <button type="button" @onclick="() => SetSpeedAsync(0.5)" disabled="@_busy">0.5x</button>
-        <button type="button" @onclick="() => SetSpeedAsync(1.0)" disabled="@_busy">1x</button>
-        <button type="button" @onclick="() => SetSpeedAsync(5.0)" disabled="@_busy">5x</button>
+        <button type="button" @onclick="PauseAsync" disabled="@(Status?.Paused == true || Locked)">Pause</button>
+        <button type="button" @onclick="ResumeAsync" disabled="@(Status?.Paused == false || Locked)">Resume</button>
+        <button type="button" @onclick="() => SetSpeedAsync(0.5)" disabled="@Locked">0.5x</button>
+        <button type="button" @onclick="() => SetSpeedAsync(1.0)" disabled="@Locked">1x</button>
+        <button type="button" @onclick="() => SetSpeedAsync(5.0)" disabled="@Locked">5x</button>
         <label for="custom-speed">Custom speed</label>
         <input id="custom-speed" type="number" min="0.1" max="100" step="0.1" @bind="_customSpeed" />
-        <button type="button" @onclick="() => SetSpeedAsync(_customSpeed)" disabled="@_busy">Set speed</button>
-        <button type="button" @onclick="UnpacedAsync" disabled="@(Status?.HeatSpikeSupported != true || _busy)">Unpaced</button>
+        <button type="button" @onclick="() => SetSpeedAsync(_customSpeed)" disabled="@Locked">Set speed</button>
+        <button type="button" @onclick="UnpacedAsync" disabled="@(Status?.HeatSpikeSupported != true || Locked)">Unpaced</button>
     </div>
     <h3>Communications</h3>
     <div class="controls-row">
-        <button type="button" @onclick="StartCommsOutageAsync" disabled="@(Status?.CommsOutage == true || _busy)">Inject comms outage</button>
-        <button type="button" @onclick="EndCommsOutageAsync" disabled="@(Status?.CommsOutage == false || _busy)">End comms outage</button>
+        <button type="button" @onclick="StartCommsOutageAsync" disabled="@(Status?.CommsOutage == true || Locked)">Inject comms outage</button>
+        <button type="button" @onclick="EndCommsOutageAsync" disabled="@(Status?.CommsOutage == false || Locked)">End comms outage</button>
     </div>
     <h3>Weather</h3>
     @if (Status?.Weather is { } weather && Status.HeatSpikeSupported)
@@ -61,9 +65,9 @@
         <input id="sunlight-factor" type="number" min="0" max="100" step="5" @bind="_sunlightPercent" />
         <label for="weather-duration">Duration (sim minutes)</label>
         <input id="weather-duration" type="number" min="1" max="1440" @bind="_durationMinutes" />
-        <button type="button" @onclick="ApplyWeatherAsync" disabled="@(Status?.HeatSpikeSupported != true || _busy)">Apply weather adjustment</button>
-        <button type="button" @onclick="HeatSpikeAsync" disabled="@(Status?.HeatSpikeSupported != true || _busy)">Inject heat spike (+8 °C, 1 h)</button>
-        <button type="button" @onclick="ClearWeatherAsync" disabled="@(Status?.HeatSpikeSupported != true || _busy)">Clear weather adjustment</button>
+        <button type="button" @onclick="ApplyWeatherAsync" disabled="@(Status?.HeatSpikeSupported != true || Locked)">Apply weather adjustment</button>
+        <button type="button" @onclick="HeatSpikeAsync" disabled="@(Status?.HeatSpikeSupported != true || Locked)">Inject heat spike (+8 °C, 1 h)</button>
+        <button type="button" @onclick="ClearWeatherAsync" disabled="@(Status?.HeatSpikeSupported != true || Locked)">Clear weather adjustment</button>
     </div>
     @if (_feedback is not null)
     {
@@ -80,6 +84,7 @@
 
     private string? _feedback;
     private bool _busy;
+    private bool Locked => _busy || Status?.Completed == true;
     private double _customSpeed = 2;
     private float _temperatureChange = 5;
     private float _sunlightPercent = 100;

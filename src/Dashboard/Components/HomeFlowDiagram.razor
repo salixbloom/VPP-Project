@@ -1,0 +1,87 @@
+@namespace Dashboard.Components
+@using System.Globalization
+@using Dashboard.Services
+
+@{ HomePowerFlow flow = HomePowerFlow.From(Detail); }
+<div class="home-flow">
+    <button type="button" @onclick="OnBack">← Circuit @Detail.Home.CircuitId</button>
+    <svg viewBox="0 0 640 640" role="img" aria-label="Live power flow at home @Detail.Home.HomeId">
+        <g>
+            <text x="320" y="34">Home @Detail.Home.HomeId</text>
+            <text class="sub" x="320" y="54">Live device readings · sim second @Detail.SimTimeSeconds</text>
+        </g>
+        @Wire(flow.Grid, 200, 142, 290, 268, "Grid", flow.Grid.IntoPanelKw is null ? "No reading" : !flow.Grid.Flowing ? "Idle" : flow.Grid.IntoPanelKw > 0 ? "Supplying" : "Receiving")
+        @Wire(flow.Vpp, 440, 142, 350, 268, "VPP", VppState(flow))
+        @for (int i = 0; i < flow.Devices.Count; i++)
+        {
+            PowerWire device = flow.Devices[i];
+            double x = 640.0 * (i + 0.5) / flow.Devices.Count;
+            double panelX = 320 + (100 * (((i + 0.5) / flow.Devices.Count) - 0.5));
+            @Wire(device, x, 498, panelX, 332, PowerKinds.Name(device.Kind) + (device.Devices > 1 ? $" ×{device.Devices}" : ""), DeviceState(device))
+        }
+        <g>
+            <rect class="panel" x="250" y="268" width="140" height="64" rx="8" />
+            <text x="320" y="295">Electric panel</text>
+            <text class="sub" x="320" y="317">@Used(flow) in use</text>
+        </g>
+        <g>
+            <text class="sub" x="320" y="600">VPP power travels over the grid line. The VPP node shows the share</text>
+            <text class="sub" x="320" y="618">of that exchange a dispatched device is responsible for.</text>
+        </g>
+    </svg>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public HomeDetailDto Detail { get; set; } = default!;
+    [Parameter] public EventCallback OnBack { get; set; }
+
+    // Wires run node -> panel, so positive (into the panel) moves the dots along the path.
+    private static RenderFragment Wire(PowerWire wire, double x, double y, double panelX, double panelY, string name, string state)
+    {
+        double middle = (y + panelY) / 2;
+        string path = $"M {N(x)} {N(y)} C {N(x)} {N(middle)}, {N(panelX)} {N(middle)}, {N(panelX)} {N(panelY)}";
+        double top = y < panelY ? y - 72 : y;
+        return @<g class="@PowerKinds.Css(wire.Kind)" data-kind="@wire.Kind">
+            <path class="wire" d="@path" />
+            @if (wire.Flowing)
+            {
+                <path class="dots @(wire.IntoPanelKw < 0 ? "reverse" : "")" d="@path" style="animation-duration:@Period(wire.IntoPanelKw!.Value)" />
+            }
+            <rect class="node" x="@N(x - 50)" y="@N(top)" width="100" height="72" rx="8" />
+            <text x="@N(x)" y="@N(top + 20)">@name</text>
+            <text class="kw" x="@N(x)" y="@N(top + 42)">@Kw(wire.IntoPanelKw)</text>
+            <text class="sub" x="@N(x)" y="@N(top + 61)">@state</text>
+        </g>;
+    }
+
+    // Stepped, because changing the duration restarts the dots' phase: small changes must not jitter.
+    private static string Period(float kw) => Math.Abs(kw) switch
+    {
+        < 0.5f => "1.8s",
+        < 1.5f => "1.2s",
+        < 4f => "0.8s",
+        < 8f => "0.5s",
+        _ => "0.35s",
+    };
+
+    private static string VppState(HomePowerFlow flow) =>
+        !flow.Enrolled ? "Not enrolled"
+        : !flow.Vpp.UnderDispatch ? "Standby"
+        : !flow.Vpp.Flowing ? "Used at home"
+        : flow.Vpp.IntoPanelKw > 0 ? "Supplying" : "Receiving";
+
+    private static string DeviceState(PowerWire wire) =>
+        wire.IntoPanelKw is null ? "No reading"
+        : !wire.Flowing ? "Idle"
+        : (wire.Kind, wire.IntoPanelKw > 0) switch
+        {
+            ("Battery", true) => "Discharging",
+            ("Battery", false) => "Charging",
+            (_, true) => "Generating",
+            _ => "Drawing",
+        };
+
+    private static string Used(HomePowerFlow flow) => Kw(flow.Devices.Sum(device => Math.Max(0, -(device.IntoPanelKw ?? 0))));
+    private static string Kw(float? kw) => kw is { } value ? Math.Abs(value).ToString("F2", CultureInfo.InvariantCulture) + " kW" : "—";
+    private static string N(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

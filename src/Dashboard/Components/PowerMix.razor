@@ -1,0 +1,33 @@
+@namespace Dashboard.Components
+@using Dashboard.Services
+
+@if (Mix is null)
+{
+    <p class="empty">Waiting for device readings…</p>
+}
+else
+{
+    PowerSlice[] used = [.. Mix.Kinds.OrderBy(row => PowerKinds.Rank(row.Kind)).Select(row =>
+        new PowerSlice(row.Kind, PowerKinds.Name(row.Kind) + (row.Kind == "Battery" ? " charging" : ""), row.DrawKw))];
+    double usedKw = used.Sum(slice => slice.Kw);
+    double solar = Mix.Kinds.Where(row => row.Kind == "SolarPv").Sum(row => row.SupplyKw);
+    double stored = Mix.Kinds.Where(row => row.Kind != "SolarPv").Sum(row => row.SupplyKw);
+    // Whatever local sources do not cover comes from the grid; any surplus goes to it.
+    double grid = usedKw - solar - stored;
+    PowerSlice[] supplied = [new("Grid", "Grid", Math.Max(0, grid)), new("SolarPv", "Solar", solar), new("Battery", "Batteries", stored)];
+    <div class="power-gauges">
+        <PowerGauge Heading="Used by" Unit="kW in use now" Slices="used" />
+        <PowerGauge Heading="Supplied by" Unit="kW supplied now" Slices="supplied" />
+    </div>
+    <p class="caption">
+        @if (grid < 0)
+        {
+            <span>Making more than it uses: @PowerGauge.Number(-grid) kW is going out to the grid.</span>
+        }
+        Live readings from @Mix.Kinds.Sum(row => row.Reporting).ToString("N0") of @Mix.Kinds.Sum(row => row.Devices).ToString("N0") devices.
+    </p>
+}
+
+@code {
+    [Parameter] public PowerMixDto? Mix { get; set; }
+}

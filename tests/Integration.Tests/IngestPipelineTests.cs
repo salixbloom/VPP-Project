@@ -58,11 +58,12 @@ public sealed class IngestPipelineTests
         TimescaleTelemetryStore telemetryStore = new(dataSource);
         TimescaleMeterStore meterStore = new(dataSource);
 
+        IngestReadiness readiness = new();
         using TelemetrySubscriber telemetrySubscriber = new(
             NullLogger<TelemetrySubscriber>.Instance, config, new IngestState(), telemetryChannel,
-            new Vpp.Fleet.FleetState(new Vpp.Fleet.DeviceRegistry()));
+            new Vpp.Fleet.FleetState(new Vpp.Fleet.DeviceRegistry()), readiness);
         using MeterSubscriber meterSubscriber = new(
-            NullLogger<MeterSubscriber>.Instance, config, meterChannel);
+            NullLogger<MeterSubscriber>.Instance, config, meterChannel, readiness: readiness);
         using TelemetryWriterService telemetryWriter = new(telemetryChannel, telemetryStore);
         using MeterWriterService meterWriter = new(meterChannel, meterStore);
 
@@ -76,6 +77,10 @@ public sealed class IngestPipelineTests
 
         try
         {
+            // StartAsync returns before the subscriptions exist, and a message published before
+            // then is not retained: it would be lost and the test would wait for it in vain.
+            await WaitUntilAsync(() => Task.FromResult(readiness.SubscriptionCount == 2), TimeSpan.FromSeconds(20));
+
             using IMqttClient publisher = new MqttClientFactory().CreateMqttClient();
             await publisher.ConnectAsync(
                 new MqttClientOptionsBuilder()

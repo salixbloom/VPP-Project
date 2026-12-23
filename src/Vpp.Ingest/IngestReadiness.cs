@@ -10,6 +10,8 @@ internal sealed class IngestReadiness : IHealthCheck
     private const int RequiredSubscriptions = 6;
     private readonly ConcurrentDictionary<string, IMqttClient> _subscribers = new(StringComparer.Ordinal);
 
+    internal int SubscriptionCount => _subscribers.Count;
+
     internal void MarkSubscribed(string topic, IMqttClient client, MqttClientSubscribeResult result)
     {
         if (result.Items.Count != 1 || result.Items.Single().ResultCode is not

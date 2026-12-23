@@ -163,6 +163,44 @@ public sealed class SimControlIntegrationTests : IClassFixture<MosquittoContaine
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Completed_scenario_stops_the_host_unless_told_to_hold(bool hold)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string scenarioPath = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(scenarioPath, """
+                {
+                  "startUtc": "2024-01-01T00:00:00Z", "durationSeconds": 3, "speed": 0,
+                  "syntheticCity": { "homeCount": 2, "circuitCount": 1, "transformersPerCircuit": 1, "homesPerTransformer": 2 }
+                }
+                """, ct);
+            IConfiguration config = StubConfig();
+            config["SIM_SCENARIO_PATH"] = scenarioPath;
+            config["SIM_HOLD_WHEN_COMPLETE"] = hold ? "true" : null;
+
+            SimControlState control = new();
+            NoOpLifetime lifetime = new();
+            PublishLag lag = new(TimeProvider.System);
+            using SimulationMetrics metrics = new(lag);
+            using TelemetryPublisher publisher = new(
+                NullLogger<TelemetryPublisher>.Instance, config, new PublishLog(), lag, metrics, lifetime, control);
+
+            await publisher.StartAsync(ct);
+            await publisher.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(30), ct);
+
+            control.CompletedAtSeconds.ShouldBe(3);
+            lifetime.Stopped.ShouldBe(!hold);
+        }
+        finally
+        {
+            File.Delete(scenarioPath);
+        }
+    }
+
     private sealed class NoOpLifetime : IHostApplicationLifetime
     {
         public CancellationToken ApplicationStarted => CancellationToken.None;
@@ -171,8 +209,8 @@ public sealed class SimControlIntegrationTests : IClassFixture<MosquittoContaine
 
         public CancellationToken ApplicationStopped => CancellationToken.None;
 
-        public void StopApplication()
-        {
-        }
+        public bool Stopped { get; private set; }
+
+        public void StopApplication() => Stopped = true;
     }
 }

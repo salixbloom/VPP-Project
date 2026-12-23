@@ -64,7 +64,7 @@ internal sealed class MapBroadcastService(
                 HomeMapRowDto home = homes[rank];
                 (float x, float y) = layout.PositionOf(home.CircuitId, circuitRank, circuits.Length, rank, homes.Length);
                 points.Add(new HomePoint(home.HomeId, home.CircuitId, x, y, home.NetLoadKw,
-                    home.CircuitConstrained, home.Eligible, home.UnderDispatch, home.Measured));
+                    home.CircuitConstrained, home.Eligible, home.UnderDispatch, home.Measured, home.LiveKw));
             }
         }
 

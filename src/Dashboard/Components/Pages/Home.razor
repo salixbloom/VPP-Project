@@ -6,9 +6,17 @@
 @inject BackendClient Backend
 
 <div class="dashboard-workspace @(_selection.CircuitId.HasValue && _activeTab == FleetTab ? "exploring" : "") @(_activeTab is EventsTab or ForecastTab or MoneyTab ? "analysis-view" : "")">
-<MapView @ref="_map" OnSelection="SelectMapAsync" />
+<MapView @ref="_map" OnSelection="SelectMapAsync" OnBack="LeaveHomeAsync"
+         Home="@(_activeTab == FleetTab && _homeDetail?.Home.HomeId == _selection.HomeId ? _homeDetail : null)" />
 
 <div class="dashboard-panel">
+@if (_control is { Completed: true } completed)
+{
+    <p id="run-complete" class="notice" role="status">
+        Run complete at sim second @completed.CompletedAtSeconds, the end of the scenario. The views show its final
+        state and Replay still works. To run again, restart the AppHost; for a longer run, raise the scenario's durationSeconds.
+    </p>
+}
 <nav class="tabs" role="tablist" aria-label="Dashboard views" data-interactive="@_interactive.ToString().ToLowerInvariant()">
     @foreach (string tab in TabNames)
     {
@@ -26,10 +34,14 @@
             if (_selection.CircuitId is { } circuit)
             {
                 <HomeExplorer CircuitId="circuit" Homes="_circuitHomes" SelectedHome="_selection.HomeId"
-                              Detail="_homeDetail" OnHomeSelected="SelectHomeAsync" OnClear="ClearSelectionAsync" />
+                              Detail="_homeDetail" Mix="_mix" OnHomeSelected="SelectHomeAsync" OnClear="ClearSelectionAsync" />
             }
             else
             {
+                <section class="view" aria-label="City power use">
+                    <h2>City power use</h2>
+                    <PowerMix Mix="_mix" />
+                </section>
                 <FleetView Devices="_fleet" Pools="_pools" Eligibility="_eligibility" Utility="_utility" />
             }
             break;
@@ -75,6 +87,7 @@
     private MapSelection _selection = new(null, null);
     private HomeMapResponseDto? _circuitHomes;
     private HomeDetailDto? _homeDetail;
+    private PowerMixDto? _mix;
 
     private IReadOnlyList<DeviceSnapshotDto> _fleet = [];
     private IReadOnlyList<PoolDto> _pools = [];
@@ -94,6 +107,7 @@
     private SimControlStatusDto? _control;
 
     private readonly PeriodicTimer _timer = new(TimeSpan.FromSeconds(1));
+    private readonly PeriodicTimer _controlTimer = new(TimeSpan.FromSeconds(1));
     private readonly CancellationTokenSource _cts = new();
     private Task? _pollTask;
 
@@ -102,23 +116,25 @@
         if (firstRender)
         {
             _interactive = true;
-            _pollTask = PollLoopAsync();
+            // Separate loops, so an unreachable Sim.Host cannot hold up the other backends' views.
+            _pollTask = Task.WhenAll(
+                PollLoopAsync(_timer, RefreshAsync), PollLoopAsync(_controlTimer, RefreshControlAsync));
             StateHasChanged();
         }
     }
 
-    private async Task PollLoopAsync()
+    private async Task PollLoopAsync(PeriodicTimer timer, Func<Task> refresh)
     {
         do
         {
             await InvokeAsync(async () =>
             {
-                await RefreshAsync();
+                await refresh();
                 StateHasChanged();
             });
         }
         while (!_cts.IsCancellationRequested
-            && await _timer.WaitForNextTickAsync(_cts.Token).ConfigureAwait(false));
+            && await timer.WaitForNextTickAsync(_cts.Token).ConfigureAwait(false));
     }
 
     private async Task RefreshAsync()
@@ -131,6 +147,12 @@
                 {
                     await RefreshExplorerAsync(ct);
                     break;
+                }
+
+                PowerMixDto? cityMix = await Backend.GetPowerMixAsync(null, ct);
+                if (_selection.CircuitId is null)
+                {
+                    _mix = cityMix;
                 }
 
                 _fleet = await Backend.GetFleetAsync(ct);
@@ -155,9 +177,6 @@
                 UpdateIngestRate(_ingestStats);
                 _publishStats = await Backend.GetPublishStatsAsync(ct);
                 _publishLag = await Backend.GetPublishLagAsync(ct);
-                break;
-            case ControlsTab:
-                await RefreshControlAsync();
                 break;
         }
     }
@@ -194,6 +213,7 @@
         if (_selection.CircuitId != selection.CircuitId)
         {
             _circuitHomes = null;
+            _mix = null;
         }
 
         if (_selection.HomeId != selection.HomeId)
@@ -217,6 +237,17 @@
         await SelectMapAsync(selection);
     }
 
+    private async Task LeaveHomeAsync()
+    {
+        MapSelection circuit = _selection with { HomeId = null };
+        if (_map is not null)
+        {
+            await _map.FocusAsync(circuit);
+        }
+
+        await SelectMapAsync(circuit);
+    }
+
     private async Task ClearSelectionAsync()
     {
         MapSelection cleared = new(null, null);
@@ -232,10 +263,12 @@
     {
         MapSelection selected = _selection;
         HomeMapResponseDto? homes = await Backend.GetCircuitHomesAsync(selected.CircuitId!.Value, ct);
+        PowerMixDto? mix = await Backend.GetPowerMixAsync(selected.CircuitId, ct);
         HomeDetailDto? detail = selected.HomeId is { } home ? await Backend.GetHomeAsync(home, ct) : null;
         if (_selection == selected)
         {
             _circuitHomes = homes;
+            _mix = mix;
             _homeDetail = detail;
         }
     }
@@ -267,6 +300,7 @@
     {
         await _cts.CancelAsync();
         _timer.Dispose();
+        _controlTimer.Dispose();
         if (_pollTask is not null)
         {
             try

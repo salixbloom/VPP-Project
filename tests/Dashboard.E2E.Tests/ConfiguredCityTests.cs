@@ -160,6 +160,9 @@ public sealed class ConfiguredCityTests(ConfiguredCityFixture city, BrowserFixtu
             await circuit.SelectOptionAsync(circuitId);
             ILocator fleet = page.Locator("section[aria-label=Fleet]");
             await Expect(fleet.GetByRole(AriaRole.Heading, new() { Name = $"Circuit {circuitId}", Exact = true })).ToBeVisibleAsync();
+            // Every home draws at least its base load, so the sector must be rippling.
+            await page.WaitForFunctionAsync("() => window.__fleetMapRippleCountForTest() > 0", null, new() { Timeout = 60_000 });
+            await Expect(fleet.Locator(".power-mix .slice").First).ToBeAttachedAsync(new() { Timeout = 60_000 });
             ILocator rows = fleet.Locator("tr[data-home-id]");
             await Expect(rows.First).ToBeVisibleAsync(new() { Timeout = 60_000 });
             string firstId = await rows.First.GetAttributeAsync("data-home-id") ?? throw new InvalidOperationException("No first home.");
@@ -169,6 +172,12 @@ public sealed class ConfiguredCityTests(ConfiguredCityFixture city, BrowserFixtu
             await page.Locator("#fleet-map").ClickAsync(new() { Position = new Position { X = coordinates[0], Y = coordinates[1] } });
             await Expect(fleet.Locator("tr.selected-home")).ToHaveAttributeAsync("data-home-id", firstId);
             await Expect(fleet).ToContainTextAsync("Transformer", new() { Timeout = 60_000 });
+            ILocator flow = page.Locator(".home-flow");
+            await Expect(flow).ToContainTextAsync("Electric panel", new() { Timeout = 60_000 });
+            await Expect(flow.Locator(".kind-BaseLoad .dots")).ToHaveCountAsync(1);
+            await flow.GetByRole(AriaRole.Button).ClickAsync();
+            await Expect(flow).ToHaveCountAsync(0);
+            await Expect(page.Locator("#fleet-map")).ToHaveAttributeAsync("data-selected-home", "");
             string secondId = await rows.Nth(1).GetAttributeAsync("data-home-id") ?? throw new InvalidOperationException("No second home.");
             await rows.Nth(1).GetByRole(AriaRole.Button).ClickAsync();
             await Expect(fleet.Locator("tr.selected-home")).ToHaveAttributeAsync("data-home-id", secondId);
