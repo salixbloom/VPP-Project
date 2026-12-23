@@ -17,6 +17,7 @@ internal sealed class SimControlState
     private double _speedMultiplier = 1.0;
     private volatile bool _heatSpikeSupported;
     private WeatherAdjustment? _weatherRequest;
+    private long _completedAtSeconds = -1;
     private volatile LiveWeatherStatus _weather = new(0, null, null, -1, 0, 1);
 
     /// <summary>While true, the publish loop stops advancing entirely - the sim's own clock stands still.</summary>
@@ -35,6 +36,11 @@ internal sealed class SimControlState
     public long HeatSpikeEndSeconds => _weather.EndSeconds;
     public LiveWeatherStatus Weather => _weather;
 
+    /// <summary>The sim second at which the scenario reached its duration, or -1 while the run can still advance.</summary>
+    public long CompletedAtSeconds => Volatile.Read(ref _completedAtSeconds);
+    public bool Completed => CompletedAtSeconds >= 0;
+
+    internal void ReportCompleted(long simTimeSeconds) => Volatile.Write(ref _completedAtSeconds, simTimeSeconds);
     internal void InitializeSpeed(double speed) => Volatile.Write(ref _speedMultiplier, speed);
     internal void EnableHeatSpike() => _heatSpikeSupported = true;
     internal WeatherAdjustment? TakeWeatherRequest() => Interlocked.Exchange(ref _weatherRequest, null);

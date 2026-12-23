@@ -90,6 +90,9 @@ var simHost = builder.AddDotnetProject("sim-host", SimHostProject)
     .WithHttpHealthCheck(HealthPath)
     .WithEnvironment("MQTT_BROKER_HOST", mqtt.Property(EndpointProperty.Host))
     .WithEnvironment("MQTT_BROKER_PORT", mqtt.Property(EndpointProperty.Port))
+    // The dashboard outlives the scenario, so its controls and health views need this host to as
+    // well (decision 0078).
+    .WithEnvironment("SIM_HOLD_WHEN_COMPLETE", "true")
     .WaitFor(mosquitto);
 
 foreach (string key in new[] { "SIM_SCENARIO_PATH", "SIM_CITY_PATH", "SIM_GRID_PATH" })

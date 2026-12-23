@@ -5,6 +5,10 @@ The host runs the requested number of simulated seconds, publishes telemetry, me
 and the completed time on sim/clock, and stops after the final output is acknowledged. An unset
 scenario path leaves the existing SIM_CITY_PATH and stub modes available.
 
+Set SIM_HOLD_WHEN_COMPLETE=true to keep the host serving its status endpoints after the run
+completes. AppHost sets this so the dashboard stays usable. The run itself does not advance
+past durationSeconds, and control commands return 409 from then on.
+
 ~~~powershell
 $env:SIM_SCENARIO_PATH = (Resolve-Path -LiteralPath scenario.json).Path
 dotnet run --project src/Sim.Host

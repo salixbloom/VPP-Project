@@ -58,6 +58,15 @@ body {
   }
 }
 
+.notice {
+  margin: 0;
+  padding: 0.6rem 1rem;
+  background: #1d1f26;
+  border: 1px solid #4ea1ff;
+  border-radius: 6px;
+  font-size: 0.9rem;
+}
+
 .tabs {
   display: flex;
   flex-wrap: wrap;

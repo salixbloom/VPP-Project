@@ -108,6 +108,10 @@ completed calls using synthetic test rates of $300/MW-day and $0.01/kW of delive
 with an 80% customer share. These rates are scenario assumptions. No market-price data feed
 is required. See [decision 0076](docs/decisions/0076-live-dashboard-views.md).
 
+At simulated second 2,400 the run is complete. The dashboard says so, disables the simulation
+controls and keeps the final state and Replay available. Restart the script to run again, or raise
+`durationSeconds` in `scenarios/dashboard-test-1k.json` for a longer run.
+
 `SIM_CITY_PATH` with an optional `SIM_GRID_PATH` also selects a loaded city. A configured
 city supports unpaced execution, one-hour +8 °C heat spikes, and temporary weather changes.
 Set a temperature offset, sunlight percentage, and duration in simulated minutes. Clear the

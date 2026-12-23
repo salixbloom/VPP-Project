@@ -9,6 +9,13 @@
 <MapView @ref="_map" OnSelection="SelectMapAsync" />
 
 <div class="dashboard-panel">
+@if (_control is { Completed: true } completed)
+{
+    <p id="run-complete" class="notice" role="status">
+        Run complete at sim second @completed.CompletedAtSeconds, the end of the scenario. The views show its final
+        state and Replay still works. To run again, restart the AppHost; for a longer run, raise the scenario's durationSeconds.
+    </p>
+}
 <nav class="tabs" role="tablist" aria-label="Dashboard views" data-interactive="@_interactive.ToString().ToLowerInvariant()">
     @foreach (string tab in TabNames)
     {
@@ -94,6 +101,7 @@
     private SimControlStatusDto? _control;
 
     private readonly PeriodicTimer _timer = new(TimeSpan.FromSeconds(1));
+    private readonly PeriodicTimer _controlTimer = new(TimeSpan.FromSeconds(1));
     private readonly CancellationTokenSource _cts = new();
     private Task? _pollTask;
 
@@ -102,23 +110,25 @@
         if (firstRender)
         {
             _interactive = true;
-            _pollTask = PollLoopAsync();
+            // Separate loops, so an unreachable Sim.Host cannot hold up the other backends' views.
+            _pollTask = Task.WhenAll(
+                PollLoopAsync(_timer, RefreshAsync), PollLoopAsync(_controlTimer, RefreshControlAsync));
             StateHasChanged();
         }
     }
 
-    private async Task PollLoopAsync()
+    private async Task PollLoopAsync(PeriodicTimer timer, Func<Task> refresh)
     {
         do
         {
             await InvokeAsync(async () =>
             {
-                await RefreshAsync();
+                await refresh();
                 StateHasChanged();
             });
         }
         while (!_cts.IsCancellationRequested
-            && await _timer.WaitForNextTickAsync(_cts.Token).ConfigureAwait(false));
+            && await timer.WaitForNextTickAsync(_cts.Token).ConfigureAwait(false));
     }
 
     private async Task RefreshAsync()
@@ -155,9 +165,6 @@
                 UpdateIngestRate(_ingestStats);
                 _publishStats = await Backend.GetPublishStatsAsync(ct);
                 _publishLag = await Backend.GetPublishLagAsync(ct);
-                break;
-            case ControlsTab:
-                await RefreshControlAsync();
                 break;
         }
     }
@@ -267,6 +274,7 @@
     {
         await _cts.CancelAsync();
         _timer.Dispose();
+        _controlTimer.Dispose();
         if (_pollTask is not null)
         {
             try

@@ -26,6 +26,19 @@ public sealed class SimControlStateTests
     }
 
     [Fact]
+    public void A_run_is_complete_only_once_its_final_sim_second_is_reported()
+    {
+        SimControlState control = new();
+        control.Completed.ShouldBeFalse();
+        control.CompletedAtSeconds.ShouldBe(-1);
+
+        control.ReportCompleted(2400);
+
+        control.Completed.ShouldBeTrue();
+        control.CompletedAtSeconds.ShouldBe(2400);
+    }
+
+    [Fact]
     public void Starts_running_at_normal_speed_with_no_outage()
     {
         SimControlState control = new();
