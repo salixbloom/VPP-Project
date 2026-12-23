@@ -8,7 +8,7 @@
     <svg viewBox="0 0 640 640" role="img" aria-label="Live power flow at home @Detail.Home.HomeId">
         <g>
             <text x="320" y="34">Home @Detail.Home.HomeId</text>
-            <text class="sub" x="320" y="54">Live device readings · sim second @Detail.SimTimeSeconds</text>
+            <text class="sub" x="320" y="54">Live device readings · @((Clock ?? SimClock.None).At(Detail.SimTimeSeconds))</text>
         </g>
         @Wire(flow.Grid, 200, 142, 290, 268, "Grid", flow.Grid.IntoPanelKw is null ? "No reading" : !flow.Grid.Flowing ? "Idle" : flow.Grid.IntoPanelKw > 0 ? "Supplying" : "Receiving")
         @Wire(flow.Vpp, 440, 142, 350, 268, "VPP", VppState(flow))
@@ -33,6 +33,7 @@
 
 @code {
     [Parameter, EditorRequired] public HomeDetailDto Detail { get; set; } = default!;
+    [CascadingParameter] public SimClock? Clock { get; set; }
     [Parameter] public EventCallback OnBack { get; set; }
 
     // Wires run node -> panel, so positive (into the panel) moves the dots along the path.

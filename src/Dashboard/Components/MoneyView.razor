@@ -40,11 +40,11 @@
         <h3>Event settlements</h3>
         <div class="table-scroll">
         <table>
-            <thead><tr><th>Interval start (sim s)</th><th>Devices</th><th>Revenue</th><th>Penalties</th><th>Net</th></tr></thead>
+            <thead><tr><th>Call</th><th>Devices</th><th>Revenue</th><th>Penalties</th><th>Net</th></tr></thead>
             <tbody>
                 @foreach (var group in Entries.GroupBy(e => e.IntervalStartSeconds).OrderByDescending(g => g.Key))
                 {
-                    <tr><td>@group.Key</td><td>@group.Select(e => e.DeviceId).Distinct().Count()</td>
+                    <tr><td>@At(group.Key)</td><td>@group.Select(e => e.DeviceId).Distinct().Count()</td>
                         <td>$@group.Where(e => !e.Service.StartsWith("CapacityPenalty", StringComparison.Ordinal)).Sum(e => e.TotalUsd).ToString("F2")</td>
                         <td>$@((-group.Where(e => e.Service.StartsWith("CapacityPenalty", StringComparison.Ordinal)).Sum(e => e.TotalUsd)).ToString("F2"))</td>
                         <td>$@group.Sum(e => e.TotalUsd).ToString("F2")</td></tr>
@@ -59,14 +59,14 @@
                 <option value="">All events</option>
                 @foreach (long interval in Entries.Select(e => e.IntervalStartSeconds).Distinct().OrderByDescending(t => t))
                 {
-                    <option value="@interval">Sim second @interval</option>
+                    <option value="@interval">@At(interval)</option>
                 }
             </select>
         </div>
         <div class="table-scroll">
         <table>
             <thead>
-                <tr><th>Device</th><th>Service</th><th>Interval start</th><th>Customer</th><th>VPP</th><th>Total</th></tr>
+                <tr><th>Device</th><th>Service</th><th>Call</th><th>Customer</th><th>VPP</th><th>Total</th></tr>
             </thead>
             <tbody>
                 @foreach (LedgerEntryDto entry in matching.Skip(start).Take(PageSize))
@@ -74,7 +74,7 @@
                     <tr>
                         <td>@entry.DeviceId</td>
                         <td>@entry.Service</td>
-                        <td>@entry.IntervalStartSeconds</td>
+                        <td>@At(entry.IntervalStartSeconds)</td>
                         <td>$@entry.CustomerShareUsd.ToString("F4")</td>
                         <td>$@entry.VppShareUsd.ToString("F4")</td>
                         <td>$@entry.TotalUsd.ToString("F4")</td>
@@ -101,7 +101,9 @@
     [Parameter, EditorRequired]
     public IReadOnlyList<LedgerEntryDto> Entries { get; set; } = [];
     [Parameter] public CapacitySettlementStatusDto? Status { get; set; }
+    [CascadingParameter] public SimClock? Clock { get; set; }
     private const int PageSize = 30;
+    private string At(long time) => (Clock ?? SimClock.None).At(time);
     private int _page;
     private string _interval = "";
     private void ResetPage() => _page = 0;

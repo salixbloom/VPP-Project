@@ -100,6 +100,7 @@ internal sealed partial class TelemetryPublisher : BackgroundService
         {
             city.Metrics = _metrics;
             _control.InitializeSpeed(city.DefaultSpeed);
+            _control.InitializeCalendar(city.LocalStart);
             if (city.SupportsHeatSpike)
             {
                 _control.EnableHeatSpike();

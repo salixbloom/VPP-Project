@@ -77,6 +77,7 @@ contributor would otherwise have to reverse-engineer from config files.
 | [0078](0078-completed-run-holds-sim-host.md) | A completed run holds Sim.Host open behind the dashboard |
 | [0079](0079-live-power-flow-views.md) | Live power flow in the sector and home views |
 | [0080](0080-household-daily-cycles.md) | Lights, thermostats and hot water follow the time of day and weather |
+| [0081](0081-operator-overview.md) | The dashboard opens on what an operator needs first |
 
 ## Adding a record
 

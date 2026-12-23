@@ -1,0 +1,78 @@
+@namespace Dashboard.Components
+@using System.Globalization
+@using Dashboard.Services
+
+<header class="status-bar" aria-label="City status">
+    <h1>Spokane VPP</h1>
+    @{
+        DateTime? local = Clock?.Local(Now);
+        LiveEventDto[] active = [.. VppCalls.Ordered(City.Events).Where(call => call.IsActive())];
+        LiveEventDto? next = VppCalls.Ordered(City.Events).FirstOrDefault(call => call.IsUpcoming());
+    }
+    <div class="bar-item" data-bar="time">
+        <span class="bar-icon" aria-hidden="true">@(local is null ? "◷" : local.Value.Hour is >= 6 and < 20 ? "☀" : "☾")</span>
+        <div>
+            <strong>@(local?.ToString("ddd h:mm tt", CultureInfo.InvariantCulture) ?? $"{Now:N0} s")</strong>
+            <span>@Pace</span>
+        </div>
+    </div>
+    @if (Control?.Weather?.OutdoorC is { } outdoor)
+    {
+        <div class="bar-item" data-bar="weather">
+            <div>
+                <strong>@Fahrenheit(outdoor) °F</strong>
+                <span>Outdoors · @outdoor.ToString("F0", CultureInfo.InvariantCulture) °C</span>
+            </div>
+        </div>
+    }
+    <div class="bar-item" data-bar="vpp">
+        <span class="bar-dot @(active.Length > 0 ? "active" : "")" aria-hidden="true"></span>
+        <div>
+            @if (active.Length > 0)
+            {
+                <strong>VPP supplying @SupplyKw.ToString("N0") of @active.Sum(call => call.TargetKw).ToString("N0") kW</strong>
+                <span>@SimClock.Length(active.Max(call => call.EndSeconds()) - Now) left</span>
+            }
+            else
+            {
+                <strong>VPP on standby</strong>
+                <span>@(next is null ? "No calls scheduled" : $"Next call {(Clock ?? SimClock.None).At(next.TriggerSimTimeSeconds)}")</span>
+            }
+        </div>
+    </div>
+    <div class="bar-item bar-health @(Connecting ? "" : Problems.Count > 0 ? "bad" : "good")" data-bar="health" role="status">
+        <span class="bar-icon" aria-hidden="true">@(Connecting ? "…" : Problems.Count > 0 ? "⚠" : "✓")</span>
+        <div>
+            <strong>@(Connecting ? "Connecting" : Problems.Count > 0 ? Problems[0] : "All good")</strong>
+            @if (Problems.Count > 1)
+            {
+                <details><summary>@(Problems.Count - 1) more</summary>
+                    <ul>@foreach (string problem in Problems.Skip(1)) { <li>@problem</li> }</ul>
+                </details>
+            }
+        </div>
+    </div>
+</header>
+
+@code {
+    [Parameter, EditorRequired] public CityState City { get; set; } = CityState.Empty;
+    [Parameter] public SimControlStatusDto? Control { get; set; }
+    [Parameter] public IReadOnlyList<string> Problems { get; set; } = [];
+    [Parameter] public bool Connecting { get; set; }
+    [CascadingParameter] public SimClock? Clock { get; set; }
+
+    private long Now => City.Mix?.SimTimeSeconds ?? 0;
+    private double SupplyKw => City.Mix?.Kinds.Sum(row => row.VppSupplyKw) ?? 0;
+
+    private string Pace => Control switch
+    {
+        null => "Speed unknown",
+        { Completed: true } => "Run complete",
+        { Paused: true } => "Paused",
+        { SpeedMultiplier: 0 } => "Running as fast as possible",
+        _ => $"Running · {Control.SpeedMultiplier.ToString("0.#", CultureInfo.InvariantCulture)}×",
+    };
+
+    private static string Fahrenheit(float celsius) =>
+        ((celsius * 9 / 5) + 32).ToString("F0", CultureInfo.InvariantCulture);
+}

@@ -20,7 +20,8 @@ internal sealed record HomeDetailResponse(long SimTimeSeconds, uint TransformerI
 internal sealed record PowerMixRow(string Kind, double DrawKw, double SupplyKw, int Devices, int Reporting,
     double VppSupplyKw = 0, int UnderDispatch = 0, int Enrolled = 0);
 
-internal sealed record PowerMixResponse(long SimTimeSeconds, IReadOnlyList<PowerMixRow> Kinds);
+internal sealed record PowerMixResponse(long SimTimeSeconds, IReadOnlyList<PowerMixRow> Kinds,
+    double EnrolledStoredKwh, double EnrolledCapacityKwh, IReadOnlyList<uint> ConstrainedCircuits);
 
 internal static class HomeMapProjection
 {
@@ -29,13 +30,16 @@ internal static class HomeMapProjection
     /// <see cref="HomeMapRow.NetLoadKw"/> this never uses the meter, whose intervals are five
     /// minutes old at worst and cannot be split by device.
     /// </summary>
-    internal static PowerMixResponse Mix(DeviceRegistry registry, FleetState fleet, long now, uint? circuitId = null)
+    internal static PowerMixResponse Mix(DeviceRegistry registry, FleetState fleet,
+        CircuitConstraintTracker constraints, long now, uint? circuitId = null)
     {
         RegistrySnapshot roster = registry.Snapshot();
         IEnumerable<DeviceInfo> devices = circuitId.HasValue
             ? roster.HomesByCircuit[circuitId.Value].SelectMany(home => roster.DevicesByHome[home.HomeId])
             : roster.Devices.Values;
         SortedDictionary<DeviceKind, PowerMixRow> kinds = [];
+        double stored = 0;
+        double capacity = 0;
         foreach (DeviceInfo device in devices)
         {
             PowerMixRow row = kinds.TryGetValue(device.Kind, out PowerMixRow? existing)
@@ -43,6 +47,12 @@ internal static class HomeMapProjection
             DeviceSnapshot? reading = LiveReading(fleet, device.DeviceId, now);
             float? kw = reading?.LastPowerKw;
             bool dispatched = reading?.UnderDispatch ?? false;
+            if (reading is not null && device is { Kind: DeviceKind.Battery, Enrolled: true })
+            {
+                stored += reading.LastStateOfChargeFraction * device.CapacityKwh;
+                capacity += device.CapacityKwh;
+            }
+
             kinds[device.Kind] = row with
             {
                 DrawKw = row.DrawKw + Math.Max(0, kw ?? 0),
@@ -55,11 +65,12 @@ internal static class HomeMapProjection
             };
         }
 
-        return new PowerMixResponse(now, [.. kinds.Values]);
+        IEnumerable<uint> circuits = circuitId.HasValue ? [circuitId.Value] : roster.HomesByCircuit.Select(circuit => circuit.Key).Order();
+        return new PowerMixResponse(now, [.. kinds.Values], stored, capacity, [.. circuits.Where(constraints.IsConstrained)]);
     }
 
     private static DeviceSnapshot? LiveReading(FleetState fleet, uint deviceId, long now) =>
-        fleet.Snapshot(deviceId, now) is { Confidence: > 0 } reading && reading.LastSimTimeSeconds <= now ? reading : null;
+        fleet.Snapshot(deviceId, now) is { Confidence: > 0 } reading && !reading.IsFromAnotherRun(now) ? reading : null;
 
     internal static HomeMapResponse Build(DeviceRegistry registry, FleetState fleet, HomeMapState meters,
         CircuitConstraintTracker constraints, RulesProfile profile, long now, uint? circuitId = null)
@@ -89,7 +100,7 @@ internal static class HomeMapProjection
         foreach (DeviceInfo device in devices.OrderBy(device => device.DeviceId))
         {
             DeviceSnapshot? reading = fleet.Snapshot(device.DeviceId, now);
-            if (reading?.LastSimTimeSeconds > now)
+            if (reading?.IsFromAnotherRun(now) == true)
             {
                 reading = null;
             }

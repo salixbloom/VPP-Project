@@ -1,0 +1,67 @@
+@namespace Dashboard.Components
+@using System.Globalization
+@using Dashboard.Services
+
+@{
+    SimClock clock = Clock ?? SimClock.None;
+    LiveEventDto[] calls = VppCalls.Ordered(City.Events);
+    LiveEventDto[] active = [.. calls.Where(call => call.IsActive())];
+    LiveEventDto? next = calls.FirstOrDefault(call => call.IsUpcoming());
+    long now = City.Mix?.SimTimeSeconds ?? 0;
+    double supply = City.Mix?.Kinds.Sum(row => row.VppSupplyKw) ?? 0;
+    double target = active.Sum(call => (double)call.TargetKw);
+    PowerMixRowDto? batteries = City.Mix?.Kinds.FirstOrDefault(row => row.Kind == "Battery");
+    double share = target > 0 ? Math.Clamp(supply / target * 100, 0, 100) : 0;
+}
+<section class="view vpp-card @(active.Length > 0 ? "live" : "")" aria-label="VPP now">
+    <svg viewBox="0 0 220 126" role="img" aria-label="@(active.Length > 0 ? $"VPP supplying {supply:F0} of {target:F0} kW" : "VPP on standby")">
+        <path class="track" d="@Arc" />
+        @if (active.Length > 0)
+        {
+            <path class="fill" d="@Arc" pathLength="100" stroke-dasharray="@N(share) 200" />
+            <path class="pulse" d="@Arc" pathLength="100" stroke-dasharray="1.5 6" />
+        }
+        <g>
+            <text class="total" x="110" y="98">@(active.Length > 0 ? supply.ToString("N0", CultureInfo.InvariantCulture) : "0")</text>
+            <text class="unit" x="110" y="118">@(active.Length > 0 ? $"of {target.ToString("N0", CultureInfo.InvariantCulture)} kW target" : "kW · standby")</text>
+        </g>
+    </svg>
+    <div>
+        @if (active.Length > 0)
+        {
+            long start = active.Min(call => call.TriggerSimTimeSeconds);
+            long end = active.Max(call => call.EndSeconds());
+            <h2>VPP call in progress</h2>
+            <p>@Circuits(active) · until @clock.At(end)</p>
+            <div class="meter" role="img" aria-label="@SimClock.Length(end - now) left"><div style="width:@N(Math.Clamp((now - start) * 100.0 / (end - start), 0, 100))%"></div></div>
+            <p class="caption">@SimClock.Length(end - now) left · @((batteries?.UnderDispatch ?? 0).ToString("N0")) of @((batteries?.Enrolled ?? 0).ToString("N0")) enrolled batteries working</p>
+        }
+        else if (next is not null)
+        {
+            <h2>VPP on standby</h2>
+            <p>Next call <strong>@clock.At(next.TriggerSimTimeSeconds)</strong> · circuit @next.CircuitId · @next.TargetKw.ToString("N0") kW</p>
+            <p class="caption">In @SimClock.Length(next.TriggerSimTimeSeconds - now) · @((batteries?.Enrolled ?? 0).ToString("N0")) enrolled batteries ready to be called</p>
+        }
+        else
+        {
+            <h2>VPP on standby</h2>
+            <p>@(calls.Length > 0 ? "No more calls are scheduled." : "No calls are scheduled for this run.")</p>
+            <p class="caption">@((batteries?.Enrolled ?? 0).ToString("N0")) enrolled batteries.</p>
+        }
+    </div>
+</section>
+
+@code {
+    private const string Arc = "M 20 110 A 90 90 0 0 1 200 110";
+
+    [Parameter, EditorRequired] public CityState City { get; set; } = CityState.Empty;
+    [CascadingParameter] public SimClock? Clock { get; set; }
+
+    private static string Circuits(LiveEventDto[] calls)
+    {
+        uint[] ids = [.. calls.Select(call => call.CircuitId).Distinct().Order()];
+        return ids.Length > 3 ? $"{ids.Length} circuits" : (ids.Length == 1 ? "Circuit " : "Circuits ") + string.Join(", ", ids);
+    }
+
+    private static string N(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

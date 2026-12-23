@@ -13,7 +13,7 @@
     }
     else
     {
-        <p class="caption">Circuit snapshot at sim second @Homes.SimTimeSeconds</p>
+        <p class="caption">Circuit at @At(Homes.SimTimeSeconds)</p>
         <div class="summary-grid">
             <div><span>Homes</span><strong>@Homes.Homes.Count.ToString("N0")</strong></div>
             <div><span>Homes reporting</span><strong>@Homes.Homes.Count(home => home.NetLoadKw.HasValue).ToString("N0")</strong></div>
@@ -72,13 +72,13 @@
                 else
                 {
                     <h3>Home @Detail.Home.HomeId</h3>
-                    <p class="caption">Home snapshot at sim second @Detail.SimTimeSeconds</p>
+                    <p class="caption">Home at @At(Detail.SimTimeSeconds)</p>
                     <PowerMix Mix="HomePowerFlow.Mix(Detail)" />
                     <dl class="home-detail">
                         <dt>Substation</dt><dd>@Detail.SubstationId</dd>
                         <dt>Transformer</dt><dd>@Detail.TransformerId</dd>
                         <dt>Net load (@(Detail.Home.Measured ? "meter average" : "live"))</dt><dd>@(Detail.Home.NetLoadKw?.ToString("F2") ?? "—") kW</dd>
-                        <dt>Meter interval end</dt><dd>@(Detail.MeterEndSeconds?.ToString() ?? "—")</dd>
+                        <dt>Meter interval end</dt><dd>@(Detail.MeterEndSeconds is { } end ? At(end) : "—")</dd>
                     </dl>
                     @foreach (HomeDeviceDetailDto device in Detail.Devices)
                     {
@@ -97,7 +97,7 @@
                                 {
                                     <dt>Temperature</dt><dd>@(device.Reading?.LastTemperatureC.ToString("F1") ?? "—") °C</dd>
                                 }
-                                <dt>Last reading</dt><dd>@(device.Reading?.LastSimTimeSeconds.ToString() ?? "—") s</dd>
+                                <dt>Last reading</dt><dd>@(device.Reading is { } last ? At(last.LastSimTimeSeconds) : "—")</dd>
                                 <dt>Confidence</dt><dd>@(device.Reading?.Confidence.ToString("P0") ?? "—")</dd>
                                 <dt>Dispatch</dt><dd>@(device.Reading is null ? "—" : device.Reading.UnderDispatch ? "Active" : "Idle")</dd>
                             </dl>
@@ -125,6 +125,7 @@
     private uint _previousCircuit;
     private bool _locateSelection;
 
+    [CascadingParameter] public SimClock? Clock { get; set; }
     [Parameter] public uint CircuitId { get; set; }
     [Parameter] public HomeMapResponseDto? Homes { get; set; }
     [Parameter] public uint? SelectedHome { get; set; }
@@ -156,4 +157,5 @@
     }
 
     private void ResetPage() => _page = 0;
+    private string At(long time) => (Clock ?? SimClock.None).At(time);
 }

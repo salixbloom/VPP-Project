@@ -57,16 +57,21 @@ your browser — its URL, including a login token, is printed to the console as
 
 ### Viewing the fleet map
 
-The operator dashboard — the WebGL fleet map, Fleet/Events/Forecast/Money/Health views, replay,
+The operator dashboard — the Overview, the WebGL fleet map, Fleet/Events/Forecast/Money/Health views, replay,
 and sim controls — is the `dashboard` resource:
 
 1. In the Aspire dashboard's resource list, find `dashboard` and wait for its state to turn
    **Running**.
 2. Click its endpoint URL (shown in the **Endpoints** column, or opened via the link icon) to open
-   it in a new tab. This loads the dashboard's home page at `/`, with the fleet map at the top.
+   it in a new tab. This loads the dashboard's home page at `/`, on the **Overview** tab.
+
+The bar at the top stays on every tab: the city's local time and weather, what the VPP is doing, and
+"All good" or the problem that needs attention. The Overview shows the current or next VPP call, key
+figures, power through the day with VPP calls shaded, and what is using and supplying power now. See
+[decision 0081](docs/decisions/0081-operator-overview.md).
 
 The default run registers two synthetic homes and publishes readings every two seconds.
-The map remains visible beside or above the tabs, with color modes for net load, dispatch status, and circuit
+The map remains visible beside or below the tabs, with color modes for net load, dispatch status, and circuit
 stress. Select a circuit from the map or dropdown to zoom to that sector. Use the wheel or
 zoom buttons to change magnification and drag to pan. Click a home to highlight its row in
 the Fleet view and inspect its meter, transformer, and devices. Selecting a home from the

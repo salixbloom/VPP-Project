@@ -152,7 +152,7 @@ public sealed class Phase4LiveTests(Phase4Fixture fixture, BrowserFixture browse
             await Expect(page.Locator("[data-replay-time]")).ToHaveAttributeAsync("data-replay-time",
                 latest.ToString(CultureInfo.InvariantCulture), new() { Timeout = 120_000 });
             await Expect(page.Locator("#fleet-map-status")).ToContainTextAsync("Replay", new() { Timeout = 120_000 });
-            await Expect(page.Locator("#fleet-map-status")).ToContainTextAsync($"t={recorded.Map.SimTimeSeconds}s");
+            await Expect(page.Locator("#fleet-map-status")).ToHaveAttributeAsync("data-sim-time", $"{recorded.Map.SimTimeSeconds}");
             await Expect(page.Locator("section[aria-label=Events]")).ToContainTextAsync("Measured");
             foreach (string view in (string[])["Fleet", "Forecast", "Money", "Health", "Controls"])
             {
@@ -179,7 +179,7 @@ public sealed class Phase4LiveTests(Phase4Fixture fixture, BrowserFixture browse
                 earlier.ToString(CultureInfo.InvariantCulture), new() { Timeout = 120_000 });
             await page.GetByRole(AriaRole.Button, new() { Name = "Recorded Money", Exact = true }).ClickAsync();
             await Expect(page.Locator("section[aria-label=Money]")).ToContainTextAsync("No settlement entries yet", new() { Timeout = 120_000 });
-            await Expect(page.Locator("#fleet-map-status")).ToContainTextAsync($"t={prior.Map.SimTimeSeconds}s");
+            await Expect(page.Locator("#fleet-map-status")).ToHaveAttributeAsync("data-sim-time", $"{prior.Map.SimTimeSeconds}");
             await CaptureAsync(page, "replay-before");
             await TabAsync(page, "Fleet");
             await Expect(page.Locator("#fleet-map-status")).Not.ToContainTextAsync("Replay");

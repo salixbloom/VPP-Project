@@ -24,6 +24,7 @@ internal sealed record ScenarioDefinition(
     internal bool IsGeneratedCity => File.CityPath is null && File.SpokaneCity is null;
 
     internal int ScheduleOffsetSeconds => File.UtcOffsetSeconds + (int)Epoch.TimeOfDay.TotalSeconds;
+    internal DateTime LocalStart => Epoch.UtcDateTime.AddSeconds(File.UtcOffsetSeconds);
     internal TimeSpan TickInterval => File.Speed == 0 ? TimeSpan.Zero : TimeSpan.FromSeconds(1 / File.Speed);
 
     internal IWeatherSource BuildWeather() => Overrides.Length == 0

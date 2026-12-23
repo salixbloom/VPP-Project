@@ -20,7 +20,7 @@ public sealed class EventsViewTests : Bunit.BunitContext
     }
 
     [Fact]
-    public void Refused_firings_are_flagged_and_rows_are_ordered_newest_first()
+    public async Task Refused_firings_are_flagged_newest_first_and_details_open_on_request()
     {
         LiveEventDto[] firings =
         [
@@ -37,9 +37,12 @@ public sealed class EventsViewTests : Bunit.BunitContext
         rows.Count.ShouldBe(2);
         rows[0].TextContent.ShouldContain("300");
         rows[1].TextContent.ShouldContain("100");
-        rows[1].TextContent.ShouldContain("32.0");
-        rows[1].TextContent.ShouldContain("3 / 4");
-        rows[1].TextContent.ShouldContain("2.50");
-        rows[1].TextContent.ShouldContain("Measured");
+        rows[1].TextContent.ShouldContain("Measured · 60% of target");
+
+        await component.InvokeAsync(() => component.Find("tr[data-event-start='100'] button").Click());
+        string details = component.Find("tr.call-detail").TextContent;
+        details.ShouldContain("32.0");
+        details.ShouldContain("3 / 4");
+        details.ShouldContain("2.50");
     }
 }

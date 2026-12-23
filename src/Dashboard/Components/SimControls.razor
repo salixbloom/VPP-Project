@@ -24,7 +24,7 @@
             }
             else if (Status.HeatSpikeEndSeconds >= 0)
             {
-                <span> · @(Status.Weather is { DeltaC: 8, SolarMultiplier: 1 } ? "heat spike" : "weather adjustment") until sim second @Status.HeatSpikeEndSeconds</span>
+                <span> · @(Status.Weather is { DeltaC: 8, SolarMultiplier: 1 } ? "heat spike" : "weather adjustment") until @((Clock ?? SimClock.None).At(Status.HeatSpikeEndSeconds))</span>
             }
         }
     </p>
@@ -50,7 +50,7 @@
         <div class="summary-grid">
             <div><span>Outdoor temperature</span><strong>@(weather.OutdoorC?.ToString("F1") ?? "—") °C</strong></div>
             <div><span>Solar irradiance</span><strong>@(weather.IrradianceWPerM2?.ToString("F0") ?? "—") W/m²</strong></div>
-            <div><span>Sim time</span><strong>@weather.SimTimeSeconds s</strong></div>
+            <div><span>Time</span><strong>@((Clock ?? SimClock.None).At(weather.SimTimeSeconds))</strong></div>
             <div><span>Active adjustment</span><strong>@weather.DeltaC.ToString("+0.0;-0.0;0.0") °C · @((weather.SolarMultiplier * 100).ToString("F0"))% sun</strong></div>
         </div>
     }
@@ -78,6 +78,8 @@
 @code {
     [Parameter]
     public SimControlStatusDto? Status { get; set; }
+
+    [CascadingParameter] public SimClock? Clock { get; set; }
 
     [Parameter]
     public EventCallback OnChanged { get; set; }

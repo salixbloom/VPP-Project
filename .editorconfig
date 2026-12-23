@@ -145,11 +145,11 @@ dotnet_diagnostic.CA1812.severity = none
 dotnet_diagnostic.CA1515.severity = none
 dotnet_diagnostic.CA1812.severity = none
 
-[src/Dashboard/Services/{BackendDtos,MapSnapshot,DashboardHub,SyntheticLayout}.cs]
+[src/Dashboard/Services/{BackendDtos,ViewState,MapSnapshot,DashboardHub,SyntheticLayout}.cs]
 # CA1515 wants these internal, but a Razor component parameter can never be less accessible than
 # the (always public) component class that declares it, and DashboardHub's client method name
 # (decision 0069) is reached by SignalR's own JS client, outside this assembly entirely either
-# way. Scoped to these four files - every other type in Dashboard still defaults to internal.
+# way. Scoped to these five files - every other type in Dashboard still defaults to internal.
 dotnet_diagnostic.CA1515.severity = none
 
 [tests/Tests.Shared{,.Tests}/**.cs]

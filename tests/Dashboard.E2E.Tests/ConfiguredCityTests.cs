@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Aspire.Hosting.Testing;
 using EndToEnd.Tests;
 using Microsoft.Playwright;
@@ -115,10 +116,12 @@ public sealed class ConfiguredCityTests(ConfiguredCityFixture city, BrowserFixtu
         {
             await page.GotoAsync(dashboard.BaseAddress!.ToString());
             await page.Locator("nav[data-interactive=true]").WaitForAsync(new() { Timeout = 60_000 });
+            await Expect(page.Locator("[data-bar=time]")).ToContainTextAsync(new Regex("[AP]M"), new() { Timeout = 60_000 });
+            await Expect(page.Locator(".day-chart .band").First).ToBeAttachedAsync(new() { Timeout = 120_000 });
             await page.GetByRole(AriaRole.Tab, new() { Name = "Controls", Exact = true }).ClickAsync();
             ILocator heat = page.GetByRole(AriaRole.Button, new() { Name = "Inject heat spike (+8 °C, 1 h)" });
             await heat.ClickAsync(new() { Timeout = 60_000 });
-            await Expect(page.Locator("section[aria-label=Controls]")).ToContainTextAsync("heat spike until sim second",
+            await Expect(page.Locator("section[aria-label=Controls]")).ToContainTextAsync("heat spike until",
                 new() { Timeout = 60_000 });
             await page.WaitForFunctionAsync(
                 """

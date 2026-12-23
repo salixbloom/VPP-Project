@@ -11,17 +11,6 @@ body {
   min-height: 100vh;
 }
 
-.dashboard-header {
-  padding: 0.75rem 1rem;
-  background: #1d1f26;
-  border-bottom: 1px solid #2c2f3a;
-}
-
-.dashboard-header h1 {
-  margin: 0;
-  font-size: 1.1rem;
-}
-
 .dashboard-body {
   display: flex;
   flex-direction: column;
@@ -36,27 +25,106 @@ body {
   align-content: start;
 }
 
+/* The view on the left, the map docked beside it. A view that works on the map gives it more room. */
 @media (min-width: 1080px) {
-  .dashboard-workspace.exploring {
-    grid-template-columns: minmax(360px, 42%) minmax(0, 1fr);
-    align-items: start;
-  }
-
-  .dashboard-workspace.exploring .map-view {
-    position: sticky;
-    top: 1rem;
-  }
-
-  .dashboard-workspace.exploring .home-explorer-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  .dashboard-workspace { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+  .dashboard-workspace.wide-map { grid-template-columns: minmax(0, 1fr) minmax(360px, 42%); }
+  .map-view { position: sticky; top: 5rem; }
+  .wide-map .home-explorer-grid, .wide-map .power-gauges { grid-template-columns: minmax(0, 1fr); }
 }
 
-@media (min-width: 1240px) {
-  .dashboard-workspace.exploring .home-explorer-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
+@media (min-width: 1500px) {
+  .wide-map .home-explorer-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
+
+@media (max-width: 1079px) {
+  .wide-map .map-view { order: -1; }
+}
+
+.status-bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 2rem;
+  padding: 0.6rem 1rem;
+  background: #1d1f26;
+  border-bottom: 1px solid #2c2f3a;
+}
+.status-bar h1 { margin: 0; font-size: 1.05rem; }
+.bar-item { display: flex; align-items: center; gap: 0.6rem; }
+.bar-item strong { display: block; font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+.bar-item span, .bar-item details { color: #a9adba; font-size: 0.78rem; }
+.bar-item .bar-icon { font-size: 1.25rem; }
+.bar-health { margin-left: auto; padding: 0.35rem 0.8rem; border: 1px solid #434957; border-radius: 999px; }
+.bar-health.good { border-color: #2f8f4e; }
+.bar-health.good .bar-icon { color: #4cc46f; }
+.bar-health.bad { border-color: #e0685f; background: #3a2224; border-radius: 10px; }
+.bar-health.bad .bar-icon { color: #ff9a8f; }
+.bar-health ul { margin: 0.3rem 0 0; padding-left: 1.1rem; }
+.bar-dot { width: 10px; height: 10px; border-radius: 50%; background: #5b6070; }
+.bar-dot.active { background: #12a8d0; }
+/* These pulse for hours at a time, so they animate only transform and opacity, which never repaint the page. */
+.bar-dot.active { position: relative; }
+.bar-dot.active::after, .now-halo { content: ""; position: absolute; border-radius: 50%; will-change: transform; animation: halo 1.8s ease-out infinite; }
+.bar-dot.active::after { inset: 0; background: #12a8d0; }
+.now-halo { width: 10px; height: 10px; margin: -5px 0 0 -5px; box-sizing: border-box; border: 1px solid #fff; pointer-events: none; }
+@keyframes halo { from { transform: scale(1); opacity: 0.8; } to { transform: scale(3.5); opacity: 0; } }
+
+.overview { display: grid; gap: 1rem; }
+.overview-top { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
+.summary-grid.overview-figures { margin: 0; grid-template-columns: 1fr 1fr; }
+.overview-figures strong { font-size: 1.35rem; margin: 0.2rem 0; }
+.vpp-card { display: grid; grid-template-columns: minmax(130px, 190px) minmax(0, 1fr); gap: 1.25rem; align-items: center; }
+.vpp-card.live { border-color: #12a8d0; box-shadow: 0 0 24px rgba(18, 168, 208, 0.18); }
+.vpp-card h2, .vpp-card p { margin: 0 0 0.5rem; }
+.vpp-card path { fill: none; stroke-width: 20; }
+.vpp-card .track { stroke: #303440; }
+.vpp-card .fill { stroke: #12a8d0; transition: stroke-dasharray 0.8s ease-out; }
+.vpp-card .pulse { stroke: rgba(255, 255, 255, 0.35); stroke-width: 4; stroke-linecap: round; animation: sweep 1.2s linear infinite; }
+@keyframes sweep { from { stroke-dashoffset: 7.5; } to { stroke-dashoffset: 0; } }
+.vpp-card text { fill: #e6e6e6; text-anchor: middle; }
+.vpp-card .total { font-size: 34px; font-weight: 600; }
+.vpp-card .unit { font-size: 13px; fill: #a9adba; }
+.meter { height: 6px; margin: 0.45rem 0; border-radius: 3px; background: #303440; overflow: hidden; }
+.meter > div { height: 100%; background: #12a8d0; transition: width 0.8s linear; }
+.meter.battery > div { background: #e24d8b; }
+
+.chart-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 1rem; }
+.chart-head h2 { margin-bottom: 0.4rem; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; margin: 0; padding: 0; list-style: none; font-size: 0.8rem; color: #c6cad4; }
+.line-key, .call-key { display: inline-block; width: 14px; margin-right: 0.45rem; vertical-align: middle; }
+.line-key { height: 2px; background: #fff; }
+.call-key { height: 10px; background: rgba(18, 168, 208, 0.22); border: 1px solid rgba(18, 168, 208, 0.6); box-sizing: border-box; }
+.chart-stage { position: relative; }
+.day-chart svg { display: block; width: 100%; }
+.day-chart .grid { stroke: #2c2f3a; }
+.day-chart .tick { fill: #a9adba; font-size: 12px; text-anchor: middle; }
+.day-chart .tick.end { text-anchor: end; }
+.day-chart .band { fill: var(--kind); stroke: #1d1f26; stroke-width: 1; }
+.day-chart .use { fill: none; stroke: #fff; stroke-width: 2; stroke-linejoin: round; }
+.day-chart .call { fill: rgba(18, 168, 208, 0.16); stroke: rgba(18, 168, 208, 0.5); }
+.day-chart .call.upcoming { fill: rgba(18, 168, 208, 0.07); stroke-dasharray: 4 4; }
+.day-chart .call.bad { fill: rgba(224, 104, 95, 0.14); stroke: #e0685f; }
+.day-chart .now, .day-chart .sun { fill: #fff; stroke: #1d1f26; stroke-width: 2; }
+.day-chart .crosshair { stroke: #c6cad4; visibility: hidden; }
+.day-chart .crosshair.shown { visibility: visible; }
+.day-chart summary { cursor: pointer; color: #8ac4ff; font-size: 0.8rem; }
+.chart-tip { position: absolute; top: 2rem; min-width: 190px; padding: 0.5rem 0.7rem; background: #14151a; border: 1px solid #434957; border-radius: 6px; font-size: 0.8rem; pointer-events: none; }
+.chart-tip div { display: flex; justify-content: space-between; gap: 1rem; }
+
+.pill { display: inline-flex; align-items: center; gap: 0.4rem; }
+.pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #7d8291; }
+.pill.active::before { background: #12a8d0; }
+.pill.upcoming::before { background: none; border: 2px solid #7d8291; box-sizing: border-box; }
+.pill.good::before { background: #4cc46f; }
+.pill.bad::before { background: #e0685f; border-radius: 1px; }
+.call-detail dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem 1rem; margin: 0.4rem 0; }
+.call-detail dt { color: #a9adba; font-size: 0.75rem; }
+.call-detail dd { margin: 0; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 .notice {
   margin: 0;
@@ -136,10 +204,6 @@ body {
 .view .caption {
   font-size: 0.75rem;
   opacity: 0.7;
-}
-
-.map-view {
-  text-align: center;
 }
 
 .map-stage {
@@ -270,30 +334,6 @@ body {
 .forecast-key { color: #d9b76d; }
 .actual-key { color: #62c6b5; }
 
-.analysis-view .map-stage { max-width: 320px; }
-
-@media (min-width: 800px) {
-  .analysis-view .map-view {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 260px;
-    align-items: center;
-    align-content: center;
-    gap: 0.4rem 1rem;
-    text-align: left;
-  }
-
-  .analysis-view .map-view > :not(.map-stage) {
-    grid-column: 1;
-    margin: 0;
-  }
-
-  .analysis-view .map-view .map-stage {
-    grid-column: 2;
-    grid-row: 1 / span 5;
-    width: 260px;
-  }
-}
-
 /* Power by device kind. The hue belongs to the kind everywhere it appears (decision 0079). */
 .kind-Lighting { --kind: #b89a00; }
 .kind-BaseLoad { --kind: #338ced; }
@@ -303,7 +343,8 @@ body {
 .kind-Battery { --kind: #e24d8b; }
 .kind-SolarPv { --kind: #0aac23; }
 .kind-Grid { --kind: #9887ef; }
-.kind-Vpp, .kind-Other { --kind: #9c9c9c; }
+.kind-Vpp { --kind: #12a8d0; }
+.kind-Other { --kind: #9c9c9c; }
 
 .power-gauges {
   display: grid;
@@ -363,9 +404,17 @@ body {
   animation: flow linear infinite;
 }
 .home-flow .dots.reverse { animation-direction: reverse; }
-.home-flow .kind-Vpp .dots { stroke: #e6e6e6; }
 @keyframes flow { from { stroke-dashoffset: 22; } to { stroke-dashoffset: 0; } }
 @keyframes home-flow-in { from { opacity: 0; transform: scale(0.6); } }
 @media (prefers-reduced-motion: reduce) {
-  .home-flow, .home-flow .dots { animation: none; }
+  .home-flow, .home-flow .dots, .bar-dot.active::after, .vpp-card .pulse, .now-halo { animation: none; }
+  .vpp-card .fill, .meter > div { transition: none; }
 }
+
+/* The chart scales with the page, so its labels grow to stay readable on a phone. */
+@media (max-width: 700px) {
+  .day-chart .tick { font-size: 22px; }
+}
+
+/* map.js sets this when there is no graphics card to draw with. */
+.software-rendering *, .software-rendering *::after { animation: none !important; transition: none !important; }

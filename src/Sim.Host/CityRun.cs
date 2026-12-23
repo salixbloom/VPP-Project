@@ -72,6 +72,8 @@ internal sealed partial class CityRun
 
     internal uint RunId => _scenario?.File.RunId ?? 1;
 
+    internal DateTime? LocalStart => _scenario?.LocalStart;
+
     internal double DefaultSpeed => _scenario?.File.Speed ?? 1;
 
     internal bool SupportsHeatSpike => _interactiveWeather is not null;

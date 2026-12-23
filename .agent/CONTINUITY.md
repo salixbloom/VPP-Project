@@ -3,7 +3,12 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Latest handoff — 2026-12-23T05:15Z [TOOL]:** PR #54 is merged (`develop` 8da4dd7). Work is on `feature/household-daily-cycles`; the user approved opening its PR into `develop`. All suites below passed on the final code.
+**Latest handoff — 2026-12-23T18:30Z [TOOL]:** PR #55 is merged (`develop` 23ab94b). Work is on `feature/operator-overview`; the user asked for it to be pushed and squash-merged once checks pass: status bar, Overview tab, day chart, reordered Events, map docked at the side. Decision 0081.
+- [DECISIONS] 2026-12-23T18:30Z [USER] The dashboard is primarily for someone running the VPP day to day, with some visually striking parts because it is a resume project. Approved: top bar, Overview page, Events cleanup.
+- [DISCOVERIES] 2026-12-23T18:30Z [TOOL] Readings can arrive before the clock message for their own second. Ingest dropped them, so `/power-mix` briefly reported healthy devices missing; the live forecast, market candidates and home map had the same rule. All now use `ReadingClock`.
+- [DISCOVERIES] 2026-12-23T18:30Z [TOOL] Under SwiftShader the animated page presented about 0-1 frames/s and Playwright screenshots timed out; on the laptop's Intel GPU the same page presented 30-50. `map.js` now stills all motion when it detects software rendering.
+
+**Earlier handoff — 2026-12-23T05:15Z [TOOL]:** PR #54 is merged (`develop` 8da4dd7). Work is on `feature/household-daily-cycles`; the user approved opening its PR into `develop`. All suites below passed on the final code.
 - [DECISIONS] 2026-12-23T05:15Z [USER] Requested time-of-day lights, per-home day/night temperatures within 60-80 F, morning/evening water heating and a weather-driven municipal water temperature without simulating water use. Decision 0080.
 - [DISCOVERIES] 2026-12-23T05:15Z [TOOL] Engines need `ScenarioDefinition.ScheduleOffsetSeconds` (offset plus the epoch's time of day), not `UtcOffsetSeconds`; a probe using the latter showed days shifted by hours. The 1k full-day scenario requests 60x and achieved about 35x live.
 - [OUTCOMES] 2026-12-23T05:15Z [TOOL] Core 1045 passed/1 deliberate skip, Integration 48/48, EndToEnd 3/3, browser 8/8, load 3/3, format clean, `buf` lint and breaking passed, Release build 0 warnings. Spokane demand validation not rerun (source data absent), though the hot-water change affects that city.

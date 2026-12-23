@@ -2,7 +2,7 @@
 @using Dashboard.Services
 
 <section class="view" aria-label="Events">
-    <h2>Events</h2>
+    <h2>VPP calls</h2>
     @if (Feed is null)
     {
         <p class="empty">Waiting for the dispatch service…</p>
@@ -13,47 +13,68 @@
     }
     else
     {
-        <p class="caption">@Feed.Profile · Sim second @Feed.SimTimeSeconds</p>
+        SimClock clock = Clock ?? SimClock.None;
+        <p class="caption">@Feed.Profile rules · as of @clock.At(Feed.SimTimeSeconds)</p>
         <div class="summary-grid">
-            <div><span>Scheduled</span><strong>@Feed.Events.Count(e => e.Status == "Scheduled")</strong></div>
-            <div><span>Active</span><strong>@Feed.Events.Count(e => e.Status == "Active")</strong></div>
-            <div><span>Measured events</span><strong>@Feed.Events.Count(e => e.MeasuredKwh.HasValue)</strong></div>
+            <div><span>Active</span><strong>@Feed.Events.Count(call => call.IsActive())</strong></div>
+            <div><span>Upcoming</span><strong>@Feed.Events.Count(call => call.IsUpcoming())</strong></div>
+            <div><span>Finished</span><strong>@Feed.Events.Count(call => !call.IsActive() && !call.IsUpcoming())</strong></div>
             <div><span>Delivered energy</span><strong>@Feed.Events.Sum(e => e.MeasuredKwh ?? 0).ToString("F2") kWh</strong></div>
         </div>
         <div class="table-scroll">
             <table>
-                <thead>
-                    <tr><th>Circuit</th><th>Product</th><th>Start (sim s)</th><th>Duration (min)</th><th>Target (kW)</th>
-                        <th>Forecast (kW)</th><th>Clearing price</th><th>Allocated (kW)</th><th>Accepted (kW)</th><th>Acknowledged</th><th>Metered homes</th>
-                        <th>Delivered (kW)</th><th>Delivered (kWh)</th><th>Status</th></tr>
-                </thead>
+                <thead><tr><th>Time</th><th>Length</th><th>Circuit</th><th>Target</th><th>Delivered</th><th>Result</th><th><span class="visually-hidden">Details</span></th></tr></thead>
                 <tbody>
-                    @foreach (LiveEventDto entry in Feed.Events.OrderByDescending(e => e.TriggerSimTimeSeconds))
+                    @foreach (LiveEventDto entry in VppCalls.Ordered(Feed))
                     {
-                        <tr class="@(entry.Status == "Refused" ? "refused" : "")" data-event-start="@entry.TriggerSimTimeSeconds">
+                        (uint, long) key = (entry.CircuitId, entry.TriggerSimTimeSeconds);
+                        bool open = _open.Contains(key);
+                        <tr @key="(key, false)" class="@(entry.IsProblem() ? "refused" : "")" data-event-start="@entry.TriggerSimTimeSeconds">
+                            <td>@clock.At(entry.TriggerSimTimeSeconds)</td>
+                            <td>@SimClock.Length(entry.DurationSeconds)</td>
                             <td>@entry.CircuitId</td>
-                            <td>@(entry.Market?.Product ?? "Scheduled capacity")</td>
-                            <td>@entry.TriggerSimTimeSeconds</td>
-                            <td>@((entry.DurationSeconds / 60.0).ToString("F1"))</td>
-                            <td>@entry.TargetKw.ToString("F1")</td>
-                            <td>@(entry.Market?.ForecastKw.ToString("F2") ?? "—")</td>
-                            <td>@if (entry.Market is { } terms) { <span>$@terms.ClearingPriceUsd.ToString("F2") @(terms.Product == "Capacity" ? "/MW-day" : terms.Product == "UtilityEvent" ? "/kWh" : "/MWh")</span> } else { <span>—</span> }</td>
-                            <td>@(entry.AllocatedKw?.ToString("F1") ?? "—")</td>
-                            <td>@(entry.AcceptedKw?.ToString("F1") ?? "—")</td>
-                            <td>@entry.AcknowledgedCount / @entry.IssuedCount</td>
-                            <td>@(entry.ExpectedHomes == 0 ? "—" : $"{entry.MeteredHomes} / {entry.ExpectedHomes}")</td>
-                            <td>@(entry.MeasuredKw?.ToString("F2") ?? "—")</td>
-                            <td>@(entry.MeasuredKwh?.ToString("F2") ?? "—")</td>
-                            <td>@entry.Status @if (entry.RefusalReason is not null) { <span>(@entry.RefusalReason)</span> }</td>
+                            <td>@entry.TargetKw.ToString("N0") kW</td>
+                            <td>@(entry.MeasuredKw is { } kw ? $"{kw:N0} kW" : "—")</td>
+                            <td><span class="pill @entry.Tone()">@entry.Result()</span> @if (entry.RefusalReason is not null) { <span>(@entry.RefusalReason)</span> }</td>
+                            <td><button type="button" class="row-link" aria-expanded="@(open ? "true" : "false")"
+                                        @onclick="() => Toggle(key)">@(open ? "Less" : "Details")</button></td>
                         </tr>
+                        @if (open)
+                        {
+                            <tr @key="(key, true)" class="call-detail">
+                                <td colspan="7">
+                                    <dl>
+                                        <div><dt>Product</dt><dd>@(entry.Market?.Product ?? "Scheduled capacity")</dd></div>
+                                        <div><dt>Forecast</dt><dd>@(entry.Market is { } forecast ? $"{forecast.ForecastKw:F1} kW" : "—")</dd></div>
+                                        <div><dt>Clearing price</dt><dd>@(entry.Market is { } terms ? $"${terms.ClearingPriceUsd:F2} {(terms.Product == "Capacity" ? "/MW-day" : terms.Product == "UtilityEvent" ? "/kWh" : "/MWh")}" : "—")</dd></div>
+                                        <div><dt>Asked of batteries</dt><dd>@(entry.AllocatedKw is { } allocated ? $"{allocated:F1} kW" : "—")</dd></div>
+                                        <div><dt>Accepted</dt><dd>@(entry.AcceptedKw is { } accepted ? $"{accepted:F1} kW" : "—")</dd></div>
+                                        <div><dt>Batteries that answered</dt><dd>@entry.AcknowledgedCount / @entry.IssuedCount</dd></div>
+                                        <div><dt>Homes metered</dt><dd>@(entry.ExpectedHomes == 0 ? "—" : $"{entry.MeteredHomes} / {entry.ExpectedHomes}")</dd></div>
+                                        <div><dt>Delivered energy</dt><dd>@(entry.MeasuredKwh is { } kwh ? $"{kwh:F2} kWh" : "—")</dd></div>
+                                    </dl>
+                                </td>
+                            </tr>
+                        }
                     }
                 </tbody>
             </table>
         </div>
-        <p class="caption">Delivery is the dispatched homes' measured reduction against their recent completed non-event meter intervals. It becomes available after every home's event meters and baseline are present.</p>
+        <p class="caption">Delivered is the dispatched homes' measured reduction against their usual use. It appears once every home's meter readings for the call have arrived.</p>
     }
 </section>
 
 @code {
+    private readonly HashSet<(uint, long)> _open = [];
+
     [Parameter] public LiveEventFeedDto? Feed { get; set; }
+    [CascadingParameter] public SimClock? Clock { get; set; }
+
+    private void Toggle((uint, long) call)
+    {
+        if (!_open.Remove(call))
+        {
+            _open.Add(call);
+        }
+    }
 }
