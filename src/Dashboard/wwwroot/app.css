@@ -295,6 +295,7 @@ body {
 }
 
 /* Power by device kind. The hue belongs to the kind everywhere it appears (decision 0079). */
+.kind-Lighting { --kind: #b89a00; }
 .kind-BaseLoad { --kind: #338ced; }
 .kind-HeatPump { --kind: #e76624; }
 .kind-WaterHeater { --kind: #00a888; }

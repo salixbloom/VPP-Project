@@ -31,7 +31,7 @@ public sealed class HomeMapProjectionTests
         fleet.Record(new DeviceReading { DeviceId = 1, SimTimeSeconds = 600, PowerKw = 3, UnderDispatch = true });
         fleet.Record(new DeviceReading { DeviceId = 2, SimTimeSeconds = 600, PowerKw = -1 });
         PowerMixResponse mix = HomeMapProjection.Mix(registry, fleet, 600);
-        mix.Kinds.ShouldBe([new PowerMixRow("Battery", 3, 0, 1, 1), new PowerMixRow("SolarPv", 0, 1, 1, 1)]);
+        mix.Kinds.ShouldBe([new PowerMixRow("Battery", 3, 0, 1, 1, UnderDispatch: 1, Enrolled: 1), new PowerMixRow("SolarPv", 0, 1, 1, 1)]);
         HomeMapProjection.Mix(registry, fleet, 600, 2).Kinds.ShouldBeEmpty();
         HomeMapProjection.Mix(registry, fleet, 599).Kinds.ShouldAllBe(row => row.Reporting == 0 && row.DrawKw == 0);
 

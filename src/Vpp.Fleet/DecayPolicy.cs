@@ -19,6 +19,7 @@ public static class DecayPolicy
         [DeviceKind.EvCharger] = 180f,
         [DeviceKind.SolarPv] = 180f,
         [DeviceKind.BaseLoad] = 180f,
+        [DeviceKind.Lighting] = 180f,
         [DeviceKind.HeatPump] = 120f,
         [DeviceKind.WaterHeater] = 120f,
     };

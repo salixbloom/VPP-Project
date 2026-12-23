@@ -32,12 +32,19 @@ public sealed class ReferenceEngine
     /// </summary>
     private const float AmbientIndoorC = 15.0f;
 
+    /// <summary>Outdoor temperature from which comfort heating is off, °C (55 °F).</summary>
+    private const float WarmWeatherC = 12.8f;
+
+    /// <summary>What homes still heat to in warm weather, °C (62 °F), so none falls below 60 °F.</summary>
+    private const float WarmWeatherHeatingC = 16.7f;
+
     private readonly SimState _state;
     private readonly DeviceCommunications? _communications;
     private readonly IGridObserver? _gridObserver;
     private readonly IWeatherSource? _weather;
     private readonly GridBroadcasts? _broadcasts;
     private GridBroadcast _gridInput;
+    private readonly bool _relaxHeatingInWarmWeather;
     private DeviceEventCalendar? _deviceCalendar;
     private readonly RegionPartition _partition;
     private readonly ParallelOptions _parallelOptions;
@@ -92,6 +99,18 @@ public sealed class ReferenceEngine
     /// </summary>
     private readonly bool[] _hasWaterHeater;
 
+    /// <summary>Homes whose lights are their own device, and so are left out of their base load.</summary>
+    private readonly bool[] _hasLighting;
+
+    /// <summary>Whether anyone is home this step, from step 2.</summary>
+    private readonly bool[] _occupied;
+
+    /// <summary>How far each home's lighting day is shifted from the average, seconds.</summary>
+    private readonly int[] _lightingShiftSeconds;
+
+    /// <summary>This step's scaling of hot-water heat for the incoming water temperature.</summary>
+    private double _hotWaterFactor = 1.0;
+
     /// <summary>
     /// Length of the step currently being computed. Set at the top of <see cref="Step"/> and read
     /// by the region kernel.
@@ -127,6 +146,9 @@ public sealed class ReferenceEngine
     /// <param name="weather">Optional weather sampled once before any regions start.</param>
     /// <param name="epochDayUtc">Weekday of the UTC date used with the schedule offset. Defaults to Monday for undated runs.</param>
     /// <param name="broadcasts">Timed grid-wide inputs for enrolled batteries.</param>
+    /// <param name="relaxHeatingInWarmWeather">
+    /// Whether homes stop heating for comfort when it is mild outside (decision 0080).
+    /// </param>
     public ReferenceEngine(
         SimState state,
         RegionPartition? partition = null,
@@ -137,7 +159,8 @@ public sealed class ReferenceEngine
         IGridObserver? gridObserver = null,
         IWeatherSource? weather = null,
         DayOfWeek epochDayUtc = DayOfWeek.Monday,
-        GridBroadcasts? broadcasts = null)
+        GridBroadcasts? broadcasts = null,
+        bool relaxHeatingInWarmWeather = false)
     {
         ArgumentNullException.ThrowIfNull(state);
 
@@ -150,6 +173,7 @@ public sealed class ReferenceEngine
         _gridObserver = gridObserver;
         _weather = weather;
         _broadcasts = broadcasts;
+        _relaxHeatingInWarmWeather = relaxHeatingInWarmWeather;
         _seed = seed;
         _utcOffsetSeconds = utcOffsetSeconds;
         if ((uint)epochDayUtc > (uint)DayOfWeek.Saturday)
@@ -171,16 +195,27 @@ public sealed class ReferenceEngine
         _hotWaterDrawKwh = new double[state.City.HomeCount];
         _hasWaterHeater = new bool[state.City.HomeCount];
 
+        _hasLighting = new bool[state.City.HomeCount];
+        _occupied = new bool[state.City.HomeCount];
+        _lightingShiftSeconds = new int[state.City.HomeCount];
+
         foreach (DeviceTable table in state.City.Devices)
         {
-            if (table.Kind != DeviceKind.WaterHeater)
+            if (table.Kind == DeviceKind.WaterHeater)
             {
-                continue;
+                foreach (int home in table.HomeIndices)
+                {
+                    _hasWaterHeater[home] = true;
+                }
             }
-
-            foreach (int home in table.HomeIndices)
+            else if (table.Kind == DeviceKind.Lighting)
             {
-                _hasWaterHeater[home] = true;
+                foreach (int home in table.HomeIndices)
+                {
+                    _hasLighting[home] = true;
+                    _lightingShiftSeconds[home] = (int)(Lighting.MaxShiftSeconds * SimRandom.UnitNoise(
+                        seed, state.City.HomeIds[home], DrawPurpose.LightingShift, simTimeSeconds: 0, drawIndex: 0));
+                }
             }
         }
 
@@ -273,6 +308,7 @@ public sealed class ReferenceEngine
         // Publish shared inputs before the workers advance any households.
         _stepSeconds = stepSeconds;
         SampleWeather();
+        _hotWaterFactor = MunicipalWater.DrawFactor(_state.OutdoorC, WaterHeaterSpec.Resistance.SetpointC);
         _gridInput = _broadcasts?.At(_state.SimTimeSeconds) ?? default;
         _deviceCalendar?.BeginStep(_gridInput);
         if (!_state.City.Thermostats.IsEmpty)
@@ -371,11 +407,12 @@ public sealed class ReferenceEngine
             // away window - and both consumers need the same answer.
             bool atHome = _deviceCalendar?.AtHome(home) ?? Occupancy.IsHome(_seed, homeId, profile, simTime, _utcOffsetSeconds);
 
+            _occupied[home] = atHome;
             _internalGainKw[home] = atHome ? profile.OccupiedGainKw : 0f;
 
             // Only for homes that have a tank to draw from. See _hasWaterHeater.
             _hotWaterDrawKwh[home] = atHome && _hasWaterHeater[home]
-                ? Occupancy.OccupiedHotWaterDrawKwh(
+                ? _hotWaterFactor * Occupancy.OccupiedHotWaterDrawKwh(
                     _seed, homeId, profile, simTime, _utcOffsetSeconds, _stepSeconds)
                 : 0.0;
         }
@@ -407,6 +444,7 @@ public sealed class ReferenceEngine
 
         long simTime = _state.SimTimeSeconds;
         float outdoorC = _state.OutdoorC;
+        int secondOfDay = ThermostatSchedule.LocalSecondOfDay(simTime, _utcOffsetSeconds);
 
         // --- Pass one: every device except the battery. ---
         for (int t = 0; t < tables.Count; t++)
@@ -439,7 +477,9 @@ public sealed class ReferenceEngine
 
                 power[i] = table.Kind switch
                 {
-                    DeviceKind.BaseLoad => BaseLoadPowerKw(archetype, homeIds[home], simTime),
+                    DeviceKind.BaseLoad => BaseLoadPowerKw(archetype, homeIds[home], simTime, _hasLighting[home]),
+                    DeviceKind.Lighting => Lighting.PowerKw(
+                        secondOfDay, _lightingShiftSeconds[home], _occupied[home]),
                     DeviceKind.HeatPump => HvacPowerKw(
                         home,
                         archetype,
@@ -477,8 +517,9 @@ public sealed class ReferenceEngine
     /// <param name="archetype">The home's archetype, carrying its daily energy and profile.</param>
     /// <param name="homeId">The home's external id - the generator's home coordinate.</param>
     /// <param name="simTime">Sim time at the start of the step.</param>
+    /// <param name="lightsSeparate">Whether the home's lights are a device of their own.</param>
     /// <returns>Base load, kW.</returns>
-    private float BaseLoadPowerKw(HomeArchetype archetype, uint homeId, long simTime)
+    private float BaseLoadPowerKw(HomeArchetype archetype, uint homeId, long simTime, bool lightsSeparate)
     {
         int secondOfDay = ThermostatSchedule.LocalSecondOfDay(simTime, _utcOffsetSeconds);
 
@@ -487,7 +528,7 @@ public sealed class ReferenceEngine
 
         return BaseLoad.PowerKw(
             BaseLoadProfile.TypicalResidential,
-            archetype.BaseLoadDailyKwh,
+            archetype.BaseLoadDailyKwh - (lightsSeparate ? Lighting.DailyKwh : 0.0),
             secondOfDay,
             noise);
     }
@@ -539,9 +580,12 @@ public sealed class ReferenceEngine
     private SetpointWindow ThermostatAt(int home, HomeArchetype archetype, long simTime)
     {
         City city = _state.City;
-        return city.Thermostats.IsEmpty
+        SetpointWindow setpoints = city.Thermostats.IsEmpty
             ? archetype.Schedule.At(simTime, _utcOffsetSeconds)
             : city.Thermostats[city.HomeThermostatIndex[home]].At(_thermostatHourOfWeek);
+        return _relaxHeatingInWarmWeather && _state.OutdoorC >= WarmWeatherC
+            ? setpoints with { HeatingC = Math.Min(setpoints.HeatingC, WarmWeatherHeatingC) }
+            : setpoints;
     }
 
     private float ScheduledEvChargerPowerKw(int table, int row, int home, EvChargerSpec spec, DeviceState state,

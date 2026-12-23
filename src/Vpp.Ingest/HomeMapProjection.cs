@@ -17,7 +17,8 @@ internal sealed record HomeDetailResponse(long SimTimeSeconds, uint TransformerI
     HomeMapRow Home, long? MeterEndSeconds, IReadOnlyList<HomeDeviceDetail> Devices);
 
 /// <summary>One device kind's reported power now. Draw and supply are both non-negative and never netted.</summary>
-internal sealed record PowerMixRow(string Kind, double DrawKw, double SupplyKw, int Devices, int Reporting);
+internal sealed record PowerMixRow(string Kind, double DrawKw, double SupplyKw, int Devices, int Reporting,
+    double VppSupplyKw = 0, int UnderDispatch = 0, int Enrolled = 0);
 
 internal sealed record PowerMixResponse(long SimTimeSeconds, IReadOnlyList<PowerMixRow> Kinds);
 
@@ -39,13 +40,18 @@ internal static class HomeMapProjection
         {
             PowerMixRow row = kinds.TryGetValue(device.Kind, out PowerMixRow? existing)
                 ? existing : new PowerMixRow(device.Kind.ToString(), 0, 0, 0, 0);
-            float? kw = LiveReading(fleet, device.DeviceId, now)?.LastPowerKw;
+            DeviceSnapshot? reading = LiveReading(fleet, device.DeviceId, now);
+            float? kw = reading?.LastPowerKw;
+            bool dispatched = reading?.UnderDispatch ?? false;
             kinds[device.Kind] = row with
             {
                 DrawKw = row.DrawKw + Math.Max(0, kw ?? 0),
                 SupplyKw = row.SupplyKw + Math.Max(0, -(kw ?? 0)),
                 Devices = row.Devices + 1,
                 Reporting = row.Reporting + (kw.HasValue ? 1 : 0),
+                VppSupplyKw = row.VppSupplyKw + (dispatched ? Math.Max(0, -(kw ?? 0)) : 0),
+                UnderDispatch = row.UnderDispatch + (dispatched ? 1 : 0),
+                Enrolled = row.Enrolled + (device.Enrolled ? 1 : 0),
             };
         }
 

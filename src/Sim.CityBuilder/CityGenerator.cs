@@ -1,4 +1,5 @@
 using Sim.Core.Cities;
+using Sim.Core.Devices;
 using Sim.Core.Occupants;
 using Sim.Core.Thermal;
 
@@ -36,6 +37,7 @@ internal static class CityGenerator
             // dispatch model can treat it as storage; 1.4 owns the thermal conversion.
             DeviceKind.WaterHeater => (4.5f, 0.0f, 10.0),
             DeviceKind.BaseLoad => (0.0f, 0.0f, 0.0),
+            DeviceKind.Lighting => (Lighting.PeakKw, 0.0f, 0.0),
             _ => (0.0f, 0.0f, 0.0),
         };
 
@@ -142,6 +144,7 @@ internal static class CityGenerator
         List<DeviceTable> devices = BuildDeviceTables(parameters, homeCount);
         int[] homeArchetypeIndex = AssignArchetypes(parameters, homeIds);
         int[] homeScheduleIndex = AssignSchedules(parameters, homeIds);
+        (HourlyThermostat[] thermostats, int[] homeThermostatIndex) = AssignThermostats(parameters.Seed, homeIds);
 
         return new City(
             homeIds,
@@ -154,7 +157,52 @@ internal static class CityGenerator
             devices,
             parameters.SubstationCount,
             homeArchetypeIndex,
-            homeScheduleIndex);
+            homeScheduleIndex,
+            thermostats,
+            homeThermostatIndex);
+    }
+
+    /// <summary>
+    /// Gives every home a preferred day and night temperature and the hours it switches between them
+    /// (decision 0080). Large cities share a pool of profiles so a million homes stay cheap to hold.
+    /// </summary>
+    private static (HourlyThermostat[] Profiles, int[] HomeProfile) AssignThermostats(ulong seed, uint[] homeIds)
+    {
+        const int PoolSize = 256;
+        HourlyThermostat[] profiles = new HourlyThermostat[Math.Min(PoolSize, homeIds.Length)];
+        for (int profile = 0; profile < profiles.Length; profile++)
+        {
+            ulong first = (ulong)profile * 4;
+            double Draw(ulong index) => SplitMix64.NextDouble(seed, (ulong)CityStream.ThermostatSettings, first + index);
+
+            // Day 20-24 °C (68-75 °F); night 1-4 °C cooler but at least 17.8 °C (64 °F).
+            double day = 20.0 + (4.0 * Draw(0));
+            double night = Math.Max(17.8, day - 1.0 - (3.0 * Draw(1)));
+            int wake = 5 + (int)(4 * Draw(2));
+            int sleep = 21 + (int)(3 * Draw(3));
+            float[] hours = new float[HourlyThermostat.ValuesPerDay];
+            for (int hour = 0; hour < 24; hour++)
+            {
+                double desired = hour >= wake && hour < sleep ? day : night;
+
+                // Heat 1.1 °C (2 °F) below the preference and cool 1.1 °C above it. With the 1 °C
+                // deadband, homes stay between 16.2 and 25.6 °C (61-78 °F).
+                hours[2 * hour] = (float)(desired - 1.1);
+                hours[(2 * hour) + 1] = (float)(desired + 1.1);
+            }
+
+            profiles[profile] = new HourlyThermostat(hours, hours);
+        }
+
+        int[] homeProfile = new int[homeIds.Length];
+        for (int home = 0; home < homeProfile.Length; home++)
+        {
+            homeProfile[home] = homeIds.Length <= PoolSize
+                ? home
+                : SplitMix64.NextInt(seed, (ulong)CityStream.ThermostatChoice, homeIds[home], PoolSize);
+        }
+
+        return (profiles, homeProfile);
     }
 
     /// <summary>
@@ -322,7 +370,7 @@ internal static class CityGenerator
     internal static List<DeviceTable> BuildDeviceTables(
         CityParameters parameters, int homeCount, SpokaneHvac[]? spokaneHvac = null)
     {
-        List<DeviceTable> tables = new(6);
+        List<DeviceTable> tables = new(7);
 
         // One table per kind, in a fixed order. The order is part of the file layout, so it must
         // not depend on dictionary iteration or on which kinds happen to be populated.
@@ -370,6 +418,13 @@ internal static class CityGenerator
                 tables.Add(BuildTable(kind, adopters, parameters, ref nextDeviceId,
                     kind == DeviceKind.HeatPump ? spokaneHvac : null));
             }
+        }
+
+        // Last, so every other device keeps the id it had before lights were separate. The Spokane
+        // city keeps lighting inside its base load, whose shape was validated against measured demand.
+        if (spokaneHvac is null)
+        {
+            tables.Add(BuildTable(DeviceKind.Lighting, AllHomes(homeCount), parameters, ref nextDeviceId));
         }
 
         return tables;
@@ -420,7 +475,7 @@ internal static class CityGenerator
             // invisible in the aggregate rate.
             ulong enrollmentStream = (ulong)CityStream.Enrollment + ((ulong)kind * 1000UL);
 
-            enrolled[i] = kind != DeviceKind.BaseLoad
+            enrolled[i] = kind is not (DeviceKind.BaseLoad or DeviceKind.Lighting)
                 && (spokaneHvac is null || spokaneHvac[home].Enrollable)
                 && SplitMix64.NextDouble(parameters.Seed, enrollmentStream, (ulong)home)
                     < parameters.Adoption.Enrollment;

@@ -90,7 +90,9 @@ internal sealed record ScenarioFile
         IWeatherSource weather;
         if (weatherPath is null)
         {
-            weather = new ConstantWeather(Weather.OutdoorC ?? 10f, Weather.IrradianceWPerM2 ?? 0f);
+            weather = Weather.Daily is { } daily
+                ? new DailyWeather(daily, epoch.ToUnixTimeSeconds() + UtcOffsetSeconds)
+                : new ConstantWeather(Weather.OutdoorC ?? 10f, Weather.IrradianceWPerM2 ?? 0f);
         }
         else
         {
@@ -183,6 +185,12 @@ internal sealed record ScenarioFile
             || Weather.Overrides.Distinct().Count() != Weather.Overrides.Length)
         {
             throw new InvalidDataException("Weather overrides must have distinct kind and atSeconds pairs inside the run.");
+        }
+
+        if (Weather.Daily is { } daily && (!daily.IsValid || Weather.HistoricalDirectory is not null
+            || Weather.OutdoorC.HasValue || Weather.IrradianceWPerM2.HasValue))
+        {
+            throw new InvalidDataException("weather.daily requires finite lowC no greater than highC, nonnegative peakIrradianceWPerM2, sunriseHour before sunsetHour within the day, and no other baseline weather.");
         }
 
         if (!float.IsFinite(FrequencyGainKw) || FrequencyGainKw < 0f)
@@ -320,7 +328,22 @@ internal sealed record DispatchInput
 internal sealed record WeatherInput(
     string? HistoricalDirectory = null, float? OutdoorC = null, float? IrradianceWPerM2 = null)
 {
+    public DailyWeatherInput? Daily { get; init; }
     public WeatherOverride[] Overrides { get; init; } = [];
+}
+
+/// <summary>A repeating day: coolest at 05:00 local, hottest at 16:00, with sun between sunrise and sunset.</summary>
+internal sealed record DailyWeatherInput
+{
+    public required float LowC { get; init; }
+    public required float HighC { get; init; }
+    public float PeakIrradianceWPerM2 { get; init; }
+    public float SunriseHour { get; init; } = 6;
+    public float SunsetHour { get; init; } = 18;
+
+    internal bool IsValid => float.IsFinite(LowC) && float.IsFinite(HighC) && LowC <= HighC
+        && float.IsFinite(PeakIrradianceWPerM2) && PeakIrradianceWPerM2 >= 0
+        && SunriseHour >= 0 && SunriseHour < SunsetHour && SunsetHour <= 24;
 }
 
 internal sealed record WeatherOverride
@@ -334,4 +357,29 @@ internal sealed record SnapshotInput(string? Path, long? EverySeconds, string? R
 internal sealed class ConstantWeather(float outdoorC, float irradianceWPerM2) : IWeatherSource
 {
     public WeatherSample Sample(long simTimeSeconds) => new(outdoorC, irradianceWPerM2);
+}
+
+/// <summary>Weather that repeats every local day (decision 0080).</summary>
+internal sealed class DailyWeather(DailyWeatherInput input, long epochLocalSeconds) : IWeatherSource
+{
+    private const double CoolestHour = 5;
+    private const double HottestHour = 16;
+
+    internal DailyWeatherInput Input => input;
+
+    public WeatherSample Sample(long simTimeSeconds)
+    {
+        // Held for a minute at a time, so homes are not re-forecast every second for no visible change.
+        long minute = ((epochLocalSeconds + simTimeSeconds) % 86_400 + 86_400) % 86_400 / 60;
+        double hour = minute / 60.0;
+        double warmth = hour >= CoolestHour && hour < HottestHour
+            ? (hour - CoolestHour) / (HottestHour - CoolestHour)
+            : 1 - (((hour - HottestHour + 24) % 24) / (24 - HottestHour + CoolestHour));
+        double sun = hour > input.SunriseHour && hour < input.SunsetHour
+            ? Math.Sin(Math.PI * (hour - input.SunriseHour) / (input.SunsetHour - input.SunriseHour))
+            : 0;
+        return new WeatherSample(
+            (float)(input.LowC + ((input.HighC - input.LowC) * (1 - Math.Cos(Math.PI * warmth)) / 2)),
+            (float)(input.PeakIrradianceWPerM2 * sun));
+    }
 }

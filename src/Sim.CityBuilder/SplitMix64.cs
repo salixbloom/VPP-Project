@@ -149,4 +149,10 @@ internal enum CityStream : ulong
     /// sharing a stream would correlate them.
     /// </summary>
     HouseholdSchedule = 8,
+
+    /// <summary>The settings in each generated thermostat profile (decision 0080).</summary>
+    ThermostatSettings = 9,
+
+    /// <summary>Which generated thermostat profile a home has.</summary>
+    ThermostatChoice = 10,
 }

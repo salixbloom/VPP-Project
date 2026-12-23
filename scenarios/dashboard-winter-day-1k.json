@@ -1,0 +1,39 @@
+{
+  "startUtc": "2024-01-15T13:00:00Z",
+  "durationSeconds": 86400,
+  "utcOffsetSeconds": -28800,
+  "seed": 1,
+  "runId": 1,
+  "speed": 60,
+  "initialBatterySocFraction": 0.8,
+  "syntheticCity": {
+    "homeCount": 1000,
+    "substationCount": 1,
+    "circuitCount": 2,
+    "transformersPerCircuit": 10,
+    "homesPerTransformer": 50,
+    "adoption": {
+      "battery": 0.3,
+      "enrollment": 0.8,
+      "heatPump": 1.0
+    }
+  },
+  "weather": {
+    "daily": {
+      "lowC": -7,
+      "highC": 1,
+      "peakIrradianceWPerM2": 350,
+      "sunriseHour": 7.5,
+      "sunsetHour": 16.5
+    }
+  },
+  "gridSignals": [
+    {
+      "atSeconds": 18000,
+      "batteryTargetKw": 2.5
+    },
+    {
+      "atSeconds": 36000
+    }
+  ]
+}

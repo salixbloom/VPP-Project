@@ -61,17 +61,19 @@ internal sealed record HomePowerFlow(PowerWire Grid, PowerWire Vpp, bool Enrolle
     internal static PowerMixDto Mix(HomeDetailDto detail) => new(detail.SimTimeSeconds,
         [.. detail.Devices.GroupBy(device => device.Kind).Select(kind =>
         {
-            float[] kw = [.. kind.Select(device => device.Reading).OfType<DeviceSnapshotDto>()
-                .Where(reading => reading.Confidence > 0).Select(reading => reading.LastPowerKw)];
+            DeviceSnapshotDto[] live = [.. kind.Select(device => device.Reading).OfType<DeviceSnapshotDto>()
+                .Where(reading => reading.Confidence > 0)];
+            float[] kw = [.. live.Select(reading => reading.LastPowerKw)];
             return new PowerMixRowDto(kind.Key, kw.Sum(value => Math.Max(0, value)), kw.Sum(value => Math.Max(0, -value)),
-                kind.Count(), kw.Length);
+                kind.Count(), kw.Length, live.Where(reading => reading.UnderDispatch).Sum(reading => Math.Max(0, -reading.LastPowerKw)),
+                live.Count(reading => reading.UnderDispatch), kind.Count(device => device.Enrolled));
         })]);
 }
 
 /// <summary>Display names, a fixed order, and shares for device kinds.</summary>
 internal static class PowerKinds
 {
-    private static readonly string[] Order = ["BaseLoad", "HeatPump", "WaterHeater", "EvCharger", "Battery", "SolarPv"];
+    private static readonly string[] Order = ["Lighting", "BaseLoad", "HeatPump", "WaterHeater", "EvCharger", "Battery", "SolarPv"];
 
     internal static int Rank(string kind) => Array.IndexOf(Order, kind) is >= 0 and int rank ? rank : Order.Length;
 
@@ -80,6 +82,7 @@ internal static class PowerKinds
 
     internal static string Name(string kind) => kind switch
     {
+        "Lighting" => "Lights",
         "BaseLoad" => "Home base",
         // The device carries all of the home's electric heating and cooling, whatever the equipment.
         "HeatPump" => "Heating/AC",

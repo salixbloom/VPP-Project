@@ -20,6 +20,9 @@ internal sealed record ScenarioDefinition(
     string? CheckpointPath,
     string? RestorePath)
 {
+    /// <summary>Whether homes use generated thermostats, rather than a saved or surveyed city's.</summary>
+    internal bool IsGeneratedCity => File.CityPath is null && File.SpokaneCity is null;
+
     internal int ScheduleOffsetSeconds => File.UtcOffsetSeconds + (int)Epoch.TimeOfDay.TotalSeconds;
     internal TimeSpan TickInterval => File.Speed == 0 ? TimeSpan.Zero : TimeSpan.FromSeconds(1 / File.Speed);
 
@@ -68,6 +71,16 @@ internal sealed record ScenarioDefinition(
             WeatherSample sample = BaselineWeather.Sample(0);
             writer.Write(sample.OutdoorC);
             writer.Write(sample.IrradianceWPerM2);
+        }
+
+        if (BaselineWeather is DailyWeather { Input: var daily })
+        {
+            writer.Write("dailyWeather");
+            writer.Write(daily.LowC);
+            writer.Write(daily.HighC);
+            writer.Write(daily.PeakIrradianceWPerM2);
+            writer.Write(daily.SunriseHour);
+            writer.Write(daily.SunsetHour);
         }
 
         // Scenarios with no gain keep their existing checkpoint identity.

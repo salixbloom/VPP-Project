@@ -16,6 +16,7 @@ enum DeviceKind {
   DEVICE_KIND_HEAT_PUMP = 4;
   DEVICE_KIND_WATER_HEATER = 5;
   DEVICE_KIND_BASE_LOAD = 6;
+  DEVICE_KIND_LIGHTING = 7;
 }
 
 // Static facts about one device. Nothing here changes during a run.

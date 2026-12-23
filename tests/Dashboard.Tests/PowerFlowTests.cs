@@ -56,6 +56,23 @@ public sealed class PowerFlowTests : BunitContext
     }
 
     [Fact]
+    public void Power_the_vpp_directs_is_counted_apart_from_batteries_acting_on_their_own()
+    {
+        IRenderedComponent<PowerMix> mix = Render<PowerMix>(parameters => parameters.Add(p => p.Mix, new PowerMixDto(600,
+            [new PowerMixRowDto("BaseLoad", 10, 0, 9, 9), new PowerMixRowDto("Battery", 0, 7, 5, 5, VppSupplyKw: 4, UnderDispatch: 1, Enrolled: 3)])));
+
+        string row = mix.FindAll("[data-gauge='Supplied by'] tbody tr").Single(item => item.TextContent.Contains("VPP", StringComparison.Ordinal)).TextContent;
+        row.ShouldContain("4.00");
+        row.ShouldContain("40%");
+        mix.Find(".vpp-status").TextContent.ShouldBe("VPP is directing 1 of 3 enrolled batteries.");
+
+        mix.Render(parameters => parameters.Add(p => p.Mix, new PowerMixDto(600,
+            [new PowerMixRowDto("BaseLoad", 10, 0, 9, 9), new PowerMixRowDto("Battery", 0, 7, 5, 5, Enrolled: 3)])));
+        mix.Find("[data-gauge='Supplied by'] tbody").TextContent.ShouldNotContain("VPP");
+        mix.Find(".vpp-status").TextContent.ShouldContain("standby");
+    }
+
+    [Fact]
     public void Surplus_is_reported_as_export_and_not_as_grid_supply()
     {
         IRenderedComponent<PowerMix> mix = Render<PowerMix>(parameters => parameters.Add(p => p.Mix, new PowerMixDto(600,
