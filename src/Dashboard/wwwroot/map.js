@@ -106,7 +106,9 @@ const RIPPLE_FRAGMENT_SHADER = `#version 300 es
   in vec2 v_flow;
   out vec4 outColor;
   void main() {
-    float d = length(gl_PointCoord - 0.5) * 2.0;
+    // Square rings, matching the square homes they come from.
+    vec2 offset = abs(gl_PointCoord - 0.5) * 2.0;
+    float d = max(offset.x, offset.y);
     bool sending = v_flow.x < 0.0;
     float alpha = 0.0;
     for (int i = 0; i < 2; i++) {

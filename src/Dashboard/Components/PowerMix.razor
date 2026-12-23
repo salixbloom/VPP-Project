@@ -1,5 +1,4 @@
 @namespace Dashboard.Components
-@using System.Globalization
 @using Dashboard.Services
 
 @if (Mix is null)
@@ -8,57 +7,27 @@
 }
 else
 {
-    PowerMixRowDto[] draws = [.. Mix.Kinds.Where(row => row.DrawKw > 0).OrderBy(row => PowerKinds.Rank(row.Kind))];
-    double total = draws.Sum(row => row.DrawKw);
-    int[] percent = PowerKinds.Percentages([.. draws.Select(row => row.DrawKw)]);
+    PowerSlice[] used = [.. Mix.Kinds.OrderBy(row => PowerKinds.Rank(row.Kind)).Select(row =>
+        new PowerSlice(row.Kind, PowerKinds.Name(row.Kind) + (row.Kind == "Battery" ? " charging" : ""), row.DrawKw))];
+    double usedKw = used.Sum(slice => slice.Kw);
     double solar = Mix.Kinds.Where(row => row.Kind == "SolarPv").Sum(row => row.SupplyKw);
     double stored = Mix.Kinds.Where(row => row.Kind != "SolarPv").Sum(row => row.SupplyKw);
-    double grid = total - solar - stored;
-    <div class="power-mix">
-        <svg viewBox="0 0 220 126" role="img" aria-label="@Describe(draws, percent, total)">
-            <path class="track" d="@Arc" />
-            @{ double start = 0; }
-            @for (int i = 0; i < draws.Length; i++)
-            {
-                double share = draws[i].DrawKw / total * 100;
-                <path class="slice @PowerKinds.Css(draws[i].Kind)" d="@Arc" pathLength="100"
-                      stroke-dasharray="@N(Math.Max(0.2, share - (draws.Length > 1 ? Gap : 0))) 200" stroke-dashoffset="@N(-start)">
-                    <title>@PowerKinds.Name(draws[i].Kind): @Kw(draws[i].DrawKw), @percent[i]%</title>
-                </path>
-                start += share;
-            }
-            <g>
-                <text class="total" x="110" y="100">@Number(total)</text>
-                <text class="unit" x="110" y="118">kW in use now</text>
-            </g>
-        </svg>
-        <table>
-            <thead><tr><th>Used by</th><th>kW</th><th>Share</th></tr></thead>
-            <tbody>
-                @for (int i = 0; i < draws.Length; i++)
-                {
-                    <tr><td><span class="swatch @PowerKinds.Css(draws[i].Kind)"></span>@PowerKinds.Name(draws[i].Kind)@(draws[i].Kind == "Battery" ? " charging" : "")</td>
-                        <td>@Number(draws[i].DrawKw)</td><td>@percent[i]%</td></tr>
-                }
-            </tbody>
-        </table>
+    // Whatever local sources do not cover comes from the grid; any surplus goes to it.
+    double grid = usedKw - solar - stored;
+    PowerSlice[] supplied = [new("Grid", "Grid", Math.Max(0, grid)), new("SolarPv", "Solar", solar), new("Battery", "Batteries", stored)];
+    <div class="power-gauges">
+        <PowerGauge Heading="Used by" Unit="kW in use now" Slices="used" />
+        <PowerGauge Heading="Supplied by" Unit="kW supplied now" Slices="supplied" />
     </div>
     <p class="caption">
-        @(grid >= 0 ? $"Supplied by grid {Kw(grid)}" : $"Sending {Kw(-grid)} to the grid; supplied by")@(grid >= 0 ? " · " : " ")solar @Kw(solar) · batteries @Kw(stored).
+        @if (grid < 0)
+        {
+            <span>Making more than it uses: @PowerGauge.Number(-grid) kW is going out to the grid.</span>
+        }
         Live readings from @Mix.Kinds.Sum(row => row.Reporting).ToString("N0") of @Mix.Kinds.Sum(row => row.Devices).ToString("N0") devices.
     </p>
 }
 
 @code {
-    private const string Arc = "M 20 110 A 90 90 0 0 1 200 110";
-    private const double Gap = 0.7;
-
     [Parameter] public PowerMixDto? Mix { get; set; }
-
-    private static string N(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
-    private static string Number(double value) =>
-        value.ToString(Math.Abs(value) < 10 ? "N2" : "N1", CultureInfo.InvariantCulture);
-    private static string Kw(double value) => Number(value) + " kW";
-    private static string Describe(PowerMixRowDto[] draws, int[] percent, double total) =>
-        $"{Kw(total)} in use now. " + string.Join(", ", draws.Select((row, i) => $"{PowerKinds.Name(row.Kind)} {percent[i]}%"));
 }

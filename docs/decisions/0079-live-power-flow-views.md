@@ -12,7 +12,8 @@ showed which way power was moving or what was using it.
   `HomeMapRow.LiveKw` carries the live sum beside the unchanged `NetLoadKw`, and labels say which
   is shown. The city map keeps the metered value.
 - **Ripples.** In a selected circuit, rings expand from homes sending power and contract into homes
-  drawing it. Strength follows kW. They run on the GPU at up to 30 frames a second, only while a
+  drawing it. Rings are square, like
+  the homes. Strength follows kW. They run on the GPU at up to 30 frames a second, only while a
   circuit is selected.
 - **Home diagram.** The map zooms to the home and an SVG diagram opens over it. The grid and VPP
   connect to an electric panel, which connects to one node per device kind.
@@ -20,10 +21,11 @@ showed which way power was moving or what was using it.
   node shows the part of the grid exchange that a dispatched device accounts for, in the same
   direction, and the grid node shows the rest. The panel always balances. Dispatched power the home
   itself uses reaches neither, and the node then reads "Used at home".
-- **Usage gauge.** A semicircle splits current consumption by device kind for the city, the circuit
-  and the home. Percentages use largest-remainder rounding, so they total exactly 100. Supply
-  (grid, solar, batteries) is stated separately because mixing it in would not sum to usage. A table
-  beside the arc carries the same figures. `GET /power-mix?circuitId=` provides the totals.
+- **Usage and supply gauges.** One semicircle splits current consumption by device kind for the city, the circuit
+  and the home. Percentages use largest-remainder rounding, so they total exactly 100. A second
+  gauge splits supply into net grid import, solar and batteries. When local sources exceed usage the
+  grid supplies nothing, and the surplus is stated as going out. A table beside each arc carries
+  the same figures. `GET /power-mix?circuitId=` provides the totals.
 - Each device kind keeps one color everywhere. The palette was checked for color-vision separation
   and contrast on both dashboard surfaces.
 - `prefers-reduced-motion` stops the ripples, dots and zoom. Labels and colors still give direction.

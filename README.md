@@ -77,8 +77,8 @@ speed, or inject an operational comms outage. **Replay** scrubs a stored window 
 
 Select a circuit to see power moving: each home ripples outward while it sends power and inward
 while it draws. Select a home to open its electric panel, with the grid, the VPP and every device
-connected by moving dots. A gauge shows what is using power now, for the city, the circuit and the
-home. See [decision 0079](docs/decisions/0079-live-power-flow-views.md).
+connected by moving dots. Gauges show what is using power now and where it comes from, for the
+city, the circuit and the home. See [decision 0079](docs/decisions/0079-live-power-flow-views.md).
 
 To start a configured city using a scenario file, pass its absolute path to AppHost.
 `scenarios/medium-city-75k.json` is a checked-in default sized for exploring the dashboard: a

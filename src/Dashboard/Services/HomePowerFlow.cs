@@ -81,7 +81,8 @@ internal static class PowerKinds
     internal static string Name(string kind) => kind switch
     {
         "BaseLoad" => "Home base",
-        "HeatPump" => "Heat pump",
+        // The device carries all of the home's electric heating and cooling, whatever the equipment.
+        "HeatPump" => "Heating/AC",
         "WaterHeater" => "Water heater",
         "EvCharger" => "EV charger",
         "SolarPv" => "Solar",

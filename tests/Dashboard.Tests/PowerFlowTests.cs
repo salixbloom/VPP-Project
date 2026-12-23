@@ -56,7 +56,17 @@ public sealed class PowerFlowTests : BunitContext
     }
 
     [Fact]
-    public void Breakdown_covers_consumption_only_and_reports_supply_separately()
+    public void Surplus_is_reported_as_export_and_not_as_grid_supply()
+    {
+        IRenderedComponent<PowerMix> mix = Render<PowerMix>(parameters => parameters.Add(p => p.Mix, new PowerMixDto(600,
+            [new PowerMixRowDto("BaseLoad", 1, 0, 1, 1), new PowerMixRowDto("Battery", 0, 5, 1, 1)])));
+
+        mix.Find("[data-gauge='Supplied by'] tbody").TextContent.ShouldNotContain("Grid");
+        mix.Markup.ShouldContain("4.00 kW is going out to the grid");
+    }
+
+    [Fact]
+    public void Breakdown_covers_consumption_and_its_supply_as_separate_gauges()
     {
         IRenderedComponent<PowerMix> mix = Render<PowerMix>(parameters => parameters.Add(p => p.Mix, new PowerMixDto(600,
         [
@@ -65,10 +75,17 @@ public sealed class PowerFlowTests : BunitContext
             new PowerMixRowDto("SolarPv", 0, 1.5, 1, 1),
         ])));
 
-        mix.FindAll(".slice").Count.ShouldBe(2);
-        mix.Markup.ShouldContain("75%");
-        mix.Markup.ShouldContain("25%");
-        mix.Markup.ShouldContain("Supplied by grid 2.50 kW · solar 1.50 kW");
+        string used = mix.Find("[data-gauge='Used by'] tbody").TextContent;
+        used.ShouldContain("Home base");
+        used.ShouldContain("75%");
+        used.ShouldContain("25%");
+        used.ShouldNotContain("Solar");
+        string supplied = mix.Find("[data-gauge='Supplied by'] tbody").TextContent;
+        supplied.ShouldContain("Grid");
+        supplied.ShouldContain("2.50");
+        supplied.ShouldContain("Solar");
+        supplied.ShouldContain("1.50");
+        mix.Markup.ShouldNotContain("going out to the grid");
         mix.Markup.ShouldContain("6 of 7 devices");
     }
 }

@@ -301,11 +301,18 @@ body {
 .kind-EvCharger { --kind: #d28e05; }
 .kind-Battery { --kind: #e24d8b; }
 .kind-SolarPv { --kind: #0aac23; }
-.kind-Grid, .kind-Vpp, .kind-Other { --kind: #9c9c9c; }
+.kind-Grid { --kind: #9887ef; }
+.kind-Vpp, .kind-Other { --kind: #9c9c9c; }
+
+.power-gauges {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 1rem 2rem;
+}
 
 .power-mix {
   display: grid;
-  grid-template-columns: minmax(150px, 240px) minmax(210px, 1fr);
+  grid-template-columns: minmax(120px, 200px) minmax(180px, 1fr);
   gap: 0.75rem 1.25rem;
   align-items: center;
 }
@@ -317,7 +324,7 @@ body {
 .power-mix .unit { font-size: 12px; fill: #a9adba; }
 .power-mix td:not(:first-child), .power-mix th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 0.45rem; background: var(--kind); }
-.power-mix + .caption, .power-mix .caption { margin: 0; }
+.power-gauges + .caption { margin: 0.5rem 0 0; }
 @media (max-width: 480px) { .power-mix { grid-template-columns: 1fr; } }
 
 .home-flow {
@@ -355,7 +362,7 @@ body {
   animation: flow linear infinite;
 }
 .home-flow .dots.reverse { animation-direction: reverse; }
-.home-flow .kind-Grid .dots, .home-flow .kind-Vpp .dots { stroke: #e6e6e6; }
+.home-flow .kind-Vpp .dots { stroke: #e6e6e6; }
 @keyframes flow { from { stroke-dashoffset: 22; } to { stroke-dashoffset: 0; } }
 @keyframes home-flow-in { from { opacity: 0; transform: scale(0.6); } }
 @media (prefers-reduced-motion: reduce) {

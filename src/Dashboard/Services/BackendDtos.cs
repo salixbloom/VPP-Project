@@ -91,6 +91,9 @@ public sealed record HomeMapRowDto(uint HomeId, uint CircuitId, float? NetLoadKw
 
 public sealed record PowerMixRowDto(string Kind, double DrawKw, double SupplyKw, int Devices, int Reporting);
 
+/// <summary>One segment of a power gauge.</summary>
+public sealed record PowerSlice(string Kind, string Name, double Kw);
+
 public sealed record PowerMixDto(long SimTimeSeconds, IReadOnlyList<PowerMixRowDto> Kinds);
 
 public sealed record HomeMapResponseDto(long SimTimeSeconds, IReadOnlyList<HomeMapRowDto> Homes);
