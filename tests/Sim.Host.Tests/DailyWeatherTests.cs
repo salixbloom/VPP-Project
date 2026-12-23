@@ -39,6 +39,7 @@ public sealed class DailyWeatherTests
         ScenarioDefinition scenario = ScenarioFile.Read(Path.Combine(directory, $"dashboard-{season}-day-1k.json")).Build(directory);
 
         (((scenario.ScheduleOffsetSeconds % 86_400) + 86_400) % 86_400).ShouldBe(5 * Hour);
+        scenario.LocalStart.TimeOfDay.ShouldBe(TimeSpan.FromHours(5));
         scenario.BaselineWeather.Sample(0).OutdoorC.ShouldBe(expectedC, 0.001f);
         scenario.File.DurationSeconds.ShouldBe(86_400);
     }

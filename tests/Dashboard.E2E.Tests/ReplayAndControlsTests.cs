@@ -65,10 +65,7 @@ public sealed class ReplayAndControlsTests
         // alone cannot prove the tab buttons are ready to handle clicks.
         await page.Locator("nav[data-interactive=true]").WaitForAsync(new() { Timeout = 30_000 });
 
-        if (tab != "Fleet")
-        {
-            await page.GetByRole(AriaRole.Tab, new() { Name = tab, Exact = true }).ClickAsync();
-        }
+        await page.GetByRole(AriaRole.Tab, new() { Name = tab, Exact = true }).ClickAsync();
 
         return page;
     }

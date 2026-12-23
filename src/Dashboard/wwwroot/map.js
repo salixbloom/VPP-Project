@@ -47,11 +47,19 @@ let highlighted = -1;
 let rippleCount = 0;
 let homeSpacing = 0;
 let homeZoom = 1;
+let localStart = null; // the local time at sim second zero, as if it were UTC
 
 const MAX_ZOOM = 400;
 const TWEEN_MS = 500;
 const IDLE_KW = 0.05;
+// Beyond this, homes are too small on screen for a ripple around each to be readable.
+const MAX_PULSING_CITY = 20000;
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+// Without a graphics card (some virtual machines and remote desktops) the processor draws every
+// frame, and constant motion starves the rest of the page. Show the same picture, still.
+let softwareRendering = false;
+function motionOff() { return reducedMotion.matches || softwareRendering; }
 
 const VIEW_TRANSFORM = `
   uniform vec2 u_center;
@@ -102,6 +110,7 @@ const RIPPLE_VERTEX_SHADER = `#version 300 es
 const RIPPLE_FRAGMENT_SHADER = `#version 300 es
   precision highp float;
   uniform float u_time;
+  uniform bool u_vpp;
   uniform float u_pointSize;
   in vec2 v_flow;
   out vec4 outColor;
@@ -118,7 +127,7 @@ const RIPPLE_FRAGMENT_SHADER = `#version 300 es
       float fade = (1.0 - radius) * smoothstep(0.0, 0.2, radius);
       alpha += (1.0 - smoothstep(0.0, 4.0 / u_pointSize, abs(d - radius))) * fade;
     }
-    vec3 color = sending ? vec3(0.25, 0.9, 0.45) : vec3(0.35, 0.7, 1.0);
+    vec3 color = u_vpp ? vec3(0.1, 0.8, 1.0) : sending ? vec3(0.25, 0.9, 0.45) : vec3(0.35, 0.7, 1.0);
     outColor = vec4(color, clamp(alpha * (0.6 + 1.1 * abs(v_flow.x)), 0.0, 1.0));
   }
 `;
@@ -160,6 +169,11 @@ function initGl(canvasId) {
     console.error("fleet-map: WebGL2 is not available in this browser.");
     return;
   }
+
+  const info = gl.getExtension("WEBGL_debug_renderer_info");
+  const renderer = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : "";
+  softwareRendering = /swiftshader|llvmpipe|software|basic render/i.test(renderer);
+  document.documentElement.classList.toggle("software-rendering", softwareRendering);
 
   program = linkProgram(VERTEX_SHADER, FRAGMENT_SHADER);
   rippleProgram = linkProgram(RIPPLE_VERTEX_SHADER, RIPPLE_FRAGMENT_SHADER);
@@ -222,9 +236,21 @@ function render(snapshot, refresh = true) {
   upload(points);
   draw(performance.now());
   if (status) {
-    status.textContent = `${replayFrame === null ? "" : "Replay · "}${pointCount.toLocaleString()} homes · ${measuredPointCount.toLocaleString()} metered · ${(dataPointCount - measuredPointCount).toLocaleString()} estimated · t=${snapshot.simTimeSeconds}s`;
+    status.dataset.simTime = snapshot.simTimeSeconds;
+    status.textContent = `${replayFrame === null ? "" : "Replay · "}${pointCount.toLocaleString()} homes · ${measuredPointCount.toLocaleString()} metered · ${(dataPointCount - measuredPointCount).toLocaleString()} estimated · ${timeLabel(snapshot.simTimeSeconds)}`;
   }
   updateSelectionLabel();
+}
+
+// The city's own clock when the run has one, as everywhere else on the page.
+function timeLabel(simSeconds) {
+  if (localStart === null) return `t=${simSeconds}s`;
+  return new Date(localStart + (simSeconds * 1000)).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
+}
+
+export function setLocalStart(milliseconds) {
+  localStart = milliseconds;
+  redraw();
 }
 
 // Sends the visible homes to the GPU. Panning, zooming and animating only redraw.
@@ -232,7 +258,8 @@ function upload(points) {
   const visible = selectedCircuit == null ? points : (circuits.get(selectedCircuit)?.points ?? []);
   const positions = new Float32Array(visible.length * 2);
   const colors = new Float32Array(visible.length * 3);
-  const flows = new Float32Array(selectedCircuit == null ? 0 : visible.length * 2);
+  const pulses = selectedCircuit == null && visible.length <= MAX_PULSING_CITY;
+  const flows = new Float32Array(selectedCircuit == null && !pulses ? 0 : visible.length * 2);
   highlighted = -1;
   rippleCount = 0;
   visibleCount = visible.length;
@@ -244,6 +271,12 @@ function upload(points) {
     if (selectedHome != null && point.homeId === selectedHome) {
       highlighted = i;
       colors.set([1, 0.75, 0.35], i * 3);
+    }
+    if (pulses && point.underDispatch) {
+      // The city view ripples only where the VPP is at work.
+      flows[(i * 2) + 0] = -0.8;
+      flows[(i * 2) + 1] = (point.homeId * 0.618034) % 1;
+      rippleCount++;
     }
     const kw = selectedCircuit == null ? null : loadOf(point);
     if (kw != null && Math.abs(kw) >= IDLE_KW) {
@@ -292,7 +325,8 @@ function draw(now) {
   if (rippleCount > 0) {
     const largest = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1];
     useView(rippleProgram, Math.min(largest, 160, Math.max(12, homeSpacing * view.zoom * width * 1.6)));
-    gl.uniform1f(gl.getUniformLocation(rippleProgram, "u_time"), reducedMotion.matches ? 1 : (now / 1000) % 1000);
+    gl.uniform1i(gl.getUniformLocation(rippleProgram, "u_vpp"), selectedCircuit == null ? 1 : 0);
+    gl.uniform1f(gl.getUniformLocation(rippleProgram, "u_time"), motionOff() ? 1 : (now / 1000) % 1000);
     gl.enable(gl.BLEND);
     gl.drawArrays(gl.POINTS, 0, visibleCount);
     gl.disable(gl.BLEND);
@@ -311,7 +345,7 @@ function draw(now) {
 
 // Runs only while something moves, so an idle city overview costs nothing between broadcasts.
 function animate() {
-  if (frame || !(tween || (rippleCount > 0 && !reducedMotion.matches))) return;
+  if (frame || !(tween || (rippleCount > 0 && !motionOff()))) return;
   frame = requestAnimationFrame(now => {
     frame = 0;
     // Ripples do not need more than 30 frames a second.
@@ -342,7 +376,7 @@ function snapView() {
 }
 
 function easeView() {
-  if (reducedMotion.matches) snapView();
+  if (motionOff()) snapView();
   else tween = { ...view, start: performance.now() };
 }
 
@@ -573,7 +607,7 @@ function updateLegend() {
     : colorMode === "stress"
       ? "Constrained (red) · Unconstrained (blue)"
       : "Draw (blue-purple) · Export (green) · Unknown (gray)";
-  legend.textContent = selectedCircuit == null ? colors
+  legend.textContent = selectedCircuit == null ? `${colors} · Rippling (cyan): battery called by the VPP`
     : `${colors} · Ripples out (green): sending power · Ripples in (blue): drawing power, live`;
 }
 

@@ -26,7 +26,7 @@
                     <option value="@item.CircuitId">@(item.CircuitId == 0 ? (Forecast.Profile == "SpokaneToday" ? "All utility circuits" : "All poolable circuits") : $"Circuit {item.CircuitId}")</option>
                 }
             </select>
-            <span class="caption">@Forecast.Profile · Sim second @Forecast.SimTimeSeconds</span>
+            <span class="caption">@Forecast.Profile · as of @At(Forecast.SimTimeSeconds)</span>
         </div>
         <div class="summary-grid">
             <div><span>Observed availability</span><strong>@Kw(latest?.ActualKw)</strong></div>
@@ -41,17 +41,17 @@
         }
         else
         {
-            <p class="caption">Latest forecast issued at sim second @prediction.IssuedAtSeconds, valid at @prediction.SimTimeSeconds, using @prediction.SampleCount observations.</p>
+            <p class="caption">Latest forecast issued at @At(prediction.IssuedAtSeconds!.Value), valid at @At(prediction.SimTimeSeconds), using @prediction.SampleCount observations.</p>
         }
         <div class="table-scroll">
             <table>
-                <thead><tr><th>Valid (sim s)</th><th>Issued (sim s)</th><th>P90 (kW)</th><th>P50 (kW)</th><th>Actual (kW)</th><th>Actual / forecast</th></tr></thead>
+                <thead><tr><th>For</th><th>Issued</th><th>P90 (kW)</th><th>P50 (kW)</th><th>Actual (kW)</th><th>Actual / forecast</th></tr></thead>
                 <tbody>
                     @foreach (AvailabilityPointDto point in points)
                     {
                         <tr data-forecast-time="@point.SimTimeSeconds" data-matched="@(point.ActualKw.HasValue && point.P50Kw.HasValue ? "true" : "false")">
-                            <td>@point.SimTimeSeconds</td>
-                            <td>@(point.IssuedAtSeconds?.ToString() ?? "—")</td>
+                            <td>@At(point.SimTimeSeconds)</td>
+                            <td>@(point.IssuedAtSeconds is { } issued ? At(issued) : "—")</td>
                             <td>@(point.P90Kw?.ToString("F1") ?? "—")</td>
                             <td>@(point.P50Kw?.ToString("F1") ?? "—")</td>
                             <td>@(point.ActualKw?.ToString("F1") ?? "—")</td>
@@ -78,7 +78,9 @@
 
 @code {
     [Parameter] public LiveForecastDto? Forecast { get; set; }
+    [CascadingParameter] public SimClock? Clock { get; set; }
     private uint _circuit;
+    private string At(long time) => (Clock ?? SimClock.None).At(time);
     private static string Kw(float? value) => value.HasValue ? $"{value:F1} kW" : "—";
     private static string Width(float value, float maximum) => FormattableString.Invariant($"{Math.Clamp(value / maximum * 100, 0, 100):F1}%");
 }

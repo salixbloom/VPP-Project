@@ -43,6 +43,8 @@ foreach (string serviceName in (string[])["sim-host", "vpp-ingest", "market-sim"
 
 builder.Services.AddSingleton<BackendClient>(
     services => new BackendClient(services.GetRequiredService<IHttpClientFactory>()));
+builder.Services.AddSingleton<CityMonitor>();
+builder.Services.AddHostedService(services => services.GetRequiredService<CityMonitor>());
 builder.Services.AddSingleton<SyntheticLayout>();
 builder.Services.AddSingleton<MapBroadcastService>(
     services => new MapBroadcastService(

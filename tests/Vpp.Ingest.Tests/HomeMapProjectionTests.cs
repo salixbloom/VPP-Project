@@ -23,21 +23,28 @@ public sealed class HomeMapProjectionTests
             },
             Devices =
             {
-                new DeviceInfo { DeviceId = 1, HomeId = 11, Kind = DeviceKind.Battery, Enrolled = true, MaxDischargeKw = 6 },
+                new DeviceInfo { DeviceId = 1, HomeId = 11, Kind = DeviceKind.Battery, Enrolled = true, MaxDischargeKw = 6, CapacityKwh = 10 },
                 new DeviceInfo { DeviceId = 2, HomeId = 11, Kind = DeviceKind.SolarPv },
             },
         });
         FleetState fleet = new(registry);
-        fleet.Record(new DeviceReading { DeviceId = 1, SimTimeSeconds = 600, PowerKw = 3, UnderDispatch = true });
+        fleet.Record(new DeviceReading { DeviceId = 1, SimTimeSeconds = 600, PowerKw = 3, UnderDispatch = true, StateOfChargeFraction = 0.5f });
         fleet.Record(new DeviceReading { DeviceId = 2, SimTimeSeconds = 600, PowerKw = -1 });
-        PowerMixResponse mix = HomeMapProjection.Mix(registry, fleet, 600);
+        CircuitConstraintTracker constraints = new();
+        PowerMixResponse mix = HomeMapProjection.Mix(registry, fleet, constraints, 600);
         mix.Kinds.ShouldBe([new PowerMixRow("Battery", 3, 0, 1, 1, UnderDispatch: 1, Enrolled: 1), new PowerMixRow("SolarPv", 0, 1, 1, 1)]);
-        HomeMapProjection.Mix(registry, fleet, 600, 2).Kinds.ShouldBeEmpty();
-        HomeMapProjection.Mix(registry, fleet, 599).Kinds.ShouldAllBe(row => row.Reporting == 0 && row.DrawKw == 0);
+        HomeMapProjection.Mix(registry, fleet, constraints, 600, 2).Kinds.ShouldBeEmpty();
+        // A reading can arrive just before the clock message for its own second. It is still live.
+        HomeMapProjection.Mix(registry, fleet, constraints, 590).Kinds.ShouldAllBe(row => row.Reporting == 1);
+        HomeMapProjection.Mix(registry, fleet, constraints, 500).Kinds.ShouldAllBe(row => row.Reporting == 0 && row.DrawKw == 0);
 
         HomeMapState meters = new();
-        CircuitConstraintTracker constraints = new();
+        mix.EnrolledStoredKwh.ShouldBe(5);
+        mix.EnrolledCapacityKwh.ShouldBe(10);
+        mix.ConstrainedCircuits.ShouldBeEmpty();
         constraints.Record(new GridConstraint { CircuitId = 2, Constrained = true });
+        HomeMapProjection.Mix(registry, fleet, constraints, 600).ConstrainedCircuits.ShouldBe([2u]);
+        HomeMapProjection.Mix(registry, fleet, constraints, 600, 1).ConstrainedCircuits.ShouldBeEmpty();
 
         HomeMapResponse first = HomeMapProjection.Build(registry, fleet, meters, constraints, RulesProfile.RtoBaaja2108, 600);
         first.Homes.Select(home => home.HomeId).ShouldBe([11u, 12u]);
@@ -74,7 +81,7 @@ public sealed class HomeMapProjectionTests
         detail.MeterEndSeconds.ShouldBe(600);
         detail.Devices.Select(device => device.DeviceId).ShouldBe([1u, 2u]);
         detail.Devices[0].Reading!.UnderDispatch.ShouldBeTrue();
-        HomeMapProjection.Describe(11, registry, fleet, meters, constraints, RulesProfile.RtoBaaja2108, 599)!
+        HomeMapProjection.Describe(11, registry, fleet, meters, constraints, RulesProfile.RtoBaaja2108, 500)!
             .Devices[0].Reading.ShouldBeNull();
         HomeMapProjection.Describe(99, registry, fleet, meters, constraints, RulesProfile.RtoBaaja2108, 600)
             .ShouldBeNull();

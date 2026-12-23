@@ -4,11 +4,13 @@
 @using System.Diagnostics
 @implements IAsyncDisposable
 @inject BackendClient Backend
+@inject CityMonitor Monitor
 
-<div class="dashboard-workspace @(_selection.CircuitId.HasValue && _activeTab == FleetTab ? "exploring" : "") @(_activeTab is EventsTab or ForecastTab or MoneyTab ? "analysis-view" : "")">
-<MapView @ref="_map" OnSelection="SelectMapAsync" OnBack="LeaveHomeAsync"
-         Home="@(_activeTab == FleetTab && _homeDetail?.Home.HomeId == _selection.HomeId ? _homeDetail : null)" />
-
+<CascadingValue Value="_clock">
+<StatusBar City="_city" Control="_control" Connecting="!_controlAnswered && _city.Mix is null"
+           Problems="CityStatus.Problems(_city, _control, _controlPolled && _control is null)" />
+<main class="dashboard-body">
+<div class="dashboard-workspace @(_activeTab == ReplayTab || (_selection.CircuitId.HasValue && _activeTab == FleetTab) ? "wide-map" : "")">
 <div class="dashboard-panel">
 @if (_control is { Completed: true } completed)
 {
@@ -30,6 +32,9 @@
 <div class="tab-content" role="tabpanel">
     @switch (_activeTab)
     {
+        case OverviewTab:
+            <Overview City="_city" OnShowEvents="() => SelectTabAsync(EventsTab)" />
+            break;
         case FleetTab:
             if (_selection.CircuitId is { } circuit)
             {
@@ -38,10 +43,6 @@
             }
             else
             {
-                <section class="view" aria-label="City power use">
-                    <h2>City power use</h2>
-                    <PowerMix Mix="_mix" />
-                </section>
                 <FleetView Devices="_fleet" Pools="_pools" Eligibility="_eligibility" Utility="_utility" />
             }
             break;
@@ -67,9 +68,14 @@
     }
 </div>
 </div>
+<MapView @ref="_map" OnSelection="SelectMapAsync" OnBack="LeaveHomeAsync"
+         Home="@(_activeTab == FleetTab && _homeDetail?.Home.HomeId == _selection.HomeId ? _homeDetail : null)" />
 </div>
+</main>
+</CascadingValue>
 
 @code {
+    private const string OverviewTab = "Overview";
     private const string FleetTab = "Fleet";
     private const string EventsTab = "Events";
     private const string ForecastTab = "Forecast";
@@ -79,9 +85,13 @@
     private const string ReplayTab = "Replay";
 
     private static readonly string[] TabNames =
-        [FleetTab, EventsTab, ForecastTab, MoneyTab, HealthTab, ControlsTab, ReplayTab];
+        [OverviewTab, FleetTab, EventsTab, ForecastTab, MoneyTab, HealthTab, ControlsTab, ReplayTab];
 
-    private string _activeTab = FleetTab;
+    private string _activeTab = OverviewTab;
+    private CityState _city = CityState.Empty;
+    private SimClock _clock = SimClock.None;
+    private bool _controlPolled;
+    private bool _controlAnswered;
     private bool _interactive;
     private MapView? _map;
     private MapSelection _selection = new(null, null);
@@ -140,6 +150,7 @@
     private async Task RefreshAsync()
     {
         CancellationToken ct = _cts.Token;
+        _city = Monitor.State;
         switch (_activeTab)
         {
             case FleetTab:
@@ -149,18 +160,13 @@
                     break;
                 }
 
-                PowerMixDto? cityMix = await Backend.GetPowerMixAsync(null, ct);
-                if (_selection.CircuitId is null)
-                {
-                    _mix = cityMix;
-                }
-
                 _fleet = await Backend.GetFleetAsync(ct);
                 _utility = await Backend.GetUtilityFleetAsync(ct);
                 _pools = _utility is null ? await Backend.GetPoolsAsync(ct) : [];
                 _eligibility = _utility is null ? await Backend.GetEligibilityAsync(ct) : [];
                 break;
             case EventsTab:
+                // Read directly, so opening the tab never shows an older list than the service holds.
                 _events = await Backend.GetEventsAsync(ct);
                 break;
             case ForecastTab:
@@ -293,8 +299,16 @@
         _lastHealthTimestamp = timestamp;
     }
 
-    private async Task RefreshControlAsync() =>
+    private async Task RefreshControlAsync()
+    {
         _control = await Backend.GetSimControlAsync(_cts.Token);
+        _controlPolled = true;
+        _controlAnswered |= _control is not null;
+        if (_control?.LocalStart is { } start && _clock.LocalStart != start)
+        {
+            _clock = new SimClock(start);
+        }
+    }
 
     public async ValueTask DisposeAsync()
     {

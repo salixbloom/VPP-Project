@@ -1,0 +1,194 @@
+@namespace Dashboard.Components
+@using System.Globalization
+@using System.Text.Json
+@using Dashboard.Services
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<section class="view day-chart" aria-label="Power through the day">
+    <div class="chart-head">
+        <h2>Power through the day</h2>
+        <ul class="legend">
+            <li><span class="line-key"></span>City use</li>
+            @foreach ((string kind, string name) in Series)
+            {
+                <li><span class="swatch @PowerKinds.Css(kind)"></span>@name</li>
+            }
+            <li><span class="call-key"></span>VPP call</li>
+        </ul>
+    </div>
+    @if (_model is not { } model)
+    {
+        <p class="empty">Collecting the first readings…</p>
+    }
+    else
+    {
+        SimClock clock = Clock ?? SimClock.None;
+        <div class="chart-stage" @ref="_stage" data-points="@_points">
+            <svg viewBox="0 0 1000 256" role="img" aria-label="@Describe(model, clock)">
+                <defs>
+                    <linearGradient id="sky" x1="0" x2="1" y1="0" y2="0">
+                        @for (int i = 0; i <= 48; i++)
+                        {
+                            <stop offset="@N(i / 48.0)" stop-color="@Sky(clock.Local(model.Start + ((model.End - model.Start) * i / 48)))" />
+                        }
+                    </linearGradient>
+                </defs>
+                @if (clock.LocalStart is not null)
+                {
+                    <rect class="sky" x="@N(DayChartModel.Left)" y="6" width="@N(DayChartModel.Right - DayChartModel.Left)" height="14" rx="7" fill="url(#sky)" />
+                }
+                @for (double kw = 0; kw <= model.MaxKw + 0.001; kw += model.StepKw)
+                {
+                    <g><line class="grid" x1="@N(DayChartModel.Left)" x2="@N(DayChartModel.Right)" y1="@N(model.YOf(kw))" y2="@N(model.YOf(kw))" />
+                        <text class="tick end" x="@N(DayChartModel.Left - 8)" y="@N(model.YOf(kw) + 4)">@kw.ToString("#,0.##", CultureInfo.InvariantCulture)</text></g>
+                }
+                @foreach (long hour in model.Hours(clock))
+                {
+                    <g><text class="tick" x="@N(Math.Min(model.XOf(hour), DayChartModel.Right - 18))" y="246">@HourLabel(clock, hour)</text></g>
+                }
+                @foreach (ChartCall call in model.Calls)
+                {
+                    <rect class="call @call.Call.Tone()" x="@N(call.X)" y="@N(DayChartModel.Top - 6)" width="@N(call.Width)" height="@N(DayChartModel.Bottom - DayChartModel.Top + 6)" />
+                }
+                <path class="band kind-SolarPv" d="@model.Band(_ => 0, p => p.SolarKw)" />
+                <path class="band kind-Vpp" d="@model.Band(p => p.SolarKw, p => p.SolarKw + p.VppKw)" />
+                <path class="band kind-Battery" d="@model.Band(p => p.SolarKw + p.VppKw, p => p.SolarKw + p.VppKw + p.BatteryKw)" />
+                <path class="band kind-Grid" d="@model.Band(p => p.SolarKw + p.VppKw + p.BatteryKw, DayChartModel.Total)" />
+                <path class="use" d="@model.Line(p => p.UsedKw)" />
+                @{ ChartPoint now = model.Points[^1]; }
+                @if (clock.LocalStart is not null)
+                {
+                    <circle class="sun" cx="@N(now.X)" cy="13" r="5" />
+                }
+                <circle class="now" cx="@N(now.X)" cy="@N(model.YOf(now.Power.UsedKw))" r="4" />
+                <line class="crosshair" y1="@N(DayChartModel.Top - 6)" y2="@N(DayChartModel.Bottom)" />
+            </svg>
+            <div class="now-halo" style="left:@N(model.Points[^1].X / 10)%;top:@N(model.YOf(model.Points[^1].Power.UsedKw) / 2.56)%"></div>
+            <div class="chart-tip" hidden></div>
+        </div>
+        <p class="caption">Stacked colors show where power comes from, in kW. Where they rise above the white line, the surplus goes out to the grid.</p>
+        <details>
+            <summary>Show as a table</summary>
+            <div class="table-scroll">
+                <table>
+                    <thead><tr><th>Time</th><th>City use (kW)</th>@foreach ((_, string name) in Series) { <th>@name (kW)</th> }</tr></thead>
+                    <tbody>
+                        @foreach (ChartPoint point in model.Points.Where((_, index) => index % Math.Max(1, model.Points.Count / 24) == 0).Reverse())
+                        {
+                            <tr><td>@clock.At(point.Power.SimTimeSeconds)</td><td>@Kw(point.Power.UsedKw)</td><td>@Kw(point.Power.SolarKw)</td>
+                                <td>@Kw(point.Power.VppKw)</td><td>@Kw(point.Power.BatteryKw)</td><td>@Kw(point.Power.GridKw)</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    }
+</section>
+
+@code {
+    private static readonly (string Kind, string Name)[] Series =
+        [("SolarPv", "Solar"), ("Vpp", "VPP"), ("Battery", "Batteries on their own"), ("Grid", "Grid")];
+
+    // Local hour -> strip color, blended in between. Decorative: it follows the clock, not the weather.
+    private static readonly (double Hour, int R, int G, int B)[] SkyStops =
+        [(0, 22, 27, 58), (4.5, 30, 36, 78), (6, 214, 120, 86), (7.5, 120, 176, 222), (12, 92, 170, 236),
+            (17.5, 128, 178, 220), (19.5, 226, 128, 72), (21, 74, 52, 110), (24, 22, 27, 58)];
+
+    private ElementReference _stage;
+    private IJSObjectReference? _module;
+    private DayChartModel? _model;
+    private string _points = "[]";
+    private (int Count, long Last, string Calls, DateTime? Start) _drawn;
+    private bool _changed = true;
+    private bool _attached;
+
+    [Parameter, EditorRequired] public CityState City { get; set; } = CityState.Empty;
+    [CascadingParameter] public SimClock? Clock { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        // The page refreshes every second. Redraw only once the line would visibly move.
+        long last = City.History.Count > 0 ? City.History[^1].SimTimeSeconds : 0;
+        string calls = string.Join(',', City.Events?.Events.Select(call => call.Status) ?? []);
+        DateTime? start = Clock?.LocalStart;
+        long visible = _model is null ? 0 : (_model.End - _model.Start) / 400;
+        _changed = _model is null || last < _drawn.Last || last >= _drawn.Last + Math.Max(1, visible)
+            || calls != _drawn.Calls || start != _drawn.Start;
+        if (!_changed)
+        {
+            return;
+        }
+
+        _drawn = (City.History.Count, last, calls, start);
+        _model = DayChartModel.Build(City.History, City.Events);
+        SimClock clock = Clock ?? SimClock.None;
+        _points = _model is null ? "[]" : JsonSerializer.Serialize(_model.Points.Select(point => new object[]
+        {
+            Math.Round(point.X, 1), clock.At(point.Power.SimTimeSeconds), Kw(point.Power.UsedKw), Kw(point.Power.SolarKw),
+            Kw(point.Power.VppKw), Kw(point.Power.BatteryKw), Kw(point.Power.GridKw),
+        }));
+    }
+
+    protected override bool ShouldRender() => _changed;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_model is null || _attached)
+        {
+            return;
+        }
+
+        _attached = true;
+        try
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./day-chart.js");
+            await _module.InvokeVoidAsync("attach", _stage);
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page closed before the chart was ready.
+        }
+    }
+
+    private static string HourLabel(SimClock clock, long time) => clock.Local(time) is { } local
+        ? local.ToString(local.Minute == 0 ? "h tt" : "h:mm", CultureInfo.InvariantCulture)
+        : $"{time / 60} min";
+
+    private static string Sky(DateTime? local)
+    {
+        double hour = local?.TimeOfDay.TotalHours ?? 12;
+        int after = Array.FindIndex(SkyStops, stop => stop.Hour > hour);
+        (double Hour, int R, int G, int B) a = SkyStops[after - 1];
+        (double Hour, int R, int G, int B) b = SkyStops[after];
+        double t = (hour - a.Hour) / (b.Hour - a.Hour);
+        return $"rgb({Mix(a.R, b.R)},{Mix(a.G, b.G)},{Mix(a.B, b.B)})";
+        int Mix(int from, int to) => (int)(from + ((to - from) * t));
+    }
+
+    private static string Describe(DayChartModel model, SimClock clock)
+    {
+        ChartPoint peak = model.Points.MaxBy(point => point.Power.UsedKw)!;
+        return $"City power from {clock.At(model.Start)}. Use is {Kw(model.Points[^1].Power.UsedKw)} kW now and peaked at {Kw(peak.Power.UsedKw)} kW at {clock.At(peak.Power.SimTimeSeconds)}.";
+    }
+
+    private static string Kw(double value) => value.ToString("N0", CultureInfo.InvariantCulture);
+    private static string N(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is not null)
+        {
+            try
+            {
+                await _module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // The page has already closed.
+            }
+        }
+
+        GC.SuppressFinalize(this);
+    }
+}

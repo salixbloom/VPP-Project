@@ -26,7 +26,7 @@ else
     <p class="caption">
         @if (grid < 0)
         {
-            <span>Making more than it uses: @PowerGauge.Number(-grid) kW is going out to the grid.</span>
+            <span>Making more than it uses: @PowerGauge.Number(-grid) kW is going out to the grid. </span>
         }
         @if (batteries is { UnderDispatch: > 0 })
         {

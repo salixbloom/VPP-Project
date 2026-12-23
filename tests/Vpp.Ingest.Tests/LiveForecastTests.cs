@@ -50,6 +50,15 @@ public sealed class LiveForecastTests
 
         forecast.OnClockAdvanced(120);
         forecast.Snapshot().Series.Single(series => series.CircuitId == 1).Points[^1].ActualKw.ShouldBe(120);
+
+        // Readings for second 181 arrive just before the clock message for second 180 is handled.
+        foreach (DeviceInfo device in roster.Devices)
+        {
+            fleet.Record(new DeviceReading { DeviceId = device.DeviceId, SimTimeSeconds = 181, StateOfChargeFraction = 0.8f });
+        }
+
+        forecast.OnClockAdvanced(180);
+        forecast.Snapshot().Series.Single(series => series.CircuitId == 1).Points.Single(point => point.SimTimeSeconds == 180).ActualKw.ShouldBe(120);
     }
 
     [Fact]

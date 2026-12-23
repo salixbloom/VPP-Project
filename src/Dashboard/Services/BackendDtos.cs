@@ -77,7 +77,8 @@ public sealed record HistoryRangeDto(long FirstSimTimeSeconds, long LastSimTimeS
 
 public sealed record SimControlStatusDto(bool Paused, bool CommsOutage, double SpeedMultiplier,
     bool HeatSpikeSupported = false, bool HeatSpikePending = false, long HeatSpikeEndSeconds = -1,
-    LiveWeatherStatusDto? Weather = null, long CompletedAtSeconds = -1)
+    LiveWeatherStatusDto? Weather = null, long CompletedAtSeconds = -1,
+    DateTime? LocalStart = null)
 {
     /// <summary>The scenario reached its duration: the run cannot advance and accepts no commands.</summary>
     public bool Completed => CompletedAtSeconds >= 0;
@@ -95,7 +96,8 @@ public sealed record PowerMixRowDto(string Kind, double DrawKw, double SupplyKw,
 /// <summary>One segment of a power gauge.</summary>
 public sealed record PowerSlice(string Kind, string Name, double Kw);
 
-public sealed record PowerMixDto(long SimTimeSeconds, IReadOnlyList<PowerMixRowDto> Kinds);
+public sealed record PowerMixDto(long SimTimeSeconds, IReadOnlyList<PowerMixRowDto> Kinds,
+    double EnrolledStoredKwh = 0, double EnrolledCapacityKwh = 0, IReadOnlyList<uint>? ConstrainedCircuits = null);
 
 public sealed record HomeMapResponseDto(long SimTimeSeconds, IReadOnlyList<HomeMapRowDto> Homes);
 

@@ -18,6 +18,7 @@ internal sealed class SimControlState
     private volatile bool _heatSpikeSupported;
     private WeatherAdjustment? _weatherRequest;
     private long _completedAtSeconds = -1;
+    private volatile Tuple<DateTime>? _localStart;
     private volatile LiveWeatherStatus _weather = new(0, null, null, -1, 0, 1);
 
     /// <summary>While true, the publish loop stops advancing entirely - the sim's own clock stands still.</summary>
@@ -40,8 +41,12 @@ internal sealed class SimControlState
     public long CompletedAtSeconds => Volatile.Read(ref _completedAtSeconds);
     public bool Completed => CompletedAtSeconds >= 0;
 
+    /// <summary>The city's local date and time at sim second zero, or null when there is no scenario.</summary>
+    public DateTime? LocalStart => _localStart?.Item1;
+
     internal void ReportCompleted(long simTimeSeconds) => Volatile.Write(ref _completedAtSeconds, simTimeSeconds);
     internal void InitializeSpeed(double speed) => Volatile.Write(ref _speedMultiplier, speed);
+    internal void InitializeCalendar(DateTime? localStart) => _localStart = localStart is { } start ? new(start) : null;
     internal void EnableHeatSpike() => _heatSpikeSupported = true;
     internal WeatherAdjustment? TakeWeatherRequest() => Interlocked.Exchange(ref _weatherRequest, null);
     internal void ReportWeather(LiveWeatherStatus weather) => _weather = weather;

@@ -117,8 +117,8 @@ app.MapGet("/home-map", (uint? circuitId, DeviceRegistry registry, FleetState fl
     CircuitConstraintTracker constraints, RulesProfile profile, ClockTracker clock) =>
     Results.Json(HomeMapProjection.Build(registry, fleet, meters, constraints, profile, clock.SimTimeSeconds, circuitId)));
 
-app.MapGet("/power-mix", (uint? circuitId, DeviceRegistry registry, FleetState fleet, ClockTracker clock) =>
-    Results.Json(HomeMapProjection.Mix(registry, fleet, clock.SimTimeSeconds, circuitId)));
+app.MapGet("/power-mix", (uint? circuitId, DeviceRegistry registry, FleetState fleet, CircuitConstraintTracker constraints, ClockTracker clock) =>
+    Results.Json(HomeMapProjection.Mix(registry, fleet, constraints, clock.SimTimeSeconds, circuitId)));
 
 app.MapGet("/homes/{homeId}", (uint homeId, DeviceRegistry registry, FleetState fleet, HomeMapState meters,
     CircuitConstraintTracker constraints, RulesProfile profile, ClockTracker clock) =>

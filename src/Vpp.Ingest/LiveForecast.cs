@@ -55,7 +55,7 @@ internal sealed class LiveForecast(DeviceRegistry registry, FleetState fleet, Ev
                 foreach (uint id in pool.DeviceIds)
                 {
                     if (roster.Devices.GetValueOrDefault(id) is not { } device
-                        || fleet.Snapshot(id, now) is not { } snapshot || snapshot.LastSimTimeSeconds > now)
+                        || fleet.Snapshot(id, now) is not { } snapshot || snapshot.IsFromAnotherRun(now))
                     {
                         continue;
                     }

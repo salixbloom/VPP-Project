@@ -10,7 +10,7 @@ namespace Dashboard.Tests;
 
 /// <summary>
 /// The dashboard's own layout: the fleet map stays visible regardless of which tab is active, and
-/// exactly one of Fleet/Events/Forecast/Money/Health/Controls/Replay shows below it at a time.
+/// exactly one of Overview/Fleet/Events/Forecast/Money/Health/Controls/Replay shows beside it at a time.
 /// </summary>
 [Trait("Category", "Unit")]
 public sealed class HomeTests : Bunit.BunitContext
@@ -18,17 +18,19 @@ public sealed class HomeTests : Bunit.BunitContext
     public HomeTests()
     {
         Services.AddSingleton(new BackendClient(new FakeHttpClientFactory(HttpStatusCode.OK, "[]")));
+        Services.AddSingleton(services => new CityMonitor(services.GetRequiredService<BackendClient>()));
         JSInterop.Mode = JSRuntimeMode.Loose;
     }
 
     [Fact]
-    public void Fleet_tab_is_active_by_default_and_the_map_is_always_present()
+    public void Overview_tab_is_active_by_default_and_the_map_is_always_present()
     {
         IRenderedComponent<Home> component = Render<Home>();
 
         component.Markup.ShouldContain("aria-label=\"Map\"");
-        component.Find("button.active").TextContent.Trim().ShouldBe("Fleet");
-        component.Markup.ShouldContain("aria-label=\"Fleet\"");
+        component.Find("button.active").TextContent.Trim().ShouldBe("Overview");
+        component.Markup.ShouldContain("aria-label=\"Overview\"");
+        component.Markup.ShouldContain("aria-label=\"City status\"");
         component.Markup.ShouldNotContain("aria-label=\"Controls\"");
     }
 
@@ -41,7 +43,7 @@ public sealed class HomeTests : Bunit.BunitContext
 
         component.Find("button.active").TextContent.Trim().ShouldBe("Controls");
         component.Markup.ShouldContain("aria-label=\"Controls\"");
-        component.Markup.ShouldNotContain("aria-label=\"Fleet\"");
+        component.Markup.ShouldNotContain("aria-label=\"Overview\"");
 
         // The map remains outside the tabbed panel, so switching tabs must never remove it.
         component.Markup.ShouldContain("aria-label=\"Map\"");
@@ -56,6 +58,7 @@ public sealed class HomeTests : Bunit.BunitContext
         // e.g. HealthView says "System health" and ForecastView says "Forecast vs actual").
         (string Tab, string SectionAriaLabel)[] tabs =
         [
+            ("Overview", "Overview"),
             ("Fleet", "Fleet"),
             ("Events", "Events"),
             ("Forecast", "Forecast vs actual"),

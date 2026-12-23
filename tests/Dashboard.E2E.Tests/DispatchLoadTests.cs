@@ -63,7 +63,7 @@ public sealed class DispatchLoadTests(DispatchLoadFixture fixture, BrowserFixtur
         List<IPage> pages = [];
         try
         {
-            foreach (string tab in (string[])["Fleet", "Events", "Forecast", "Money", "Health"])
+            foreach (string tab in (string[])["Overview", "Events", "Forecast", "Money", "Health"])
             {
                 IPage page = await browser.Browser.NewPageAsync();
                 pages.Add(page);

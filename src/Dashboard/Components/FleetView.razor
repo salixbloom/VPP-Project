@@ -5,7 +5,7 @@
     <h2>Fleet</h2>
     @if (Utility is { } utility)
     {
-        <p class="caption">Utility event capacity · five-minute sustainable discharge · sim second @utility.SimTimeSeconds</p>
+        <p class="caption">Utility event capacity · five-minute sustainable discharge · @((Clock ?? SimClock.None).At(utility.SimTimeSeconds))</p>
         <table>
             <thead><tr><th>Circuit</th><th>Eligible devices</th><th>Available kW</th><th>Rated kW</th></tr></thead>
             <tbody>
@@ -99,6 +99,8 @@
 @code {
     private const int PageSize = 100;
     private int _page;
+
+    [CascadingParameter] public SimClock? Clock { get; set; }
 
     [Parameter, EditorRequired]
     public IReadOnlyList<DeviceSnapshotDto> Devices { get; set; } = [];

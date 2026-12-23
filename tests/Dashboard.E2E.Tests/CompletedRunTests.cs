@@ -95,6 +95,7 @@ public sealed class CompletedRunTests(CompletedRunFixture city, BrowserFixture b
             Assert.True(stopped.Success);
             await page.GetByRole(AriaRole.Tab, new() { Name = "Controls", Exact = true }).ClickAsync();
             await Expect(controls).ToContainTextAsync("Status: unknown", new() { Timeout = 30_000 });
+            await Expect(page.Locator("[data-bar=health]")).ToContainTextAsync("The simulation is not responding");
             await controls.GetByRole(AriaRole.Button, new() { Name = "Pause", Exact = true }).ClickAsync();
             await Expect(controls).ToContainTextAsync("Command failed", new() { Timeout = 30_000 });
         }

@@ -38,7 +38,7 @@ internal sealed class MarketCandidates(DeviceRegistry registry, FleetState fleet
             foreach (uint id in deviceIds)
             {
                 if (!roster.Devices.TryGetValue(id, out DeviceInfo? device)
-                    || fleet.Snapshot(id, now) is not { } snapshot || snapshot.LastSimTimeSeconds > now
+                    || fleet.Snapshot(id, now) is not { } snapshot || snapshot.IsFromAnotherRun(now)
                     || (energyOnly && roster.DevicesByHome[device.HomeId].Any(item => item.Kind == DeviceKind.SolarPv)))
                 {
                     continue;

@@ -75,7 +75,8 @@ app.MapGet("/control", (SimControlState control) => Results.Json(
         control.HeatSpikePending,
         control.HeatSpikeEndSeconds,
         control.Weather,
-        control.CompletedAtSeconds
+        control.CompletedAtSeconds,
+        control.LocalStart
     }));
 
 await app.RunAsync().ConfigureAwait(false);
