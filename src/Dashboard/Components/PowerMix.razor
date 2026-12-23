@@ -12,9 +12,13 @@ else
     double usedKw = used.Sum(slice => slice.Kw);
     double solar = Mix.Kinds.Where(row => row.Kind == "SolarPv").Sum(row => row.SupplyKw);
     double stored = Mix.Kinds.Where(row => row.Kind != "SolarPv").Sum(row => row.SupplyKw);
+    double vpp = Mix.Kinds.Sum(row => row.VppSupplyKw);
+    // The VPP directs batteries only, so only those count as on standby.
+    PowerMixRowDto? batteries = Mix.Kinds.FirstOrDefault(row => row.Kind == "Battery");
     // Whatever local sources do not cover comes from the grid; any surplus goes to it.
     double grid = usedKw - solar - stored;
-    PowerSlice[] supplied = [new("Grid", "Grid", Math.Max(0, grid)), new("SolarPv", "Solar", solar), new("Battery", "Batteries", stored)];
+    PowerSlice[] supplied = [new("Grid", "Grid", Math.Max(0, grid)), new("SolarPv", "Solar", solar), new("Vpp", "VPP (directed batteries)", vpp),
+        new("Battery", "Batteries on their own", stored - vpp)];
     <div class="power-gauges">
         <PowerGauge Heading="Used by" Unit="kW in use now" Slices="used" />
         <PowerGauge Heading="Supplied by" Unit="kW supplied now" Slices="supplied" />
@@ -23,6 +27,14 @@ else
         @if (grid < 0)
         {
             <span>Making more than it uses: @PowerGauge.Number(-grid) kW is going out to the grid.</span>
+        }
+        @if (batteries is { UnderDispatch: > 0 })
+        {
+            <span class="vpp-status">VPP is directing @batteries.UnderDispatch.ToString("N0") of @batteries.Enrolled.ToString("N0") enrolled batteries.</span>
+        }
+        else if (batteries is { Enrolled: > 0 })
+        {
+            <span class="vpp-status">VPP on standby: no call in progress, @batteries.Enrolled.ToString("N0") enrolled batteries.</span>
         }
         Live readings from @Mix.Kinds.Sum(row => row.Reporting).ToString("N0") of @Mix.Kinds.Sum(row => row.Devices).ToString("N0") devices.
     </p>

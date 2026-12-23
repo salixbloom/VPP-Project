@@ -23,6 +23,11 @@ replay window are ready as fast as the host can publish. It uses the default ado
 eligible devices) rather than hand-copied numbers, so it tracks `AdoptionRates.Default` if that
 ever changes.
 
+`scenarios/dashboard-summer-day-1k.json` and `scenarios/dashboard-winter-day-1k.json` run the
+1,000-home test city through 24 hours from 05:00 local, so lights, heating, cooling and hot water go
+through their daily cycles. Start one with `./scripts/run-dashboard-test.ps1 -Day Summer` or
+`-Day Winter`. The VPP makes hour-long calls from 07:00 to 09:00 and 17:00 to 21:00. They ask for 60x; the achieved speed depends on the machine.
+
 Use UTF-8 JSON with the field names shown below. Relative paths are relative to the scenario file.
 This example creates a synthetic city with an enrolled battery at every home.
 
@@ -77,6 +82,9 @@ This example creates a synthetic city with an enrolled battery at every home.
   overrides, for example [{"atSeconds":180,"kind":"wildfireSmokeWeek"}]. Supported kinds are
   heatDome, arcticColdSnap, and wildfireSmokeWeek. Omitting historical weather uses configurable
   constants, with defaults of 10 °C and zero irradiance.
+- For a repeating day instead, use weather.daily, for example
+  {"lowC":15,"highC":33,"peakIrradianceWPerM2":900,"sunriseHour":5,"sunsetHour":20.75}. It is
+  coolest at 05:00 local time and hottest at 16:00, and accepts the same overrides.
 
 ## Continue or branch
 

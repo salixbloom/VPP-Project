@@ -192,14 +192,16 @@ public static class CityFile
                 throw new CityFileFormatException("The thermostat profile count must be between one and the home count.");
             }
 
+            const int ValuesPerProfile = 2 * HourlyThermostat.ValuesPerDay;
+            float[] setpoints = ReadSingleArray(stream, checked(count * ValuesPerProfile), "thermostat profiles");
             profiles = new HourlyThermostat[count];
             for (int profile = 0; profile < count; profile++)
             {
-                float[] weekday = ReadSingleArray(stream, HourlyThermostat.ValuesPerDay, "weekday thermostat");
-                float[] weekend = ReadSingleArray(stream, HourlyThermostat.ValuesPerDay, "weekend thermostat");
+                ReadOnlySpan<float> days = setpoints.AsSpan(profile * ValuesPerProfile, ValuesPerProfile);
                 try
                 {
-                    profiles[profile] = new HourlyThermostat(weekday, weekend);
+                    profiles[profile] = new HourlyThermostat(
+                        days[..HourlyThermostat.ValuesPerDay], days[HourlyThermostat.ValuesPerDay..]);
                 }
                 catch (ArgumentException error)
                 {

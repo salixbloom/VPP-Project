@@ -89,7 +89,8 @@ public sealed record LiveWeatherStatusDto(long SimTimeSeconds, float? OutdoorC, 
 public sealed record HomeMapRowDto(uint HomeId, uint CircuitId, float? NetLoadKw, bool Measured,
     bool Eligible, bool UnderDispatch, bool CircuitConstrained, float? LiveKw = null);
 
-public sealed record PowerMixRowDto(string Kind, double DrawKw, double SupplyKw, int Devices, int Reporting);
+public sealed record PowerMixRowDto(string Kind, double DrawKw, double SupplyKw, int Devices, int Reporting,
+    double VppSupplyKw = 0, int UnderDispatch = 0, int Enrolled = 0);
 
 /// <summary>One segment of a power gauge.</summary>
 public sealed record PowerSlice(string Kind, string Name, double Kw);

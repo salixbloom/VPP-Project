@@ -23,7 +23,8 @@ showed which way power was moving or what was using it.
   itself uses reaches neither, and the node then reads "Used at home".
 - **Usage and supply gauges.** One semicircle splits current consumption by device kind for the city, the circuit
   and the home. Percentages use largest-remainder rounding, so they total exactly 100. A second
-  gauge splits supply into net grid import, solar and batteries. When local sources exceed usage the
+  gauge splits supply into net grid import, solar, batteries the VPP is directing and batteries acting
+  on their own. Homes exporting without a VPP call are not counted as VPP power. When local sources exceed usage the
   grid supplies nothing, and the surplus is stated as going out. A table beside each arc carries
   the same figures. `GET /power-mix?circuitId=` provides the totals.
 - Each device kind keeps one color everywhere. The palette was checked for color-vision separation

@@ -1,8 +1,13 @@
+# -Day runs 24 simulated hours from 05:00 at up to 60x instead of the 40-minute test.
+param([ValidateSet('Summer', 'Winter')][string]$Day)
+
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $repo 'src/AppHost'
-$scenario = Join-Path $repo 'scenarios/dashboard-test-1k.json'
-$dispatch = Join-Path $repo 'scenarios/dashboard-test-dispatch.json'
+$scenarioName = if ($Day) { "dashboard-$($Day.ToLowerInvariant())-day-1k" } else { 'dashboard-test-1k' }
+$scenario = Join-Path $repo "scenarios/$scenarioName.json"
+$dispatchName = if ($Day) { 'dashboard-day-dispatch' } else { 'dashboard-test-dispatch' }
+$dispatch = Join-Path $repo "scenarios/$dispatchName.json"
 $appArgs = @(
     "--SIM_SCENARIO_PATH=$scenario"
     "--DISPATCH_SCHEDULE_PATH=$dispatch"

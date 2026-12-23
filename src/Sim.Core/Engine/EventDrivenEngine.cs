@@ -46,10 +46,11 @@ public sealed class EventDrivenEngine
         IGridObserver? gridObserver = null,
         IWeatherSource? weather = null,
         DayOfWeek epochDayUtc = DayOfWeek.Monday,
-        GridBroadcasts? broadcasts = null)
+        GridBroadcasts? broadcasts = null,
+        bool relaxHeatingInWarmWeather = false)
     {
         _kernel = new ReferenceEngine(state, partition, maxDegreeOfParallelism, seed, utcOffsetSeconds,
-            communications, gridObserver, weather, epochDayUtc, broadcasts);
+            communications, gridObserver, weather, epochDayUtc, broadcasts, relaxHeatingInWarmWeather);
         _broadcasts = broadcasts;
         _seed = seed;
         _utcOffsetSeconds = utcOffsetSeconds;
@@ -68,6 +69,7 @@ public sealed class EventDrivenEngine
             switch (table.Kind)
             {
                 case DeviceKind.BaseLoad:
+                case DeviceKind.Lighting:
                 case DeviceKind.WaterHeater:
                     foreach (int home in table.HomeIndices)
                     {

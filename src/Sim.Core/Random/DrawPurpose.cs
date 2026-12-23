@@ -42,4 +42,7 @@ public enum DrawPurpose
 
     /// <summary>Device-level quirks: setpoint offsets, efficiency scatter (1.3, 1.4).</summary>
     DeviceQuirk = 7,
+
+    /// <summary>How early or late a home's lighting day runs (decision 0080).</summary>
+    LightingShift = 8,
 }

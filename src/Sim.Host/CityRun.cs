@@ -133,14 +133,14 @@ internal sealed partial class CityRun
         {
             EventDrivenEngine engine = new(state, seed: scenario.File.Seed, utcOffsetSeconds: scenario.ScheduleOffsetSeconds,
                 communications: link, gridObserver: grid, weather: weather, epochDayUtc: scenario.Epoch.DayOfWeek,
-                broadcasts: broadcasts);
+                broadcasts: broadcasts, relaxHeatingInWarmWeather: scenario.IsGeneratedCity);
             run = new CityRun(engine, link, lag, grid, scenario);
         }
         else
         {
             ReferenceEngine engine = new(state, seed: scenario.File.Seed, utcOffsetSeconds: scenario.ScheduleOffsetSeconds,
                 communications: link, gridObserver: grid, weather: weather, epochDayUtc: scenario.Epoch.DayOfWeek,
-                broadcasts: broadcasts);
+                broadcasts: broadcasts, relaxHeatingInWarmWeather: scenario.IsGeneratedCity);
             run = new CityRun(engine, link, lag, grid, scenario);
         }
 

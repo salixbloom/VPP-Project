@@ -35,8 +35,12 @@ public enum DeviceKind
     WaterHeater = 5,
 
     /// <summary>
-    /// The home's uncontrollable load - lighting, cooking, electronics. Every home has one, so it
-    /// is not subject to an adoption rate.
+    /// The home's uncontrollable load - cooking, refrigeration, electronics. Every home has one, so
+    /// it is not subject to an adoption rate. Includes lighting only where the home has no separate
+    /// <see cref="Lighting"/> device.
     /// </summary>
     BaseLoad = 6,
+
+    /// <summary>Household lights, following the time of day (decision 0080). Not controllable.</summary>
+    Lighting = 7,
 }

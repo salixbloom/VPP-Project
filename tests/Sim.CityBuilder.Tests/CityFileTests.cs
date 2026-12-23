@@ -4,6 +4,7 @@ using Shouldly;
 using Sim.CityBuilder;
 using Sim.Core.Cities;
 using Sim.Core.Occupants;
+using Sim.Core.Thermal;
 using Tests.Shared;
 using Xunit;
 
@@ -335,11 +336,14 @@ public sealed class CityFileTests
     [Fact]
     public void An_invalid_boolean_byte_is_rejected()
     {
-        byte[] bytes = WriteToBytes(CityGenerator.Generate(Parameters()));
+        City city = CityGenerator.Generate(Parameters());
+        byte[] bytes = WriteToBytes(city);
 
-        // The enrolled column is the last thing written for each device table, so the final byte of
-        // the file is a boolean flag. Anything but 0 or 1 must be refused.
-        bytes[^1] = 37;
+        // The enrolled column is the last thing written for each device table, so the byte before the
+        // thermostat section is a boolean flag. Anything but 0 or 1 must be refused.
+        int thermostatBytes = sizeof(int) + (city.HomeCount * sizeof(int))
+            + (city.Thermostats.Length * 2 * HourlyThermostat.ValuesPerDay * sizeof(float));
+        bytes[^(thermostatBytes + 1)] = 37;
 
         using MemoryStream stream = new(bytes);
 

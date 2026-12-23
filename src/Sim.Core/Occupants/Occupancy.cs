@@ -317,10 +317,10 @@ public static class Occupancy
         int secondOfDay = LocalSecondOfDay(simTimeSeconds, utcOffsetSeconds);
         double hour = secondOfDay / 3600.0;
 
-        // Two Gaussian humps: 07:00 and 19:00. The weights sum to roughly one over the day, so the
+        // Two Gaussian humps: showers around 07:00, then dishes, laundry and baths around 20:30. The weights sum to roughly one over the day, so the
         // daily total lands near the profile's figure without a normalisation pass.
         double morning = Hump(hour, centre: 7.0, width: 1.2) * 0.45;
-        double evening = Hump(hour, centre: 19.0, width: 1.6) * 0.55;
+        double evening = Hump(hour, centre: 20.5, width: 1.4) * 0.55;
         double shareOfDayPerHour = morning + evening;
 
         double expectedKwh = profile.HotWaterDailyKwh * shareOfDayPerHour * (stepSeconds / 3600.0);

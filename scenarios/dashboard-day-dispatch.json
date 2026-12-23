@@ -1,0 +1,8 @@
+[
+  { "circuitId": 1, "triggerSimTimeSeconds": 7200, "targetKw": 200, "durationSeconds": 3600 },
+  { "circuitId": 2, "triggerSimTimeSeconds": 10800, "targetKw": 200, "durationSeconds": 3600 },
+  { "circuitId": 1, "triggerSimTimeSeconds": 43200, "targetKw": 200, "durationSeconds": 3600 },
+  { "circuitId": 2, "triggerSimTimeSeconds": 46800, "targetKw": 200, "durationSeconds": 3600 },
+  { "circuitId": 1, "triggerSimTimeSeconds": 50400, "targetKw": 200, "durationSeconds": 3600 },
+  { "circuitId": 2, "triggerSimTimeSeconds": 54000, "targetKw": 200, "durationSeconds": 3600 }
+]
