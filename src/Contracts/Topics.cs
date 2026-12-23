@@ -26,6 +26,9 @@ public enum TopicKind
 
     /// <summary>Per-circuit dispatch commands, published by the VPP server.</summary>
     Dispatch,
+
+    /// <summary>How far the VPP has processed. No circuit.</summary>
+    Progress,
 }
 
 /// <summary>
@@ -44,6 +47,9 @@ public static class Topics
 
     /// <summary>Static registry: <c>sim/registry</c>.</summary>
     public const string Registry = "sim/registry";
+
+    /// <summary>VPP ingest progress: <c>vpp/progress</c>.</summary>
+    public const string Progress = "vpp/progress";
 
     private const string SimPrefix = "sim/";
     private const string DispatchPrefix = "vpp/dispatch/";
@@ -92,6 +98,12 @@ public static class Topics
         if (span.SequenceEqual(Registry))
         {
             kind = TopicKind.Registry;
+            return true;
+        }
+
+        if (span.SequenceEqual(Progress))
+        {
+            kind = TopicKind.Progress;
             return true;
         }
 

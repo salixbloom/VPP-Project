@@ -3,7 +3,18 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Latest handoff — 2026-12-23T20:00Z [TOOL]:** PR #56 (operator Overview) is merged (`develop` db57ea5). Work is on `feature/sky-conditions`; the user asked for it to be pushed and squash-merged once checks pass. Decision 0082.
+**Latest handoff — 2026-12-23T19:40Z [TOOL]:** PR #57 (skies, 0082) is merged (`develop` ed94ce7). The user asked about running efficiently at higher speeds; findings below, no code changed yet.
+- [DISCOVERIES] 2026-12-23T19:40Z [TOOL] The 1k city computes and encodes a sim second in 0.56 ms, 0.92 ms with a broker configured like ours (`set_tcp_nodelay true`, already in `mosquitto.conf`; without it, 37 ms). Yet a live 60x run got 34.7x. The probe reproduced it (35.6x): `Task.Delay` after each step loses time to coarse Windows timers. Pacing against a fixed schedule gave 59.9x. Ingest and database limits not measured.
+- [PLANS] 2026-12-23T19:40Z [CODE] Proposed: fixed-schedule pacing, then measure ingest and 75k above 60x, then consider skipping quiet seconds (changes results, needs a decision record).
+- [USER] 2026-12-23T19:57Z Approved the first two plan steps: fix pacing, then measure the next limit.
+- [PROGRESS] 2026-12-23T19:57Z [CODE] `StepPacer` (0083) is on `feature/higher-speeds`. Live: 1k city holds 60x and 100x with no lost batches.
+- [DISCOVERIES] 2026-12-23T19:57Z [TOOL] Ingest is the next limit: 75k homes send about 17,000 readings per sim second; the VPP keeps up at 2x, lags at 5x and loses batches at 10x. 1k unpaced (739x) also loses batches. 10,000-row writes instead of 500 helped by about half.
+- [USER] 2026-12-23T20:20Z Wants the pacing and data-loss fixes in one PR.
+- [PROGRESS] 2026-12-23T20:20Z [CODE] `vpp/progress`, `ProgressReporter` and `VppBacklog` make the simulator wait for the VPP (0083, same branch).
+- [DISCOVERIES] 2026-12-23T20:20Z [TOOL] The loss was Mosquitto's 1,000-message queue: a broker test fails without the wait and passes with it. Live, no batches lost: 1k 60x, 100x and 382x unpaced; 75k settles at about 2x, the VPP's own pace.
+- [PLANS] 2026-12-23T20:20Z [CODE] Next proposal: raise ingest throughput, starting with larger database writes.
+
+**Earlier handoff — 2026-12-23T20:00Z [TOOL]:** PR #56 (operator Overview) is merged (`develop` db57ea5). Work is on `feature/sky-conditions`; the user asked for it to be pushed and squash-merged once checks pass. Decision 0082.
 - [DECISIONS] 2026-12-23T20:00Z [USER] Requested skies that change ground irradiance: clear, steady cover at 85-95%, patchy cover from 0% to 100%, overcast at 0%. Then replaced overcast with low/medium/high severity at 20-45%, 10-25% and 5-10%, on top of seasonal sunlight. [ASSUMPTION] The percentages mean sunlight reaching the ground.
 - [DISCOVERIES] 2026-12-23T20:00Z [TOOL] Clouds added about 0.4 ms to a 2.3 ms reference step for 75,000 homes, with no extra allocation. A full solution build died once with 0.9 GB of memory free; `-m:3` completed.
 

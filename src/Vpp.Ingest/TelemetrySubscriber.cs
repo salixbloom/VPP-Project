@@ -63,6 +63,7 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
     private readonly IngestChannel<DeviceReadingRow> _channel;
     private readonly FleetState _fleetState;
     private readonly IngestReadiness? _readiness;
+    private readonly IngestProgressTracker? _progress;
     private readonly GapDetector _gapDetector = new();
 
     // Set once at the top of ExecuteAsync. MqttApplicationMessageReceivedEventArgs carries no
@@ -76,7 +77,8 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
         IConfiguration config,
         IngestState state,
         IngestChannel<DeviceReadingRow> channel,
-        FleetState fleetState, IngestReadiness? readiness = null)
+        FleetState fleetState, IngestReadiness? readiness = null,
+        IngestProgressTracker? progress = null)
     {
         _logger = logger;
         _config = config;
@@ -84,6 +86,7 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
         _channel = channel;
         _fleetState = fleetState;
         _readiness = readiness;
+        _progress = progress;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -96,6 +99,11 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
         using IMqttClient client = factory.CreateMqttClient();
 
         client.ApplicationMessageReceivedAsync += OnMessageAsync;
+        client.DisconnectedAsync += _ =>
+        {
+            _progress?.TelemetryDisconnected();
+            return Task.CompletedTask;
+        };
 
         MqttClientOptions options = new MqttClientOptionsBuilder()
             .WithTcpServer(host, port)
@@ -205,6 +213,7 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
                 _stoppingToken).ConfigureAwait(false);
         }
 
+        _progress?.TelemetryProcessed(batch.SimTimeSeconds);
         LogReceived(batch.Sequence, circuitId, batch.Readings.Count, batch.SimTimeSeconds);
     }
 

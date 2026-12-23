@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package spokanevpp.v1;
+
+option csharp_namespace = "Contracts.V1";
+
+// How far the VPP has processed what it was sent. Published on vpp/progress so a simulation
+// running faster than real time can wait for it (decision 0083). A real utility link has no
+// equivalent: real devices cannot run ahead of the clock.
+message IngestProgress {
+  // Simulated time of the latest telemetry batch processed. Zero while the VPP is
+  // not receiving telemetry. Decision 0003.
+  int64 telemetry_sim_time_seconds = 1;
+
+  // The same for meter batches, which arrive on their own subscription.
+  int64 meter_sim_time_seconds = 2;
+}

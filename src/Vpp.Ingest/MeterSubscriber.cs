@@ -51,18 +51,21 @@ internal sealed partial class MeterSubscriber : BackgroundService
     private readonly IngestChannel<MeterIntervalRow> _channel;
     private readonly HomeMapState? _mapState;
     private readonly IngestReadiness? _readiness;
+    private readonly IngestProgressTracker? _progress;
     private readonly GapDetector _gapDetector = new();
     private CancellationToken _stoppingToken;
 
     public MeterSubscriber(
         ILogger<MeterSubscriber> logger, IConfiguration config, IngestChannel<MeterIntervalRow> channel,
-        HomeMapState? mapState = null, IngestReadiness? readiness = null)
+        HomeMapState? mapState = null, IngestReadiness? readiness = null,
+        IngestProgressTracker? progress = null)
     {
         _logger = logger;
         _config = config;
         _channel = channel;
         _mapState = mapState;
         _readiness = readiness;
+        _progress = progress;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -75,6 +78,11 @@ internal sealed partial class MeterSubscriber : BackgroundService
         using IMqttClient client = factory.CreateMqttClient();
 
         client.ApplicationMessageReceivedAsync += OnMessageAsync;
+        client.DisconnectedAsync += _ =>
+        {
+            _progress?.MetersDisconnected();
+            return Task.CompletedTask;
+        };
 
         MqttClientOptions options = new MqttClientOptionsBuilder()
             .WithTcpServer(host, port)
@@ -162,6 +170,7 @@ internal sealed partial class MeterSubscriber : BackgroundService
                 _stoppingToken).ConfigureAwait(false);
         }
 
+        _progress?.MetersProcessed(batch.SimTimeSeconds);
         LogReceived(batch.Sequence, circuitId, batch.Intervals.Count, batch.SimTimeSeconds);
     }
 

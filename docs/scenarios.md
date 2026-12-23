@@ -26,7 +26,8 @@ ever changes.
 `scenarios/dashboard-summer-day-1k.json` and `scenarios/dashboard-winter-day-1k.json` run the
 1,000-home test city through 24 hours from 05:00 local, so lights, heating, cooling and hot water go
 through their daily cycles. Start one with `./scripts/run-dashboard-test.ps1 -Day Summer` or
-`-Day Winter`. The VPP makes hour-long calls from 07:00 to 09:00 and 17:00 to 21:00. They ask for 60x; the achieved speed depends on the machine.
+`-Day Winter`. The VPP makes hour-long calls from 07:00 to 09:00 and 17:00 to 21:00. They run at 60x
+if the machine and the VPP can keep up ([decision 0083](decisions/0083-pacing-and-backlog.md)).
 
 Use UTF-8 JSON with the field names shown below. Relative paths are relative to the scenario file.
 This example creates a synthetic city with an enrolled battery at every home.

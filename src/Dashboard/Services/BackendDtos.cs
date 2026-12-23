@@ -78,7 +78,7 @@ public sealed record HistoryRangeDto(long FirstSimTimeSeconds, long LastSimTimeS
 public sealed record SimControlStatusDto(bool Paused, bool CommsOutage, double SpeedMultiplier,
     bool HeatSpikeSupported = false, bool HeatSpikePending = false, long HeatSpikeEndSeconds = -1,
     LiveWeatherStatusDto? Weather = null, long CompletedAtSeconds = -1,
-    DateTime? LocalStart = null, SkyStatusDto? Sky = null)
+    DateTime? LocalStart = null, SkyStatusDto? Sky = null, bool WaitingForVpp = false)
 {
     /// <summary>The scenario reached its duration: the run cannot advance and accepts no commands.</summary>
     public bool Completed => CompletedAtSeconds >= 0;

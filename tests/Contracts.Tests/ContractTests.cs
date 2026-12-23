@@ -247,6 +247,7 @@ public class TopicTests
     public void Fixed_topics_match_the_layout_in_plan_0_4()
     {
         Topics.Clock.ShouldBe("sim/clock");
+        Topics.Progress.ShouldBe("vpp/progress");
         Topics.Registry.ShouldBe("sim/registry");
         Topics.Telemetry(5).ShouldBe("sim/5/telemetry");
         Topics.Meters(5).ShouldBe("sim/5/meters");
@@ -269,10 +270,11 @@ public class TopicTests
     }
 
     [Fact]
-    public void Clock_and_registry_parse_with_no_circuit()
+    public void Citywide_topics_parse_with_no_circuit()
     {
         AssertRoundTrip(Topics.Clock, TopicKind.Clock, 0);
         AssertRoundTrip(Topics.Registry, TopicKind.Registry, 0);
+        AssertRoundTrip(Topics.Progress, TopicKind.Progress, 0);
     }
 
     [Theory]
@@ -356,6 +358,7 @@ public class TopicPropertyTests
                 TopicKind.Acks => Topics.Acks(circuitId),
                 TopicKind.Constraints => Topics.Constraints(circuitId),
                 TopicKind.Dispatch => Topics.Dispatch(circuitId),
+                TopicKind.Progress => Topics.Progress,
                 _ => string.Empty,
             };
 

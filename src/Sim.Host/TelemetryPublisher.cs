@@ -36,6 +36,7 @@ internal sealed partial class TelemetryPublisher : BackgroundService
 
     private const int MaxConnectAttempts = 30;
     private const string DispatchWildcard = "vpp/dispatch/+";
+    private static readonly TimeSpan BacklogPoll = TimeSpan.FromMilliseconds(5);
 
     private readonly ILogger<TelemetryPublisher> _logger;
     private readonly IConfiguration _config;
@@ -138,12 +139,17 @@ internal sealed partial class TelemetryPublisher : BackgroundService
     private async Task PublishCityAsync(CityRun city, IMqttClient client, MqttClientOptions options,
         string host, int port, CancellationToken stoppingToken)
     {
-        client.ApplicationMessageReceivedAsync += args => HandleDispatchAsync(city, args.ApplicationMessage);
+        VppBacklog backlog = new(city.State.City.CircuitCount, TimeProvider.System);
+        client.ApplicationMessageReceivedAsync += args => HandleMessageAsync(city, backlog, args.ApplicationMessage);
         bool subscribed = false;
+        StepPacer pacer = new(TimeProvider.System);
         MqttApplicationMessage registryMessage = BuildRegistryMessage(CityRegistry.Build(city.State.City, city.RunId));
 
-        async Task Send(MqttApplicationMessage message, CancellationToken token) =>
+        async Task Send(MqttApplicationMessage message, CancellationToken token)
+        {
             await RatedGridRun.PublishAsync(client, message, token).ConfigureAwait(false);
+            backlog.Published(message.Topic, city.State.SimTimeSeconds);
+        }
 
         try
         {
@@ -151,11 +157,12 @@ internal sealed partial class TelemetryPublisher : BackgroundService
             {
                 if (_control.Paused)
                 {
+                    pacer.Reset();
+                    _control.ReportWaitingForVpp(false);
                     await Task.Delay(TimeSpan.FromMilliseconds(200), stoppingToken).ConfigureAwait(false);
                     continue;
                 }
 
-                long started = Stopwatch.GetTimestamp();
                 try
                 {
                     if (!client.IsConnected)
@@ -174,7 +181,17 @@ internal sealed partial class TelemetryPublisher : BackgroundService
                             throw new InvalidOperationException("The broker did not grant the city dispatch subscription at QoS 1.");
                         }
 
+                        await client.SubscribeAsync(Topics.Progress, MqttQualityOfServiceLevel.AtLeastOnce, stoppingToken)
+                            .ConfigureAwait(false);
                         subscribed = true;
+                    }
+
+                    bool wait = backlog.ShouldWait();
+                    _control.ReportWaitingForVpp(backlog.HoldingBack);
+                    if (wait)
+                    {
+                        await Task.Delay(BacklogPoll, stoppingToken).ConfigureAwait(false);
+                        continue;
                     }
 
                     if (_control.TakeWeatherRequest() is { } adjustment)
@@ -197,14 +214,10 @@ internal sealed partial class TelemetryPublisher : BackgroundService
                     await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken).ConfigureAwait(false);
                 }
 
-                double speed = _control.SpeedMultiplier;
-                if (speed > 0 && !city.Finished)
+                TimeSpan untilNext = pacer.AfterStep(_control.SpeedMultiplier);
+                if (untilNext > TimeSpan.Zero && !city.Finished)
                 {
-                    TimeSpan remaining = TimeSpan.FromSeconds(1 / speed) - Stopwatch.GetElapsedTime(started);
-                    if (remaining > TimeSpan.Zero)
-                    {
-                        await Task.Delay(remaining, stoppingToken).ConfigureAwait(false);
-                    }
+                    await Task.Delay(untilNext, stoppingToken).ConfigureAwait(false);
                 }
             }
         }
@@ -225,6 +238,23 @@ internal sealed partial class TelemetryPublisher : BackgroundService
         .WithTopicFilter(DispatchWildcard, MqttQualityOfServiceLevel.AtLeastOnce,
             retainAsPublished: true, retainHandling: MqttRetainHandling.DoNotSendOnSubscribe)
         .Build();
+
+    private Task HandleMessageAsync(CityRun city, VppBacklog backlog, MqttApplicationMessage message)
+    {
+        if (message.Topic != Topics.Progress)
+        {
+            return HandleDispatchAsync(city, message);
+        }
+
+        // Flow control rather than a modelled link, so a simulated outage does not cut it.
+        if (MessageSerializer.TryParse(IngestProgress.Parser, message.Payload.ToArray(), out IngestProgress? progress)
+            && progress is not null)
+        {
+            backlog.Report(progress);
+        }
+
+        return Task.CompletedTask;
+    }
 
     private Task HandleDispatchAsync(CityRun city, MqttApplicationMessage message)
     {
