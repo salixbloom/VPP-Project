@@ -230,6 +230,80 @@ public sealed class PoolingEngineTests
     }
 
     /// <summary>
+    /// Dispatch asks for one circuit at a time, so that answer must match the city-wide one exactly,
+    /// including member order, which decides who is called first among equal devices.
+    /// </summary>
+    [Trait("Category", "Equivalence")]
+    [Fact]
+    public void One_circuits_pool_is_identical_to_its_entry_in_the_city_wide_build()
+    {
+        const uint EmptyCircuit = 5;
+        const uint ConstrainedCircuit = 2;
+        Registry published = new();
+        for (uint home = 1; home <= 60; home++)
+        {
+            published.Homes.Add(new HomeInfo { HomeId = home, CircuitId = (home % 5) + 1 });
+        }
+
+        // Listed in descending ID order with two devices a home, so registry order is not ID order.
+        for (uint id = 120; id >= 1; id--)
+        {
+            uint home = ((id - 1) % 60) + 1;
+            published.Devices.Add(new DeviceInfo
+            {
+                DeviceId = id,
+                HomeId = home,
+                Kind = DeviceKind.Battery,
+                Enrolled = id % 7 != 0 && (home % 5) + 1 != EmptyCircuit,
+                MaxChargeKw = 5f,
+                MaxDischargeKw = 3f + (id % 4),
+            });
+        }
+
+        DeviceRegistry registry = new();
+        registry.Load(published);
+        FleetState fleet = new(registry);
+        for (uint id = 1; id <= 125; id++) // 121-125 are not in the registry
+        {
+            if (id % 11 != 0) // some devices have never reported
+            {
+                fleet.Record(new DeviceReading { DeviceId = id, SimTimeSeconds = id % 3 * 200 });
+            }
+        }
+
+        CircuitConstraintTracker constraints = new();
+        constraints.Record(new GridConstraint { CircuitId = ConstrainedCircuit, Constrained = true });
+        PoolingEngine engine = new(registry, fleet, constraints);
+
+        foreach (RulesProfile profile in (RulesProfile[])[RulesProfile.RtoBaaja2108, RulesProfile.SpokaneToday])
+        {
+            foreach (long now in (long[])[0, 350, 450, 10_000])
+            {
+                IReadOnlyList<Pool> city = engine.BuildPools(now, profile);
+                for (uint circuit = 0; circuit <= 6; circuit++)
+                {
+                    Pool? one = engine.BuildPool(circuit, now, profile);
+                    Pool[] expected = [.. city.Where(pool => pool.CircuitId == circuit)];
+
+                    one.HasValue.ShouldBe(expected.Length == 1, $"circuit {circuit} at {now}");
+                    if (one is { } pool)
+                    {
+                        pool.DeviceIds.ShouldBe(expected[0].DeviceIds);
+                        pool.Aggregation.EligibleFacilityCount.ShouldBe(expected[0].Aggregation.EligibleFacilityCount);
+                        pool.Aggregation.EligibleCapacityKw.ShouldBe(expected[0].Aggregation.EligibleCapacityKw);
+                        pool.Aggregation.Reasons.ShouldBe(expected[0].Aggregation.Reasons);
+                        pool.CircuitConstrained.ShouldBe(expected[0].CircuitConstrained);
+                        pool.AtRisk.ShouldBe(expected[0].AtRisk);
+                        pool.IsPoolable.ShouldBe(expected[0].IsPoolable);
+                    }
+                }
+            }
+        }
+
+        engine.BuildPools(0, RulesProfile.RtoBaaja2108).Count.ShouldBeGreaterThan(1, "the comparison must cover real pools");
+    }
+
+    /// <summary>
     /// <c>PLAN-phase2.md</c> 2.5's <c>Chaos</c> variant - the first test anywhere in this
     /// solution tagged with that category. "With faults turned up, the VPP never commits what
     /// it can't deliver" (PLAN-phase2.md's own definition): as devices drop out one at a time

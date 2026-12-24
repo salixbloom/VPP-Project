@@ -3,7 +3,24 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Latest handoff — 2026-12-23T19:40Z [TOOL]:** PR #57 (skies, 0082) is merged (`develop` ed94ce7). The user asked about running efficiently at higher speeds; findings below, no code changed yet.
+**Latest handoff — 2026-12-24T06:20Z [TOOL]:** Homes on real parcels (0086) is on `feature/parcel-map` in the git worktree `C:\Code\VPP-Project-parcels`, uncommitted. `feature/faster-intake` (0084, 0085) is in this folder, also uncommitted and tested.
+- [USER] 2026-12-24T06:20Z Wants homes on random Spokane parcels, and circuits grown from central points with equal-step radii, lower number winning overlaps. Has not yet approved commits or merges for either branch.
+- [DISCOVERIES] 2026-12-24T06:20Z [TOOL] The state parcel layer is open data for any use; Spokane County's own copy is CC BY-NC-SA. Only centers rounded to 10 m are kept (83,384). At 75k homes circuits hold 229-2,582 homes.
+- [OUTCOMES] 2026-12-24T06:20Z [TOOL] Parcel branch: Release build 0 warnings, format clean, buf lint and breaking passed (image digest d81ef436), core 1129 passed/1 deliberate skip, Integration 49/49, EndToEnd 3/3, browser 8/8, load 3/3.
+- [DECISIONS] 2026-12-24T06:40Z [USER] Clouds looked like sewage. [CODE] Now pale over green ground; broken clouds are 1.8 km with rotated noise layers and softer edges (0086), which changes broken-cloud results. All suites rerun afterwards.
+- [DECISIONS] 2026-12-24T06:55Z [USER] Clouds approved; ripples must not bump into other squares. [CODE] Rings stop short of halfway to the nearest home, guarded by a browser test; called homes in the city view pulse in place (0086).
+- [DISCOVERIES] 2026-12-24T19:49Z [TOOL] The old DispatchLoadTests (about 120 commands a burst) fails at random on the parcel branch, more so on battery. With the faster-intake version of the test, three alternating runs each: parcel branch 14,600 commands/s with five dashboards, `develop` 14,300. Merge faster intake first. Cloud smoothing is now done once per sky, not per frame.
+
+**Earlier handoff — 2026-12-23T22:33Z [TOOL]:** PR #58 (pacing and backlog, 0083) is merged (`develop` f5d809f). Faster intake (0084) is on `feature/faster-intake`, uncommitted.
+- [USER] 2026-12-23T22:33Z Asked to keep working on ingest throughput.
+- [DISCOVERIES] 2026-12-23T22:33Z [TOOL] The database write was the limit (about 2.4x at 75k homes); the rest of ingest could do about 106x. Eight concurrent 5,000-row writes raise a live 75k run from 2x to 11x (four: 6-9x), no batches lost. Concurrent upserts of the same rows in different orders deadlock, so rows are sorted.
+- [DISCOVERIES] 2026-12-23T23:12Z [TOOL] OPEN: `Five_live_dashboards_preserve_ingest...` fails its 70% floor on published commands, a burst of about 10-17 ms. Loaded/baseline: `develop` 68, 75, 103%; with 0084 67, 71, 97, 59%. Commands/s with dashboards open: `develop` 6,873-10,342; 0084 6,839-13,259. No slowdown shown, but too noisy to rule one out. Next: a longer sample in the test, same 70% floor.
+- [USER] 2026-12-24T05:34Z Approved changing how the load test measures, and wants command sending faster too.
+- [OUTCOMES] 2026-12-24T05:34Z [TOOL] Supersedes OPEN above: the test now sums about 6,000 commands (70% floor kept). Three alternating runs each: `develop` 103-111%, 0084+0085 101-116%, so no slowdown. Final code: Release build 0 warnings, format clean, core 1114 passed/1 deliberate skip, Integration 50/50, EndToEnd 3/3, browser 8/8, load 3/3.
+- [DISCOVERIES] 2026-12-24T05:34Z [TOOL] Calling one circuit rebuilt all pools: 11-26 ms at 75k homes, now 0.4-0.7 ms (0085). The rest is one network write per command, about 20 ms per 750; more connections do not help, only packing commands together would (wire contract change, not done).
+- [PLANS] 2026-12-24T05:34Z [CODE] Uncommitted on `feature/faster-intake`; commit, PR and merge await the user.
+
+**Earlier handoff — 2026-12-23T19:40Z [TOOL]:** PR #57 (skies, 0082) is merged (`develop` ed94ce7). The user asked about running efficiently at higher speeds; findings below, no code changed yet.
 - [DISCOVERIES] 2026-12-23T19:40Z [TOOL] The 1k city computes and encodes a sim second in 0.56 ms, 0.92 ms with a broker configured like ours (`set_tcp_nodelay true`, already in `mosquitto.conf`; without it, 37 ms). Yet a live 60x run got 34.7x. The probe reproduced it (35.6x): `Task.Delay` after each step loses time to coarse Windows timers. Pacing against a fixed schedule gave 59.9x. Ingest and database limits not measured.
 - [PLANS] 2026-12-23T19:40Z [CODE] Proposed: fixed-schedule pacing, then measure ingest and 75k above 60x, then consider skipping quiet seconds (changes results, needs a decision record).
 - [USER] 2026-12-23T19:57Z Approved the first two plan steps: fix pacing, then measure the next limit.

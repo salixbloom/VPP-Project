@@ -27,7 +27,13 @@ internal sealed class TimescaleTelemetryStore(NpgsqlDataSource dataSource) : ITe
             return;
         }
 
-        int n = rows.Count;
+        // Batches are written concurrently (decision 0084) and a redelivery can put one reading in two
+        // of them. Adding rows in one common order keeps those writes from deadlocking.
+        DeviceReadingRow[] ordered = [.. rows];
+        Array.Sort(ordered, static (a, b) => a.DeviceId != b.DeviceId
+            ? a.DeviceId.CompareTo(b.DeviceId) : a.SimTimeSeconds.CompareTo(b.SimTimeSeconds));
+
+        int n = ordered.Length;
         var deviceId = new int[n];
         var circuitId = new int[n];
         var simTime = new long[n];
@@ -39,7 +45,7 @@ internal sealed class TimescaleTelemetryStore(NpgsqlDataSource dataSource) : ITe
 
         for (int i = 0; i < n; i++)
         {
-            DeviceReadingRow row = rows[i];
+            DeviceReadingRow row = ordered[i];
             deviceId[i] = (int)row.DeviceId;
             circuitId[i] = (int)row.CircuitId;
             simTime[i] = row.SimTimeSeconds;

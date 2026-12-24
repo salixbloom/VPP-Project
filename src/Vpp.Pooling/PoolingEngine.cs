@@ -26,7 +26,7 @@ public sealed class PoolingEngine(
     {
         ArgumentNullException.ThrowIfNull(profile);
 
-        var eligibleByCircuit = fleetState.AllSnapshots(nowSimTimeSeconds)
+        return [.. fleetState.AllSnapshots(nowSimTimeSeconds)
             .Select(snapshot => (Snapshot: snapshot, Device: registry.Find(snapshot.DeviceId)))
             .Where(x => x.Device is not null)
             .Select(x => (
@@ -36,30 +36,48 @@ public sealed class PoolingEngine(
             .Select(x => (CircuitId: x.CircuitId!.Value, Facility: x.Facility!.Value))
             .Where(x => FacilityEligibility.Evaluate(x.Facility, profile).IsEligible)
             .GroupBy(x => x.CircuitId, x => x.Facility)
-            .OrderBy(group => group.Key);
+            .OrderBy(group => group.Key)
+            .Select(group => ToPool(group.Key, [.. group], profile))];
+    }
 
-        List<Pool> pools = [];
-        foreach (var group in eligibleByCircuit)
-        {
-            FacilitySnapshot[] members = [.. group];
-            AggregationResult aggregation = AggregationEligibility.Evaluate(members, profile);
-            bool circuitConstrained = constraints.IsConstrained(group.Key);
+    /// <summary>
+    /// Builds one circuit's pool without looking at the rest of the city, or returns null if no
+    /// device on it is eligible. Members keep the device-ID order <see cref="BuildPools"/> gives
+    /// them, because equal devices are chosen for dispatch in that order.
+    /// </summary>
+    public Pool? BuildPool(uint circuitId, long nowSimTimeSeconds, RulesProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
 
-            // Safe without a default: every group has at least one member by construction (GroupBy
-            // never yields an empty group).
-            double largestMemberKw = members.Max(f => f.DeliverableKw);
-            bool atRisk = aggregation.IsEligible
-                && !circuitConstrained
-                && aggregation.EligibleCapacityKw - largestMemberKw < profile.MinimumAggregationKw;
+        RegistrySnapshot known = registry.Snapshot();
+        FacilitySnapshot[] members = [.. known.HomesByCircuit[circuitId]
+            .SelectMany(home => known.DevicesByHome[home.HomeId])
+            .OrderBy(device => device.DeviceId)
+            .Select(device => fleetState.Snapshot(device.DeviceId, nowSimTimeSeconds) is { } snapshot
+                ? FacilitySnapshotBuilder.Build(device, snapshot)
+                : null)
+            .Where(facility => facility is not null)
+            .Select(facility => facility!.Value)
+            .Where(facility => FacilityEligibility.Evaluate(facility, profile).IsEligible)];
 
-            pools.Add(new Pool(
-                group.Key,
-                [.. members.Select(f => f.DeviceId)],
-                aggregation,
-                circuitConstrained,
-                atRisk));
-        }
+        return members.Length == 0 ? null : ToPool(circuitId, members, profile);
+    }
 
-        return pools;
+    /// <summary>Judges a circuit's eligible devices as one pool. Needs at least one member.</summary>
+    private Pool ToPool(uint circuitId, FacilitySnapshot[] members, RulesProfile profile)
+    {
+        AggregationResult aggregation = AggregationEligibility.Evaluate(members, profile);
+        bool circuitConstrained = constraints.IsConstrained(circuitId);
+        double largestMemberKw = members.Max(f => f.DeliverableKw);
+        bool atRisk = aggregation.IsEligible
+            && !circuitConstrained
+            && aggregation.EligibleCapacityKw - largestMemberKw < profile.MinimumAggregationKw;
+
+        return new Pool(
+            circuitId,
+            [.. members.Select(f => f.DeviceId)],
+            aggregation,
+            circuitConstrained,
+            atRisk);
     }
 }

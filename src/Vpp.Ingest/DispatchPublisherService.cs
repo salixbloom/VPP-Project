@@ -152,10 +152,7 @@ internal sealed partial class DispatchPublisherService : BackgroundService
         long nowSimTimeSeconds,
         CancellationToken cancellationToken)
     {
-        Pool? pool = poolingEngine.BuildPools(nowSimTimeSeconds, profile)
-            .Where(p => p.CircuitId == circuitId)
-            .Select(p => (Pool?)p)
-            .FirstOrDefault();
+        Pool? pool = poolingEngine.BuildPool(circuitId, nowSimTimeSeconds, profile);
 
         if (pool is null)
         {

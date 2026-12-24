@@ -155,6 +155,32 @@ public sealed class IngestStorageTests
     }
 
     [Fact]
+    public async Task Overlapping_batches_written_at_once_neither_deadlock_nor_duplicate()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using NpgsqlDataSource dataSource =
+            await CreateIsolatedSchemaAsync("telemetry_store_overlap", ct);
+        await TimescaleSchema.EnsureCreatedAsync(dataSource, ct);
+        TimescaleTelemetryStore store = new(dataSource);
+
+        // The same new readings in opposite orders: without a common order, each write waits for
+        // rows the other has just added.
+        for (int second = 0; second < 10; second++)
+        {
+            DeviceReadingRow[] rows = Enumerable.Range(0, 5000)
+                .Select(i => new DeviceReadingRow((uint)i, 1, second, i, 0, 0, false, false))
+                .ToArray();
+            DeviceReadingRow[] reversed = rows.Reverse().ToArray();
+            await Task.WhenAll(store.WriteAsync(rows, ct), store.WriteAsync(reversed, ct),
+                store.WriteAsync(rows, ct), store.WriteAsync(reversed, ct));
+        }
+
+        await using NpgsqlConnection connection = await dataSource.OpenConnectionAsync(ct);
+        await using NpgsqlCommand count = new("SELECT count(*) FROM device_readings;", connection);
+        ((long)(await count.ExecuteScalarAsync(ct))!).ShouldBe(50_000L);
+    }
+
+    [Fact]
     public async Task TimescaleTelemetryStore_writes_a_full_batch_in_one_call()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
