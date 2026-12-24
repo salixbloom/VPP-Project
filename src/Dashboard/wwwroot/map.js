@@ -1,8 +1,7 @@
-// PLAN-phase2.md 4's WebGL map. Plain WebGL2, no MapLibre/deck.gl basemap - decision 0069:
-// nothing in this solution has ever recorded a home's real coordinates, so rendering a real
-// basemap under synthetic positions would look like real Spokane geography while being
-// invented. Points come from Dashboard's own SignalR hub (decision 0069's server-side
-// downsampling), at the hub's own fixed broadcast rate - this file never polls anything itself.
+// PLAN-phase2.md 4's WebGL map. Plain WebGL2, no MapLibre/deck.gl basemap (decision 0069). Homes stand
+// on real parcels or an invented grid (decision 0086), and no street map is drawn under either. Points
+// come from Dashboard's own SignalR hub (decision 0069's server-side downsampling), at the hub's own
+// fixed broadcast rate - this file never polls anything itself.
 
 let connection = null;
 let gl = null;
@@ -45,13 +44,17 @@ let flowBuffer = null;
 let visibleCount = 0;
 let highlighted = -1;
 let rippleCount = 0;
-let homeSpacing = 0;
+let spacingBuffer = null;
+let measured = null;
 let homeZoom = 1;
 let localStart = null; // the local time at sim second zero, as if it were UTC
 
 // The sunlight field moving over the ground: two textures, faded from the older to the newer.
 let groundProgram = null;
+let smoothSkyProgram = null;
 let skyTextures = null;
+let rawSkyTexture = null;
+let skyFramebuffer = null;
 let skyLight = [0, 0];
 let skyShown = false;
 let skyFade = null;
@@ -62,6 +65,12 @@ const TWEEN_MS = 500;
 const IDLE_KW = 0.05;
 // Beyond this, homes are too small on screen for a ripple around each to be readable.
 const MAX_PULSING_CITY = 20000;
+// Homes farther apart than this share of the map are treated as this far apart.
+const CITY_SPACING = 0.05;
+// Rings stop just short of halfway to the nearest home, so they never reach its rings or its square.
+const RING_SHARE = 0.95;
+const HOME_SHARE = 0.4;
+const MAX_RING_PX = 48;
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 // Without a graphics card (some virtual machines and remote desktops) the processor draws every
@@ -83,11 +92,13 @@ const VIEW_TRANSFORM = `
 const VERTEX_SHADER = `#version 300 es
   layout(location = 0) in vec2 a_position;
   layout(location = 1) in vec3 a_color;
+  layout(location = 3) in float a_spacing;
+  uniform float u_spread;
   ${VIEW_TRANSFORM}
   out vec3 v_color;
   void main() {
     gl_Position = toClip(a_position);
-    gl_PointSize = u_pointSize;
+    gl_PointSize = clamp(a_spacing * u_spread, min(2.0, u_pointSize), u_pointSize);
     v_color = a_color;
   }
 `;
@@ -101,7 +112,7 @@ const FRAGMENT_SHADER = `#version 300 es
   }
 `;
 
-// The whole map as one rectangle, lit by the sun except where a cloud is in the way.
+// The whole map as one rectangle: green ground with pale clouds over it, both dimming towards night.
 const GROUND_VERTEX_SHADER = `#version 300 es
   ${VIEW_TRANSFORM}
   out vec2 v_place;
@@ -111,8 +122,50 @@ const GROUND_VERTEX_SHADER = `#version 300 es
   }
 `;
 
+// Smoothing a sky is slow to draw, so each new one is smoothed once into a texture of this size.
+const SMOOTH_SKY_PX = 512;
+
+const SMOOTH_SKY_VERTEX_SHADER = `#version 300 es
+  out vec2 v_place;
+  void main() {
+    v_place = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+    gl_Position = vec4(v_place * 2.0 - 1.0, 0.0, 1.0);
+  }
+`;
+
+// Red is how much cloud there is. Green is its relief, with 0.5 as flat.
+const SMOOTH_SKY_FRAGMENT_SHADER = `#version 300 es
+  precision highp float;
+  uniform sampler2D u_sky;
+  in vec2 v_place;
+  out vec4 outColor;
+
+  // Smooth (cubic) sampling. Plain sampling shows the sky's cells as diamonds when zoomed in.
+  float cloudAt(vec2 place) {
+    vec2 size = vec2(textureSize(u_sky, 0));
+    vec2 at = place * size - 0.5;
+    vec2 f = fract(at);
+    vec2 cell = floor(at);
+    vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+    vec2 w3 = f * f * f / 6.0;
+    vec2 near = w0 + w1;
+    vec2 far = 1.0 - near;
+    vec2 a = (cell - 0.5 + w1 / near) / size;
+    vec2 b = (cell + 1.5 + w3 / far) / size;
+    return 1.0 - mix(mix(texture(u_sky, b).r, texture(u_sky, vec2(a.x, b.y)).r, near.x),
+                     mix(texture(u_sky, vec2(b.x, a.y)).r, texture(u_sky, a).r, near.x), near.y);
+  }
+
+  void main() {
+    float cloud = cloudAt(v_place);
+    // Lit from the north-west, so a cloud's near edge is bright and its far edge is shaded.
+    outColor = vec4(cloud, 0.5 + 0.5 * (cloud - cloudAt(v_place - 0.006)), 0.0, 1.0);
+  }
+`;
+
 const GROUND_FRAGMENT_SHADER = `#version 300 es
-  precision mediump float;
+  precision highp float;
   uniform sampler2D u_before;
   uniform sampler2D u_after;
   uniform vec2 u_light;
@@ -120,8 +173,13 @@ const GROUND_FRAGMENT_SHADER = `#version 300 es
   in vec2 v_place;
   out vec4 outColor;
   void main() {
-    float sun = mix(texture(u_before, v_place).r * u_light.x, texture(u_after, v_place).r * u_light.y, u_fade);
-    outColor = vec4(mix(vec3(0.05, 0.055, 0.08), vec3(0.235, 0.215, 0.15), sun), 1.0);
+    float light = mix(u_light.x, u_light.y, u_fade);
+    vec2 sky = mix(texture(u_before, v_place).rg, texture(u_after, v_place).rg, u_fade);
+    float cloud = sky.r;
+    float relief = sky.g * 2.0 - 1.0;
+    vec3 ground = mix(vec3(0.035, 0.05, 0.075), vec3(0.07, 0.15, 0.14), light);
+    vec3 top = mix(vec3(0.09, 0.10, 0.14), vec3(0.30, 0.34, 0.40), light) * (1.0 + 0.35 * relief);
+    outColor = vec4(mix(ground, top, cloud * 0.9), 1.0);
   }
 `;
 
@@ -129,11 +187,17 @@ const GROUND_FRAGMENT_SHADER = `#version 300 es
 const RIPPLE_VERTEX_SHADER = `#version 300 es
   layout(location = 0) in vec2 a_position;
   layout(location = 2) in vec2 a_flow;
+  layout(location = 3) in float a_spacing;
+  uniform float u_spread;
+  uniform bool u_vpp;
   ${VIEW_TRANSFORM}
   out vec2 v_flow;
+  out float v_size;
   void main() {
-    gl_Position = a_flow.x == 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : toClip(a_position);
-    gl_PointSize = u_pointSize;
+    // Where homes are too close for a readable ring, zooming in reveals it.
+    v_size = u_vpp ? u_pointSize : min(a_spacing * u_spread, u_pointSize);
+    gl_Position = a_flow.x == 0.0 || (!u_vpp && v_size < 12.0) ? vec4(2.0, 2.0, 2.0, 1.0) : toClip(a_position);
+    gl_PointSize = v_size;
     v_flow = a_flow;
   }
 `;
@@ -143,10 +207,17 @@ const RIPPLE_FRAGMENT_SHADER = `#version 300 es
   precision highp float;
   uniform float u_time;
   uniform bool u_vpp;
-  uniform float u_pointSize;
   in vec2 v_flow;
+  in float v_size;
   out vec4 outColor;
   void main() {
+    if (u_vpp) {
+      // City homes sit too close for rings, so one the VPP has called pulses inside its own square.
+      float pulse = 0.5 + 0.5 * cos(6.2832 * (u_time * 0.4 + v_flow.y));
+      outColor = vec4(0.1, 0.95, 1.0, 0.35 + 0.65 * pulse);
+      return;
+    }
+
     // Square rings, matching the square homes they come from.
     vec2 offset = abs(gl_PointCoord - 0.5) * 2.0;
     float d = max(offset.x, offset.y);
@@ -157,9 +228,9 @@ const RIPPLE_FRAGMENT_SHADER = `#version 300 es
       float radius = sending ? age : 1.0 - age;
       // Fade at the rim, and at the center so a ring never pops in or out.
       float fade = (1.0 - radius) * smoothstep(0.0, 0.2, radius);
-      alpha += (1.0 - smoothstep(0.0, 4.0 / u_pointSize, abs(d - radius))) * fade;
+      alpha += (1.0 - smoothstep(0.0, 4.0 / v_size, abs(d - radius))) * fade;
     }
-    vec3 color = u_vpp ? vec3(0.1, 0.8, 1.0) : sending ? vec3(0.25, 0.9, 0.45) : vec3(0.35, 0.7, 1.0);
+    vec3 color = sending ? vec3(0.25, 0.9, 0.45) : vec3(0.35, 0.7, 1.0);
     outColor = vec4(color, clamp(alpha * (0.6 + 1.1 * abs(v_flow.x)), 0.0, 1.0));
   }
 `;
@@ -210,11 +281,18 @@ function initGl(canvasId) {
   program = linkProgram(VERTEX_SHADER, FRAGMENT_SHADER);
   rippleProgram = linkProgram(RIPPLE_VERTEX_SHADER, RIPPLE_FRAGMENT_SHADER);
   groundProgram = linkProgram(GROUND_VERTEX_SHADER, GROUND_FRAGMENT_SHADER);
+  smoothSkyProgram = linkProgram(SMOOTH_SKY_VERTEX_SHADER, SMOOTH_SKY_FRAGMENT_SHADER);
+  rawSkyTexture = gl.createTexture();
+  skyFramebuffer = gl.createFramebuffer();
   skyTextures = [gl.createTexture(), gl.createTexture()];
+  for (const texture of skyTextures) {
+    fillTexture(texture, gl.RG8, SMOOTH_SKY_PX, gl.RG, null);
+  }
 
   positionBuffer = gl.createBuffer();
   colorBuffer = gl.createBuffer();
   flowBuffer = gl.createBuffer();
+  spacingBuffer = gl.createBuffer();
   gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   gl.clearColor(0.08, 0.08, 0.1, 1.0);
 }
@@ -230,12 +308,12 @@ function colorFor(point) {
       return [0.95, 0.65, 0.2];
     }
 
-    return point.eligible ? [0.25, 0.75, 0.65] : [0.35, 0.35, 0.35];
+    return point.eligible ? [0.25, 0.75, 0.65] : [0.6, 0.6, 0.62];
   }
 
   const kw = loadOf(point);
   if (kw == null) {
-    return [0.35, 0.35, 0.35];
+    return [0.6, 0.6, 0.62];
   }
 
   const load = Math.max(-10, Math.min(10, kw)) / 10; // normalize to [-1, 1]
@@ -301,19 +379,34 @@ export function setSky(field, columns, light) {
   if (canvas) canvas.dataset.sunlight = (bytes.reduce((sum, value) => sum + value, 0) / bytes.length / 255).toFixed(2);
   skyTextures.reverse();
   skyLight = [skyLight[1], light];
-  for (const texture of first ? skyTextures : [skyTextures[1]]) {
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, columns, columns, 0, gl.RED, gl.UNSIGNED_BYTE, bytes);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  }
+  fillTexture(rawSkyTexture, gl.R8, columns, gl.RED, bytes);
+  for (const texture of first ? skyTextures : [skyTextures[1]]) smoothSky(texture);
 
   skyShown = true;
   skyFade = first || motionOff() ? null : performance.now();
   draw(performance.now());
+}
+
+function fillTexture(texture, storage, size, format, bytes) {
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, storage, size, size, 0, format, gl.UNSIGNED_BYTE, bytes);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+}
+
+// Draws the raw sky into a texture, smoothed. draw() sets its own viewport afterwards.
+function smoothSky(target) {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, skyFramebuffer);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
+  gl.viewport(0, 0, SMOOTH_SKY_PX, SMOOTH_SKY_PX);
+  gl.useProgram(smoothSkyProgram);
+  gl.bindTexture(gl.TEXTURE_2D, rawSkyTexture);
+  gl.uniform1i(gl.getUniformLocation(smoothSkyProgram, "u_sky"), 0);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 
 function drawGround(now) {
@@ -367,10 +460,11 @@ function upload(points) {
     }
   }
 
-  const bounds = circuits.get(selectedCircuit);
-  const side = Math.ceil(Math.sqrt(visible.length));
-  homeSpacing = bounds && side > 1 ? (bounds.maxX - bounds.minX) / (side - 1) : 0.05;
-
+  const spacing = selectedCircuit == null ? new Float32Array(visible.length).fill(CITY_SPACING) : spacingOf(selectedCircuit, visible);
+  gl.bindBuffer(gl.ARRAY_BUFFER, spacingBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER, spacing, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(3);
+  gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 0, 0);
   gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
   gl.bufferData(gl.ARRAY_BUFFER, positions, gl.DYNAMIC_DRAW);
   gl.enableVertexAttribArray(0);
@@ -389,11 +483,44 @@ function upload(points) {
   }
 }
 
-function useView(target, pointSize) {
+// How far each home is from its nearest neighbor, along whichever axis separates them more, because
+// homes and rings are square. Homes never move, so a circuit is measured once.
+function spacingOf(circuitId, points) {
+  if (measured?.circuitId === circuitId && measured.spacing.length === points.length && measured.x === points[0]?.x) return measured.spacing;
+  const spacing = new Float32Array(points.length).fill(CITY_SPACING);
+  const order = points.map((_, i) => i).sort((a, b) => points[a].x - points[b].x);
+  for (let i = 0; i < order.length; i++) {
+    const home = points[order[i]];
+    for (let j = i + 1; j < order.length; j++) {
+      const other = points[order[j]];
+      const across = other.x - home.x;
+      if (across > CITY_SPACING) break;
+      const distance = Math.max(across, Math.abs(other.y - home.y));
+      spacing[order[i]] = Math.min(spacing[order[i]], distance);
+      spacing[order[j]] = Math.min(spacing[order[j]], distance);
+    }
+  }
+  measured = { circuitId, spacing, x: points[0]?.x };
+  return spacing;
+}
+
+function useView(target, pointSize, spread = 0) {
   gl.useProgram(target);
   gl.uniform2f(gl.getUniformLocation(target, "u_center"), view.x, view.y);
   gl.uniform1f(gl.getUniformLocation(target, "u_zoom"), view.zoom);
   gl.uniform1f(gl.getUniformLocation(target, "u_pointSize"), pointSize);
+  gl.uniform1f(gl.getUniformLocation(target, "u_spread"), spread * view.zoom * gl.canvas.width);
+}
+
+// Rings around a circuit's homes, or a pulse on the city's called homes.
+function drawRipples(now, size) {
+  if (rippleCount === 0) return;
+  useView(rippleProgram, size, RING_SHARE);
+  gl.uniform1i(gl.getUniformLocation(rippleProgram, "u_vpp"), selectedCircuit == null ? 1 : 0);
+  gl.uniform1f(gl.getUniformLocation(rippleProgram, "u_time"), motionOff() ? 1 : (now / 1000) % 1000);
+  gl.enable(gl.BLEND);
+  gl.drawArrays(gl.POINTS, 0, visibleCount);
+  gl.disable(gl.BLEND);
 }
 
 function draw(now) {
@@ -404,21 +531,18 @@ function draw(now) {
   gl.viewport(0, 0, width, gl.canvas.height);
   gl.clear(gl.COLOR_BUFFER_BIT);
   drawGround(now);
-  if (rippleCount > 0) {
-    const largest = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1];
-    useView(rippleProgram, Math.min(largest, 160, Math.max(12, homeSpacing * view.zoom * width * 1.6)));
-    gl.uniform1i(gl.getUniformLocation(rippleProgram, "u_vpp"), selectedCircuit == null ? 1 : 0);
-    gl.uniform1f(gl.getUniformLocation(rippleProgram, "u_time"), motionOff() ? 1 : (now / 1000) % 1000);
-    gl.enable(gl.BLEND);
-    gl.drawArrays(gl.POINTS, 0, visibleCount);
-    gl.disable(gl.BLEND);
-  }
+  if (selectedCircuit != null) drawRipples(now, MAX_RING_PX);
 
   const pointSize = Math.min(7, Math.max(1, width * 0.7 * view.zoom / Math.sqrt(Math.max(1, pointCount))));
-  useView(program, pointSize);
+  useView(program, pointSize, HOME_SHARE);
   gl.drawArrays(gl.POINTS, 0, visibleCount);
+  if (selectedCircuit == null) {
+    drawRipples(now, pointSize);
+    useView(program, pointSize, HOME_SHARE);
+  }
   if (highlighted >= 0) {
     gl.uniform1f(gl.getUniformLocation(program, "u_pointSize"), Math.max(9, pointSize + 3));
+    gl.uniform1f(gl.getUniformLocation(program, "u_spread"), 1e6);
     gl.drawArrays(gl.POINTS, highlighted, 1);
   }
 
@@ -689,7 +813,7 @@ function updateLegend() {
     : colorMode === "stress"
       ? "Constrained (red) · Unconstrained (blue)"
       : "Draw (blue-purple) · Export (green) · Unknown (gray)";
-  legend.textContent = selectedCircuit == null ? `${colors} · Rippling (cyan): battery called by the VPP`
+  legend.textContent = selectedCircuit == null ? `${colors} · Pulsing (cyan): battery called by the VPP`
     : `${colors} · Ripples out (green): sending power · Ripples in (blue): drawing power, live`;
 }
 
@@ -744,6 +868,19 @@ window.__fleetMapPointCountForTest = () => pointCount;
 window.__fleetMapDataCountForTest = () => dataPointCount;
 window.__fleetMapMeasuredCountForTest = () => measuredPointCount;
 window.__fleetMapRippleCountForTest = () => rippleCount;
+// Pairs of these homes whose rings, at their widest, would touch on screen at the current zoom.
+window.__fleetMapRingOverlapsForTest = points => {
+  const scale = zoom * canvas.width;
+  const size = Array.from(spacingOf("test", points), spacing => Math.min(spacing * RING_SHARE * scale, MAX_RING_PX));
+  let overlaps = 0;
+  for (let i = 0; i < points.length; i++) {
+    for (let j = i + 1; j < points.length; j++) {
+      const apart = Math.max(Math.abs(points[i].x - points[j].x), Math.abs(points[i].y - points[j].y)) * scale;
+      if (apart < (size[i] + size[j]) / 2) overlaps++;
+    }
+  }
+  return overlaps;
+};
 window.__fleetMapReadyForTest = () => !!(gl && program);
 window.__fleetMapScreenPointForTest = homeId => {
   const point = homePositions.get(homeId);

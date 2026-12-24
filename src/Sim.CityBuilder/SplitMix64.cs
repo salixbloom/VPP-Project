@@ -155,4 +155,7 @@ internal enum CityStream : ulong
 
     /// <summary>Which generated thermostat profile a home has.</summary>
     ThermostatChoice = 10,
+
+    /// <summary>Which residential parcel a home is placed on (decision 0086).</summary>
+    Parcel = 11,
 }

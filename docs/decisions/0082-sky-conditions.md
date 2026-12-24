@@ -43,7 +43,7 @@ every array on and off together, which overstates the swing the city sees.
   arrives when cloud blocks the sun
   ([PVGIS](https://joint-research-centre.ec.europa.eu/photovoltaic-geographical-information-system-pvgis/general-information/data-sources-calculation-methods_en)).
 - The season comes from the scenario's own irradiance. It is not worked out from the date.
-- Cloud size (about 0.9 km), wind (8.5 m/s) and circuit width (1.5 km) are synthetic. They are not
+- Cloud size (about 0.9 km, since raised to 1.8 km by decision 0086), wind (8.5 m/s) and circuit width (1.5 km) are synthetic. They are not
   fitted to Spokane measurements.
 - Clouds do not change temperature. Use a temperature adjustment for that.
 - Replay does not show clouds on the map, because recorded frames do not store the sky.

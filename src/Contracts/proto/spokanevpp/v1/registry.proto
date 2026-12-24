@@ -57,6 +57,9 @@ message HomeInfo {
   uint32 transformer_id = 2;
   uint32 circuit_id = 3;
   uint32 substation_id = 4;
+  // Where to draw the home, 0 (west, north) to 1 (east, south). Unset when the city has no positions.
+  optional float map_x = 5;
+  optional float map_y = 6;
 }
 
 // Published once per run, before any telemetry.

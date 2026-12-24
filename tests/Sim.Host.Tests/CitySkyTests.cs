@@ -1,4 +1,5 @@
 using Contracts;
+using Contracts.V1;
 using MQTTnet;
 using Shouldly;
 using Sim.Weather;
@@ -73,6 +74,66 @@ public sealed class CitySkyTests : IDisposable
             (float x, float y) = CityLayout.PositionOf(home / 20, 2, home % 20, 20);
             run.Sky!.SunFraction(home, 300).ShouldBe(run.Sky.SunFractionAt(x, y, 300));
         }
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public void Homes_on_parcels_get_the_sunlight_where_the_map_draws_them()
+    {
+        ScenarioDefinition scenario = Placed("eventDriven");
+        Registry registry = CityRegistry.Build(scenario.City, 1, scenario.Placement);
+        Sky sky = scenario.BuildSky()!;
+        for (int home = 0; home < registry.Homes.Count; home++)
+        {
+            HomeInfo info = registry.Homes[home];
+            sky.SunFraction(home, 300).ShouldBe(sky.SunFractionAt(info.MapX, info.MapY, 300));
+        }
+
+        registry.Homes.ShouldAllBe(home => home.HasMapX && home.HasMapY);
+        CityRegistry.Build(scenario.City, 1).Homes.ShouldAllBe(home => !home.HasMapX && !home.HasMapY);
+    }
+
+    [Fact]
+    [Trait("Category", "Determinism")]
+    public async Task Homes_on_parcels_step_the_same_on_both_engines()
+    {
+        CityRun reference = Load("reference");
+        CityRun events = Load("eventDriven");
+        await StepAsync(reference, 400);
+        await StepAsync(events, 400);
+        events.State.HomeNetKw.ToArray().ShouldBe(reference.State.HomeNetKw.ToArray());
+
+        CityRun Load(string engine) => CityRun.LoadScenario(WritePlaced(engine), new PublishLag(TimeProvider.System));
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public void Moving_the_homes_makes_a_checkpoint_incompatible()
+    {
+        ScenarioDefinition scenario = Placed("eventDriven");
+        (scenario with { Placement = null }).WorldIdentity().ShouldNotBe(scenario.WorldIdentity());
+        Placed("eventDriven").WorldIdentity().ShouldBe(scenario.WorldIdentity());
+    }
+
+    [Theory]
+    [InlineData("\"homeCount\":90000")]
+    [InlineData("\"homeCount\":3,\"circuitCount\":4")]
+    [InlineData("\"homeCount\":40,\"transformersPerCircuit\":2")]
+    [Trait("Category", "Unit")]
+    public void Placements_that_cannot_work_are_rejected(string city) =>
+        Should.Throw<InvalidDataException>(() => ScenarioFile.Read(WritePlaced("eventDriven", city))).Message.ShouldContain("placement");
+
+    private ScenarioDefinition Placed(string engine) => ScenarioFile.Read(WritePlaced(engine)).Build(_directory);
+
+    private string WritePlaced(string engine, string city = "\"homeCount\":300,\"circuitCount\":3")
+    {
+        string path = Path.Combine(_directory, $"{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, $$$"""
+            {"startUtc":"2024-07-15T18:00:00Z","durationSeconds":1200,"seed":5,"speed":0,"engine":"{{{engine}}}",
+             "syntheticCity":{ {{{city}}},"placement":"spokaneParcels","adoption":{"solarPv":1,"battery":0.5}},
+             "weather":{"irradianceWPerM2":800,"sky":[{"atSeconds":0,"kind":"brokenCloud"}]}}
+            """);
+        return path;
     }
 
     [Theory]

@@ -106,7 +106,7 @@ public sealed record LiveWeatherStatusDto(long SimTimeSeconds, float? OutdoorC, 
     long EndSeconds, float DeltaC, float SolarMultiplier);
 
 public sealed record HomeMapRowDto(uint HomeId, uint CircuitId, float? NetLoadKw, bool Measured,
-    bool Eligible, bool UnderDispatch, bool CircuitConstrained, float? LiveKw = null);
+    bool Eligible, bool UnderDispatch, bool CircuitConstrained, float? LiveKw = null, float? MapX = null, float? MapY = null);
 
 public sealed record PowerMixRowDto(string Kind, double DrawKw, double SupplyKw, int Devices, int Reporting,
     double VppSupplyKw = 0, int UnderDispatch = 0, int Enrolled = 0);

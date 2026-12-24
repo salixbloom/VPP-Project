@@ -13,7 +13,7 @@ showed which way power was moving or what was using it.
   is shown. The city map keeps the metered value.
 - **Ripples.** In a selected circuit, rings expand from homes sending power and contract into homes
   drawing it. Rings are square, like
-  the homes. Strength follows kW. They run on the GPU at up to 30 frames a second, only while a
+  the homes, and stop short of halfway to the nearest home (decision 0086). Strength follows kW. They run on the GPU at up to 30 frames a second, only while a
   circuit is selected.
 - **Home diagram.** The map zooms to the home and an SVG diagram opens over it. The grid and VPP
   connect to an electric panel, which connects to one node per device kind.

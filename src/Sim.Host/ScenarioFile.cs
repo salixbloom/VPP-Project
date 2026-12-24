@@ -22,6 +22,7 @@ internal sealed record ScenarioFile
             new JsonStringEnumConverter<WeatherExtremeKind>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
             new JsonStringEnumConverter<SkyKind>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
             new JsonStringEnumConverter<ScenarioEngine>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new JsonStringEnumConverter<HomePlacementKind>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
         },
     };
 
@@ -71,8 +72,10 @@ internal sealed record ScenarioFile
                 Adoption = SpokaneCity!.Adoption?.Rates() ?? AdoptionRates.Default,
             });
 
+        SyntheticCityInput synthetic = SyntheticCity ?? new SyntheticCityInput();
+        HomePlacement? placement = synthetic.Place(Seed);
         City city = spokane?.City ?? (cityPath is null
-            ? (SyntheticCity ?? new SyntheticCityInput()).Generate(Seed)
+            ? synthetic.Generate(Seed, placement)
             : CityFile.ReadFile(cityPath));
 
         string? gridPath = Resolve(GridPath, baseDirectory);
@@ -137,7 +140,7 @@ internal sealed record ScenarioFile
         GridBroadcast[] broadcasts = GridSignals.OrderBy(signal => signal.AtSeconds)
             .Select(signal => new GridBroadcast(signal.AtSeconds, signal.BatteryTargetKw, signal.FrequencyDeviation)).ToArray();
         return new(this, city, grid, weather, epoch, dispatch, overrides, broadcasts, snapshotPath,
-            Resolve(Snapshots?.RestorePath, baseDirectory));
+            Resolve(Snapshots?.RestorePath, baseDirectory), placement);
     }
 
     private void Validate()
@@ -167,6 +170,13 @@ internal sealed record ScenarioFile
         if (citySources > 1)
         {
             throw new InvalidDataException("Choose cityPath, syntheticCity, or spokaneCity. Adoption is assigned when a city is generated.");
+        }
+
+        if (SyntheticCity is { Placement: HomePlacementKind.SpokaneParcels } placed && (placed.TransformersPerCircuit is not null
+            || placed.CircuitCount <= 0 || placed.HomesPerTransformer <= 0
+            || placed.HomeCount < placed.CircuitCount || placed.HomeCount > HomePlacement.ParcelCount))
+        {
+            throw new InvalidDataException($"syntheticCity.placement needs at least one home per circuit, at most {HomePlacement.ParcelCount} homes, and no transformersPerCircuit, which follows from where the homes are.");
         }
 
         if (SpokaneCity is { } spokane && (string.IsNullOrWhiteSpace(spokane.DataDirectory) || spokane.Adoption?.HeatPump is not null))
@@ -288,12 +298,29 @@ internal sealed record SyntheticCityInput
     public int HomeCount { get; init; } = CityParameters.Small.HomeCount;
     public int SubstationCount { get; init; } = CityParameters.Small.SubstationCount;
     public int CircuitCount { get; init; } = CityParameters.Small.CircuitCount;
-    public int TransformersPerCircuit { get; init; } = CityParameters.Small.TransformersPerCircuit;
+    public int? TransformersPerCircuit { get; init; }
     public int HomesPerTransformer { get; init; } = CityParameters.Small.HomesPerTransformer;
     public AdoptionInput? Adoption { get; init; }
 
-    internal City Generate(ulong seed) => CityGenerator.Generate(new CityParameters(HomeCount, SubstationCount,
-        CircuitCount, TransformersPerCircuit, HomesPerTransformer, Adoption?.Rates() ?? AdoptionRates.Default, seed));
+    public HomePlacementKind Placement { get; init; }
+
+    internal HomePlacement? Place(ulong seed) => Placement == HomePlacementKind.SpokaneParcels
+        ? HomePlacement.Create(HomeCount, CircuitCount, HomesPerTransformer, seed)
+        : null;
+
+    internal City Generate(ulong seed, HomePlacement? placement) => CityGenerator.Generate(new CityParameters(HomeCount,
+        SubstationCount, CircuitCount, TransformersPerCircuit ?? CityParameters.Small.TransformersPerCircuit, HomesPerTransformer,
+        Adoption?.Rates() ?? AdoptionRates.Default, seed, CircuitHomes: placement?.CircuitHomes));
+}
+
+/// <summary>Where a synthetic city's homes stand.</summary>
+internal enum HomePlacementKind
+{
+    /// <summary>Evenly spaced rows, one block per circuit.</summary>
+    Grid,
+
+    /// <summary>Real residential parcels in Spokane (decision 0086).</summary>
+    SpokaneParcels,
 }
 
 internal sealed record SpokaneCityInput

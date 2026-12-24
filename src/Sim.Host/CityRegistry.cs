@@ -1,4 +1,5 @@
 using Contracts.V1;
+using Sim.CityBuilder;
 using Sim.Core.Cities;
 using Sim.Core.Devices;
 using DeviceKind = Contracts.V1.DeviceKind;
@@ -8,19 +9,26 @@ namespace Sim.Host;
 /// <summary>Static city metadata on the registry contract, before any telemetry.</summary>
 internal static class CityRegistry
 {
-    internal static Registry Build(City city, uint runId)
+    internal static Registry Build(City city, uint runId, HomePlacement? placement = null)
     {
         Registry registry = new() { RunId = runId };
         for (int home = 0; home < city.HomeCount; home++)
         {
             int circuit = city.HomeCircuitIndex[home];
-            registry.Homes.Add(new HomeInfo
+            HomeInfo info = new()
             {
                 HomeId = city.HomeIds[home],
                 TransformerId = (uint)city.HomeTransformerIndex[home] + 1,
                 CircuitId = (uint)circuit + 1,
                 SubstationId = (uint)city.CircuitSubstationIndex[circuit] + 1,
-            });
+            };
+            if (placement is not null)
+            {
+                info.MapX = placement.X[home];
+                info.MapY = placement.Y[home];
+            }
+
+            registry.Homes.Add(info);
         }
 
         foreach (DeviceTable table in city.Devices)

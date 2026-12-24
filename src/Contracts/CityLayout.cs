@@ -2,7 +2,8 @@ namespace Contracts;
 
 /// <summary>
 /// The invented positions shared by the dashboard map and the simulator's clouds: a grid of
-/// circuits, each holding a grid of its homes. No real coordinates exist (decision 0069). Sharing
+/// circuits, each holding a grid of its homes. Used when a city has no positions of its own, unlike
+/// one placed on real parcels, whose registry carries them (decision 0086). Sharing
 /// one layout is what makes a shadow drawn over a home the shadow that dims its panels (decision 0082).
 /// </summary>
 public static class CityLayout

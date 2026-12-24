@@ -54,7 +54,9 @@ internal static class CityGenerator
 
         int homeCount = parameters.HomeCount;
         int circuitCount = parameters.CircuitCount;
-        int transformerCount = circuitCount * parameters.TransformersPerCircuit;
+        int transformerCount = parameters.CircuitHomes is { } placed
+            ? placed.Sum(homes => HomePlacement.TransformersFor(homes, parameters.HomesPerTransformer))
+            : circuitCount * parameters.TransformersPerCircuit;
 
         uint[] homeIds = new uint[homeCount];
         int[] homeTransformerIndex = new int[homeCount];
@@ -70,6 +72,7 @@ internal static class CityGenerator
         // there is no point at which the array is unsorted. The property tests still assert it,
         // because "by construction" is a claim about code that can be edited.
         int homeIndex = 0;
+        int transformerIndex = 0;
 
         for (int circuit = 0; circuit < circuitCount; circuit++)
         {
@@ -78,18 +81,20 @@ internal static class CityGenerator
             // Evenly distribute homes across circuits, giving the remainder to the lowest-numbered
             // circuits. Integer division alone would lose up to circuitCount-1 homes, which would
             // silently produce a city smaller than requested.
-            int homesInCircuit = DistributeEvenly(homeCount, circuitCount, circuit);
+            // Homes placed on parcels already know their circuit.
+            int homesInCircuit = parameters.CircuitHomes?[circuit] ?? DistributeEvenly(homeCount, circuitCount, circuit);
 
             // Decision 0006: every circuit belongs to exactly one substation. Spread circuits over
             // substations the same way, so a substation's circuits are also contiguous.
             circuitSubstationIndex[circuit] = AssignEvenly(circuit, circuitCount, parameters.SubstationCount);
 
-            int transformersInCircuit = parameters.TransformersPerCircuit;
+            int transformersInCircuit = parameters.CircuitHomes is null
+                ? parameters.TransformersPerCircuit
+                : HomePlacement.TransformersFor(homesInCircuit, parameters.HomesPerTransformer);
             int homesPlacedInCircuit = 0;
 
             for (int t = 0; t < transformersInCircuit; t++)
             {
-                int transformerIndex = (circuit * transformersInCircuit) + t;
                 transformerCircuitIndex[transformerIndex] = circuit;
 
                 int transformerStart = homeIndex;
@@ -118,6 +123,7 @@ internal static class CityGenerator
                 homesPlacedInCircuit += homesOnTransformer;
                 transformerRanges[transformerIndex] =
                     new RegionRange(transformerStart, homesOnTransformer);
+                transformerIndex++;
             }
 
             // Any homes rounding left unplaced would silently shrink the city, so this is checked
@@ -348,7 +354,7 @@ internal static class CityGenerator
     /// when <paramref name="total"/> items are split as evenly as possible. The first
     /// <c>total % buckets</c> buckets get one extra, so the shares sum to the total exactly.
     /// </summary>
-    private static int DistributeEvenly(int total, int buckets, int bucket)
+    internal static int DistributeEvenly(int total, int buckets, int bucket)
     {
         int baseShare = total / buckets;
         int remainder = total % buckets;

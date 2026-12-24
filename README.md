@@ -106,7 +106,7 @@ From the repository root, run:
 ```
 
 The script starts a 1,000-home city at 10x pace for 40 simulated minutes. It uses two
-500-home circuits, one substation, ten transformers per circuit, seed 1, 24 °C and
+circuits of 593 and 407 homes on real Spokane parcels, one substation, seed 1, 24 °C and
 450 W/m². Battery adoption (30%) and enrollment (80%) are deliberately higher in this
 test city to exercise the wholesale counterfactual profile and its aggregation minimum.
 Other device adoption rates use the normal synthetic defaults.

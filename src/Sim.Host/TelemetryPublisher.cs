@@ -143,7 +143,7 @@ internal sealed partial class TelemetryPublisher : BackgroundService
         client.ApplicationMessageReceivedAsync += args => HandleMessageAsync(city, backlog, args.ApplicationMessage);
         bool subscribed = false;
         StepPacer pacer = new(TimeProvider.System);
-        MqttApplicationMessage registryMessage = BuildRegistryMessage(CityRegistry.Build(city.State.City, city.RunId));
+        MqttApplicationMessage registryMessage = BuildRegistryMessage(CityRegistry.Build(city.State.City, city.RunId, city.Placement));
 
         async Task Send(MqttApplicationMessage message, CancellationToken token)
         {

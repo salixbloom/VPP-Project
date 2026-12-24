@@ -6,7 +6,7 @@ using Vpp.Rules;
 namespace Vpp.Ingest;
 
 internal sealed record HomeMapRow(uint HomeId, uint CircuitId, float? NetLoadKw, bool Measured,
-    bool Eligible, bool UnderDispatch, bool CircuitConstrained, float? LiveKw = null);
+    bool Eligible, bool UnderDispatch, bool CircuitConstrained, float? LiveKw = null, float? MapX = null, float? MapY = null);
 
 internal sealed record HomeMapResponse(long SimTimeSeconds, IReadOnlyList<HomeMapRow> Homes);
 
@@ -144,6 +144,6 @@ internal static class HomeMapProjection
         HomeMapState.MeterReading? meter = meters.Latest(home.HomeId, now);
         return new HomeMapRow(home.HomeId, home.CircuitId, meter?.NetKw ?? (reporting ? kw : null),
             meter.HasValue, eligible, dispatched, constraints.IsConstrained(home.CircuitId),
-            reporting ? kw : null);
+            reporting ? kw : null, home.HasMapX ? home.MapX : null, home.HasMapY ? home.MapY : null);
     }
 }
