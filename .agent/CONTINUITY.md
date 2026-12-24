@@ -3,7 +3,11 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Latest handoff — 2026-12-24T06:20Z [TOOL]:** Homes on real parcels (0086) is on `feature/parcel-map` in the git worktree `C:\Code\VPP-Project-parcels`, uncommitted. `feature/faster-intake` (0084, 0085) is in this folder, also uncommitted and tested.
+**Latest handoff — 2026-12-24T20:08Z [TOOL]:** Faster intake (0084, 0085) is merged: PR #59, `develop` f41c03e. The parcel map (0086) follows in its own PR from `feature/parcel-map`.
+- [USER] 2026-12-24T20:08Z Approved committing, pushing and squash-merging both.
+- [OUTCOMES] 2026-12-24T20:08Z [TOOL] Both changes together: core 1132 passed/1 deliberate skip, Integration 50/50, EndToEnd 3/3, browser 8/8, load 3/3.
+
+**Earlier handoff — 2026-12-24T06:20Z [TOOL]:** Homes on real parcels (0086) is on `feature/parcel-map` in the git worktree `C:\Code\VPP-Project-parcels`, uncommitted. `feature/faster-intake` (0084, 0085) is in this folder, also uncommitted and tested.
 - [USER] 2026-12-24T06:20Z Wants homes on random Spokane parcels, and circuits grown from central points with equal-step radii, lower number winning overlaps. Has not yet approved commits or merges for either branch.
 - [DISCOVERIES] 2026-12-24T06:20Z [TOOL] The state parcel layer is open data for any use; Spokane County's own copy is CC BY-NC-SA. Only centers rounded to 10 m are kept (83,384). At 75k homes circuits hold 229-2,582 homes.
 - [OUTCOMES] 2026-12-24T06:20Z [TOOL] Parcel branch: Release build 0 warnings, format clean, buf lint and breaking passed (image digest d81ef436), core 1129 passed/1 deliberate skip, Integration 49/49, EndToEnd 3/3, browser 8/8, load 3/3.
