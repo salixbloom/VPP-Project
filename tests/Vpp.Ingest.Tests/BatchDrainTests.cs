@@ -124,6 +124,63 @@ public sealed class BatchDrainTests
         flushes.Single().ShouldBe([7]);
     }
 
+    [Fact]
+    public async Task Writes_overlap_up_to_the_limit_and_all_finish_before_it_stops()
+    {
+        Channel<int> channel = BoundedChannel();
+        System.Collections.Concurrent.ConcurrentQueue<TaskCompletionSource> writes = new();
+        System.Collections.Concurrent.ConcurrentBag<int> stored = [];
+        BatchDrain<int> drain = new(
+            channel.Reader,
+            async (batch, _) =>
+            {
+                TaskCompletionSource finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                writes.Enqueue(finish);
+                await finish.Task;
+                foreach (int item in batch)
+                {
+                    stored.Add(item);
+                }
+            },
+            maxBatch: 2, maxDelay: TimeSpan.FromMilliseconds(20), maxWrites: 3);
+
+        for (int i = 0; i < 10; i++)
+        {
+            await channel.Writer.WriteAsync(i, TestContext.Current.CancellationToken);
+        }
+
+        channel.Writer.Complete();
+        Task run = drain.RunAsync(TestContext.Current.CancellationToken);
+
+        // Three batches are being written and a fourth is waiting, which leaves one in the channel.
+        await WaitUntil(() => writes.Count == 3 && channel.Reader.Count == 2, TimeSpan.FromSeconds(10));
+        run.IsCompleted.ShouldBeFalse();
+
+        for (int finished = 0; finished < 5; finished++)
+        {
+            TaskCompletionSource? next = null;
+            await WaitUntil(() => writes.TryDequeue(out next), TimeSpan.FromSeconds(10));
+            next!.SetResult();
+        }
+
+        await run.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        stored.Order().ShouldBe(Enumerable.Range(0, 10));
+    }
+
+    [Fact]
+    public async Task A_failed_write_stops_the_drain_even_when_nothing_else_arrives()
+    {
+        Channel<int> channel = BoundedChannel();
+        BatchDrain<int> drain = new(
+            channel.Reader,
+            (_, _) => Task.FromException(new InvalidOperationException("database gone")),
+            maxBatch: 1, maxDelay: TimeSpan.FromMilliseconds(20), maxWrites: 4);
+        await channel.Writer.WriteAsync(1, TestContext.Current.CancellationToken);
+
+        await Should.ThrowAsync<InvalidOperationException>(() => drain.RunAsync(TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+    }
+
     /// <summary>
     /// PLAN-phase2.md 2.1: "for any interleaving of batches, every reading is stored exactly
     /// once." Several producers enqueue distinct readings concurrently and in an unpredictable
@@ -142,7 +199,7 @@ public sealed class BatchDrainTests
         IngestChannel<DeviceReadingRow> channel = new(meter, "test-telemetry");
         FakeTelemetryStore store = new();
         BatchDrain<DeviceReadingRow> drain = new(
-            channel.Reader, store.WriteAsync, maxBatch: 37, maxDelay: TimeSpan.FromMilliseconds(20));
+            channel.Reader, store.WriteAsync, maxBatch: 37, maxDelay: TimeSpan.FromMilliseconds(20), maxWrites: 4);
 
         using CancellationTokenSource stop = new();
         Task run = drain.RunAsync(stop.Token);

@@ -12,12 +12,13 @@ namespace Vpp.Ingest;
 internal sealed class TelemetryWriterService(
     IngestChannel<DeviceReadingRow> channel, ITelemetryStore store) : BackgroundService
 {
-    /// <summary>Flush at 500 rows or 200 ms since the last flush, whichever comes first (decision 0053).</summary>
+    // Decision 0084: one write at a time was the limit on how fast a large city could run.
     private static readonly TimeSpan MaxDelay = TimeSpan.FromMilliseconds(200);
-    private const int MaxBatch = 500;
+    private const int MaxBatch = 5000;
+    private const int MaxWrites = 8;
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        new BatchDrain<DeviceReadingRow>(channel.Reader, store.WriteAsync, MaxBatch, MaxDelay)
+        new BatchDrain<DeviceReadingRow>(channel.Reader, store.WriteAsync, MaxBatch, MaxDelay, MaxWrites)
             .RunAsync(stoppingToken);
 }
 
