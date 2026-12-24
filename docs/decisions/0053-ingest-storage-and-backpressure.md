@@ -83,6 +83,8 @@ when a second schema version exists.
 
 ## Write path: batched upsert, not `COPY`
 
+*Batch size and concurrency for telemetry are superseded by [0084](0084-concurrent-telemetry-writes.md).*
+
 `INSERT ... SELECT * FROM unnest($1, $2, ...) ON CONFLICT DO NOTHING` in one round trip per flush,
 not `COPY ... FROM STDIN BINARY`. `COPY` is faster but cannot express `ON CONFLICT`, which would
 push deduplication onto a separate step. Per this plan's "simplest version first" rule: the

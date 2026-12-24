@@ -8,13 +8,14 @@ namespace Vpp.Ingest.Pipeline;
 /// both the telemetry and meter write paths (decision 0053) - identical batching behaviour,
 /// different row type and sink, so <see cref="Vpp.Ingest.TelemetryWriterService"/> and
 /// <see cref="Vpp.Ingest.MeterWriterService"/> are thin <c>BackgroundService</c> wrappers around
-/// this.
+/// this. Up to <paramref name="maxWrites"/> batches are written at once (decision 0084).
 /// </summary>
 internal sealed class BatchDrain<TRow>(
     ChannelReader<TRow> reader,
     Func<IReadOnlyList<TRow>, CancellationToken, Task> flush,
     int maxBatch,
-    TimeSpan maxDelay)
+    TimeSpan maxDelay,
+    int maxWrites = 1)
 {
     /// <summary>
     /// Runs until <paramref name="stoppingToken"/> is cancelled or the channel completes,
@@ -24,16 +25,25 @@ internal sealed class BatchDrain<TRow>(
     public async Task RunAsync(CancellationToken stoppingToken)
     {
         List<TRow> buffer = new(maxBatch);
+        List<Task> writes = new(maxWrites);
         try
         {
             while (!stoppingToken.IsCancellationRequested)
             {
                 bool channelCompleted = await FillBufferAsync(buffer, stoppingToken).ConfigureAwait(false);
+                await ObserveFinishedAsync(writes).ConfigureAwait(false);
 
                 if (buffer.Count > 0)
                 {
-                    await flush(buffer, CancellationToken.None).ConfigureAwait(false);
-                    buffer.Clear();
+                    while (writes.Count >= maxWrites)
+                    {
+                        await Task.WhenAny(writes).ConfigureAwait(false);
+                        await ObserveFinishedAsync(writes).ConfigureAwait(false);
+                    }
+
+                    // The write owns this buffer from here on, so the next batch needs its own.
+                    writes.Add(flush(buffer, CancellationToken.None));
+                    buffer = new(maxBatch);
                 }
 
                 if (channelCompleted)
@@ -46,7 +56,23 @@ internal sealed class BatchDrain<TRow>(
         {
             if (buffer.Count > 0)
             {
-                await flush(buffer, CancellationToken.None).ConfigureAwait(false);
+                writes.Add(flush(buffer, CancellationToken.None));
+            }
+
+            await Task.WhenAll(writes).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Forgets writes that have finished. One that failed throws here, which stops the service.</summary>
+    private static async Task ObserveFinishedAsync(List<Task> writes)
+    {
+        for (int i = writes.Count - 1; i >= 0; i--)
+        {
+            if (writes[i].IsCompleted)
+            {
+                Task finished = writes[i];
+                writes.RemoveAt(i);
+                await finished.ConfigureAwait(false);
             }
         }
     }

@@ -52,6 +52,11 @@ public sealed class DispatchLoadCollectionDefinition : ICollectionFixture<Dispat
 [Collection(DispatchLoadCollectionDefinition.Name)]
 public sealed class DispatchLoadTests(DispatchLoadFixture fixture, BrowserFixture browser)
 {
+    private const uint Duration = 15;
+
+    /// <summary>Back-to-back bursts per round. One burst lasts about 10 ms, so one pause decides it.</summary>
+    private const int SustainedBursts = 10;
+
     [Fact]
     public async Task Five_live_dashboards_preserve_ingest_and_acknowledged_dispatch_throughput()
     {
@@ -59,6 +64,9 @@ public sealed class DispatchLoadTests(DispatchLoadFixture fixture, BrowserFixtur
         using HttpClient ingest = fixture.Host.App.CreateHttpClient("vpp-ingest");
         using HttpClient dashboard = fixture.Host.App.CreateHttpClient("dashboard");
         await WaitForTimeAsync(ingest, 120, ct);
+        // First-use compilation would otherwise slow only the baseline and flatter the comparison.
+        await SendRepeatedlyAsync(ingest, await ReadTimeAsync(ingest, ct) + 20, ct);
+        await WaitForTimeAsync(ingest, await ReadTimeAsync(ingest, ct) + 20 + Duration, ct);
         Throughput baseline = await MeasureAsync(ingest, ct);
         List<IPage> pages = [];
         try
@@ -86,7 +94,7 @@ public sealed class DispatchLoadTests(DispatchLoadFixture fixture, BrowserFixtur
                 + $"published commands/s: baseline {baseline.Published:F1}, five dashboards {loaded.Published:F1}; "
                 + $"ingest batches/s: baseline {baseline.Batches:F1}, five dashboards {loaded.Batches:F1}");
             loaded.Published.ShouldBeGreaterThanOrEqualTo(baseline.Published * 0.7,
-                "the median published-command throughput with five dashboards must retain at least 70% of the baseline");
+                "the published-command throughput with five dashboards must retain at least 70% of the baseline");
             loaded.Commands.ShouldBeGreaterThanOrEqualTo(baseline.Commands * 0.7,
                 "the median acknowledged-command throughput with five actual dashboards must retain at least 70% of the baseline");
             loaded.Batches.ShouldBeGreaterThanOrEqualTo(baseline.Batches * 0.7,
@@ -106,24 +114,16 @@ public sealed class DispatchLoadTests(DispatchLoadFixture fixture, BrowserFixtur
         long before = (await ingest.GetFromJsonAsync<Stats>("/stats", ct))!.Batches;
         long measurementStart = Stopwatch.GetTimestamp();
         double[] rates = new double[5];
-        double[] publishedRates = new double[5];
+        int sent = 0;
+        TimeSpan sending = TimeSpan.Zero;
         for (int i = 0; i < rates.Length; i++)
         {
             long now = await ReadTimeAsync(ingest, ct);
             long start = now + 20;
-            const uint Duration = 15;
             long stamp = Stopwatch.GetTimestamp();
             // A burst spans both independent circuits and more than a hundred real commands. This
             // amortizes HTTP and scheduler jitter that dominates a few-millisecond sample.
-            DispatchResponse[] results = await Task.WhenAll(
-                PublishAsync(ingest, 1, start, Duration, ct),
-                PublishAsync(ingest, 2, start, Duration, ct));
-            results.ShouldAllBe(result => result.Attempted && result.AchievedKw >= 299f);
-            ulong[] ids = [.. results.SelectMany(result => result.Outcomes)
-                .Where(outcome => outcome.CommandId.HasValue).Select(outcome => outcome.CommandId!.Value)];
-            ids.ShouldNotBeEmpty();
-            ids.Length.ShouldBeGreaterThanOrEqualTo(120);
-            publishedRates[i] = ids.Length / Stopwatch.GetElapsedTime(stamp).TotalSeconds;
+            ulong[] ids = await SendBurstAsync(ingest, start, ct);
             using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
             deadline.CancelAfter(TimeSpan.FromSeconds(30));
             using PeriodicTimer timer = new(TimeSpan.FromMilliseconds(100));
@@ -141,15 +141,44 @@ public sealed class DispatchLoadTests(DispatchLoadFixture fixture, BrowserFixtur
             while (await timer.WaitForNextTickAsync(deadline.Token));
 
             rates[i].ShouldBeGreaterThan(0);
-            await WaitForTimeAsync(ingest, start + Duration, ct);
+
+            // The publication rate is all commands over all sending time in every round, so one short
+            // pause cannot decide it. These calls follow the acknowledged one instead of overlapping it.
+            (int commands, TimeSpan elapsed) = await SendRepeatedlyAsync(ingest, start + Duration, ct);
+            sent += commands;
+            sending += elapsed;
+            await WaitForTimeAsync(ingest, start + (2 * Duration), ct);
         }
 
         Array.Sort(rates);
-        Array.Sort(publishedRates);
         long after = (await ingest.GetFromJsonAsync<Stats>("/stats", ct))!.Batches;
         double batches = (after - before) / Stopwatch.GetElapsedTime(measurementStart).TotalSeconds;
         batches.ShouldBeGreaterThan(0);
-        return new(rates[rates.Length / 2], publishedRates[publishedRates.Length / 2], batches);
+        return new(rates[rates.Length / 2], sent / sending.TotalSeconds, batches);
+    }
+
+    private static async Task<(int Commands, TimeSpan Elapsed)> SendRepeatedlyAsync(HttpClient ingest, long start, CancellationToken ct)
+    {
+        int commands = 0;
+        long stamp = Stopwatch.GetTimestamp();
+        for (int i = 0; i < SustainedBursts; i++)
+        {
+            commands += (await SendBurstAsync(ingest, start, ct)).Length;
+        }
+
+        return (commands, Stopwatch.GetElapsedTime(stamp));
+    }
+
+    private static async Task<ulong[]> SendBurstAsync(HttpClient ingest, long start, CancellationToken ct)
+    {
+        DispatchResponse[] results = await Task.WhenAll(
+            PublishAsync(ingest, 1, start, Duration, ct),
+            PublishAsync(ingest, 2, start, Duration, ct));
+        results.ShouldAllBe(result => result.Attempted && result.AchievedKw >= 299f);
+        ulong[] ids = [.. results.SelectMany(result => result.Outcomes)
+            .Where(outcome => outcome.CommandId.HasValue).Select(outcome => outcome.CommandId!.Value)];
+        ids.Length.ShouldBeGreaterThanOrEqualTo(120);
+        return ids;
     }
 
     private static async Task<DispatchResponse> PublishAsync(HttpClient ingest, uint circuitId,
