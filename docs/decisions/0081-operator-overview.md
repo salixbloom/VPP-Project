@@ -20,7 +20,7 @@ looked the same as nothing happening.
   calls. The strip above it shows day and night from the clock; it is decorative, not weather.
 - **Calls** are listed active first, then upcoming, then most recent. Less-used figures open per call.
 - **The map docks beside the view** and grows when a circuit, home or replay is open. In the city view,
-  homes the VPP has called ripple, for cities up to 20,000 homes.
+  homes the VPP has called ripple (since decision 0086, pulse in place), for cities up to 20,000 homes.
 - **Local time** comes from the scenario through `GET /control` (`localStart`). Runs without a scenario
   still show sim seconds. Fahrenheit appears only as a display of the Celsius value.
 - **`CityMonitor` polls once for all viewers** and keeps the run's power history in memory, thinned to

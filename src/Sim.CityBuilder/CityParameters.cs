@@ -45,6 +45,10 @@ namespace Sim.CityBuilder;
 /// share of homes on resistance heat versus heat pumps versus gas - would not be a parameter at all.
 /// </para>
 /// </param>
+/// <param name="CircuitHomes">
+/// Homes on each circuit when placement decided them (decision 0086), or null to share homes evenly.
+/// Each circuit then gets as many transformers as it needs and TransformersPerCircuit is unused.
+/// </param>
 /// <param name="Seed">
 /// The city seed. The same parameters and seed must produce a byte-identical file; see
 /// <see cref="SplitMix64"/> for why that guarantee is not delegated to <see cref="Random"/>.
@@ -58,7 +62,8 @@ internal sealed record CityParameters(
     AdoptionRates Adoption,
     ulong Seed,
     double[]? ArchetypeMix = null,
-    double[]? ScheduleMix = null)
+    double[]? ScheduleMix = null,
+    int[]? CircuitHomes = null)
 {
     /// <summary>
     /// A small city for tests and examples. Not a claim about Spokane - <c>PLAN.md</c> 1.7 owns
@@ -113,7 +118,17 @@ internal sealed record CityParameters(
                 nameof(CircuitCount));
         }
 
-        if (Capacity < HomeCount)
+        if (CircuitHomes is not null)
+        {
+            if (CircuitHomes.Length != CircuitCount || CircuitHomes.Any(homes => homes <= 0)
+                || CircuitHomes.Sum(homes => (long)homes) != HomeCount)
+            {
+                throw new ArgumentException(
+                    $"{nameof(CircuitHomes)} must give every circuit at least one home and add up to {nameof(HomeCount)}.",
+                    nameof(CircuitHomes));
+            }
+        }
+        else if (Capacity < HomeCount)
         {
             throw new ArgumentException(
                 $"The topology holds {Capacity} homes " +

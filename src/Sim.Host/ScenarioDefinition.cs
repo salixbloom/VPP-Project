@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Contracts.V1;
+using Sim.CityBuilder;
 using Sim.Core.Cities;
 using Sim.Core.Communications;
 using Sim.Core.Engine;
@@ -18,7 +19,8 @@ internal sealed record ScenarioDefinition(
     WeatherOverride[] Overrides,
     GridBroadcast[] Broadcasts,
     string? CheckpointPath,
-    string? RestorePath)
+    string? RestorePath,
+    HomePlacement? Placement = null)
 {
     /// <summary>Whether homes use generated thermostats, rather than a saved or surveyed city's.</summary>
     internal bool IsGeneratedCity => File.CityPath is null && File.SpokaneCity is null;
@@ -32,7 +34,7 @@ internal sealed record ScenarioDefinition(
         : new WeatherTimeline(BaselineWeather, Overrides);
 
     /// <summary>The clouds, or null with historical weather, whose measured sunlight already includes them.</summary>
-    internal Sky? BuildSky() => BaselineWeather is WeatherTrace ? null : CitySky.Over(City, File.Seed, File.Weather.Sky);
+    internal Sky? BuildSky() => BaselineWeather is WeatherTrace ? null : CitySky.Over(City, File.Seed, File.Weather.Sky, Placement);
 
     internal GridBroadcasts? BuildGridBroadcasts() =>
         Broadcasts.Length == 0 ? null : new GridBroadcasts(Broadcasts, File.FrequencyGainKw);
@@ -98,6 +100,14 @@ internal sealed record ScenarioDefinition(
         {
             writer.Write("initialBatterySocFraction");
             writer.Write(File.InitialBatterySocFraction);
+        }
+
+        // Cloud shadows depend on where homes are, which the city itself does not record.
+        if (Placement is { } placement)
+        {
+            writer.Write("placement");
+            CheckpointColumns.Write(writer, placement.X);
+            CheckpointColumns.Write(writer, placement.Y);
         }
     });
 

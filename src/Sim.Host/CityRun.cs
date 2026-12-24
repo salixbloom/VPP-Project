@@ -8,6 +8,7 @@ using Google.Protobuf;
 using MQTTnet;
 using MQTTnet.Protocol;
 using ServiceDefaults;
+using Sim.CityBuilder;
 using Sim.Core.Cities;
 using Sim.Core.Communications;
 using Sim.Core.Engine;
@@ -70,6 +71,8 @@ internal sealed partial class CityRun
     internal SimState State { get; }
 
     internal ScenarioEngine Engine { get; }
+
+    internal HomePlacement? Placement => _scenario?.Placement;
 
     internal uint RunId => _scenario?.File.RunId ?? 1;
 

@@ -39,6 +39,24 @@ For NSRDB, the pinned archive's nearest grid cell to Spokane International Airpo
 longitude scaled by the cosine of the airport's latitude. The extractor reads that cell's data
 with HTTP byte ranges, so it needs neither API credentials nor a local copy of the 2.11 TB archive.
 
+## Residential positions
+
+`src/Sim.CityBuilder/Data/spokane-homes.bin` holds 83,384 residential positions around Spokane, each
+rounded to 10 m, as pairs of 16-bit east and south cell numbers. They come from the
+[Washington State Current Parcels](https://services.arcgis.com/jsIt88o09Q0r1j8h/ArcGIS/rest/services/Current_Parcels/FeatureServer)
+layer, retrieved 2026-12-24. The state offers it as open data for any purpose. The county's own copy is
+CC BY-NC-SA and is not used. The script requests only land-use codes and center points: no addresses,
+owners or parcel numbers.
+
+```powershell
+docker run --rm --mount "type=bind,source=$data,target=/data" --workdir /data $image python -B parcels.py download
+docker run --rm --network none --mount "type=bind,source=$data,target=/data" --workdir /data $image python -B parcels.py build
+```
+
+The build writes `data/cache/spokane-homes.bin`. The state replaces its layer over time, so a new
+download will not match the pinned digest. Updating the digest and the committed file moves homes in every
+city that uses them.
+
 ## Generate and verify the Spokane city
 
 After building the source tables, run the pinned .NET SDK on the host. The output directory

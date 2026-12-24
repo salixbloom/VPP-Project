@@ -172,6 +172,11 @@ public sealed class ConfiguredCityTests(ConfiguredCityFixture city, BrowserFixtu
             await Expect(fleet.GetByRole(AriaRole.Heading, new() { Name = $"Circuit {circuitId}", Exact = true })).ToBeVisibleAsync();
             // Every home draws at least its base load, so the sector must be rippling.
             await page.WaitForFunctionAsync("() => window.__fleetMapRippleCountForTest() > 0", null, new() { Timeout = 60_000 });
+            // 300 unevenly scattered homes: however close two are, their rings must not touch.
+            Assert.Equal(0, await page.EvaluateAsync<int>("""
+                () => window.__fleetMapRingOverlapsForTest(Array.from({ length: 300 },
+                    (_, i) => ({ x: (i * 0.618034) % 1, y: (i * i * 0.754878) % 1 })))
+                """));
             await Expect(fleet.Locator(".power-mix .slice").First).ToBeAttachedAsync(new() { Timeout = 60_000 });
             ILocator rows = fleet.Locator("tr[data-home-id]");
             await Expect(rows.First).ToBeVisibleAsync(new() { Timeout = 60_000 });

@@ -4,6 +4,10 @@
     <ProjectReference Include="..\Sim.Core\Sim.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Data\spokane-homes.bin" LogicalName="spokane-homes.bin" />
+  </ItemGroup>
+
   <PropertyGroup>
     <OutputType>Exe</OutputType>
   </PropertyGroup>

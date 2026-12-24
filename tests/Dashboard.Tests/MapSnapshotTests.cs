@@ -24,4 +24,18 @@ public sealed class MapSnapshotTests
         first.Points[0].UnderDispatch.ShouldBeTrue();
         first.Points[1].NetLoadKw.ShouldBeNull();
     }
+
+    [Fact]
+    public void A_home_with_a_real_position_is_drawn_there()
+    {
+        HomeMapRowDto[] homes =
+        [
+            new(10, 1, 4, true, true, true, false, MapX: 0.25f, MapY: 0.75f),
+            new(20, 2, 4, true, true, true, false),
+        ];
+        SyntheticLayout layout = new();
+        IReadOnlyList<HomePoint> points = MapBroadcastService.BuildSnapshot(new(42, homes), layout).Points;
+        (points[0].X, points[0].Y).ShouldBe((0.25f, 0.75f));
+        (points[1].X, points[1].Y).ShouldBe(layout.PositionOf(2, 1, 2, 0, 1));
+    }
 }

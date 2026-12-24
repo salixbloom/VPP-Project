@@ -39,8 +39,7 @@ public sealed class Sky : ILocalSunlight
     /// <summary>How long one sky takes to give way to the next.</summary>
     public const long TransitionSeconds = 300;
 
-    private const float CircuitKm = 1.5f;
-    private const float CloudKm = 0.9f;
+    private const float CloudKm = 1.8f;
     private const float OvercastKm = 4f;
     private const float VeilKm = 15f;
     private const double WindKmPerSecondX = 0.008;
@@ -56,13 +55,13 @@ public sealed class Sky : ILocalSunlight
     /// <param name="seed">The scenario seed.</param>
     /// <param name="homeX">Each home's position across the city, 0 to 1, by home ordinal.</param>
     /// <param name="homeY">Each home's position down the city, 0 to 1, by home ordinal.</param>
-    /// <param name="circuitsAcross">Circuits side by side, which sets the city's width.</param>
+    /// <param name="cityKm">The width of the unit square.</param>
     /// <param name="changes">Skies in the scenario. The sky is clear before the first one.</param>
-    public Sky(ulong seed, float[] homeX, float[] homeY, int circuitsAcross, IEnumerable<SkyChange>? changes = null)
+    public Sky(ulong seed, float[] homeX, float[] homeY, float cityKm, IEnumerable<SkyChange>? changes = null)
     {
         ArgumentNullException.ThrowIfNull(homeX);
         ArgumentNullException.ThrowIfNull(homeY);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(circuitsAcross);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cityKm);
         if (homeX.Length != homeY.Length)
         {
             throw new ArgumentException("Every home needs both coordinates.", nameof(homeY));
@@ -71,7 +70,7 @@ public sealed class Sky : ILocalSunlight
         _seed = seed;
         _homeX = homeX;
         _homeY = homeY;
-        _cityKm = circuitsAcross * CircuitKm;
+        _cityKm = cityKm;
         _changes = [.. (changes ?? []).OrderBy(change => change.AtSeconds)];
     }
 
@@ -138,7 +137,8 @@ public sealed class Sky : ILocalSunlight
     private float Pattern(SkyKind kind, float x, float y, long time) => kind switch
     {
         SkyKind.ThinCloud => 0.85f + (0.1f * Field(x, y, time, VeilKm, 0)),
-        SkyKind.BrokenCloud => Edge(((2f * Field(x, y, time, CloudKm, 1)) + Field(x, y, time, CloudKm / 2, 2)) / 3f),
+        SkyKind.BrokenCloud => Edge(((4f * Field(x, y, time, CloudKm, 1)) + (2f * Field(x, y, time, CloudKm / 2, 2))
+            + Field(x, y, time, CloudKm / 4, 4)) / 7f),
         SkyKind.OvercastLow => 0.2f + (0.25f * Field(x, y, time, OvercastKm, 3)),
         SkyKind.OvercastMedium => 0.1f + (0.15f * Field(x, y, time, OvercastKm, 3)),
         SkyKind.OvercastHigh => 0.05f + (0.05f * Field(x, y, time, OvercastKm, 3)),
@@ -146,13 +146,18 @@ public sealed class Sky : ILocalSunlight
     };
 
     /// <summary>Turns a smooth field into clouds with soft edges, half of them covering the ground.</summary>
-    private static float Edge(float value) => Smooth(Math.Clamp((value - 0.44f) / 0.12f, 0f, 1f));
+    private static float Edge(float value) => Smooth(Math.Clamp((value - 0.41f) / 0.18f, 0f, 1f));
 
     /// <summary>Smooth noise from 0 to 1, drifting with the wind.</summary>
     private float Field(float x, float y, long time, float cellKm, int layer)
     {
-        double across = ((x * _cityKm) - (WindKmPerSecondX * time)) / cellKm;
-        double down = ((y * _cityKm) - (WindKmPerSecondY * time)) / cellKm;
+        double east = ((x * _cityKm) - (WindKmPerSecondX * time)) / cellKm;
+        double south = ((y * _cityKm) - (WindKmPerSecondY * time)) / cellKm;
+
+        // The noise is built on squares. Turning each layer its own way keeps clouds from looking square.
+        (double cos, double sin) = Turn(layer);
+        double across = (east * cos) - (south * sin);
+        double down = (east * sin) + (south * cos);
         long column = (long)Math.Floor(across);
         long row = (long)Math.Floor(down);
         float u = Smooth((float)(across - column));
@@ -161,6 +166,15 @@ public sealed class Sky : ILocalSunlight
         float bottom = Corner(column, row + 1, layer) + ((Corner(column + 1, row + 1, layer) - Corner(column, row + 1, layer)) * u);
         return top + ((bottom - top) * v);
     }
+
+    // 3-4-5, 5-12-13 and 8-15-17 triangles: exact enough to need no trigonometry on the hot path.
+    private static (double Cos, double Sin) Turn(int layer) => layer switch
+    {
+        1 => (4.0 / 5, 3.0 / 5),
+        2 => (12.0 / 13, -5.0 / 13),
+        4 => (8.0 / 17, 15.0 / 17),
+        _ => (1, 0),
+    };
 
     private float Corner(long column, long row, int layer) =>
         (float)SimRandom.Uniform(_seed, unchecked((uint)column), DrawPurpose.CloudField, row, layer);

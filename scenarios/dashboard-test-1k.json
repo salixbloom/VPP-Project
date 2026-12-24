@@ -10,7 +10,7 @@
     "homeCount": 1000,
     "substationCount": 1,
     "circuitCount": 2,
-    "transformersPerCircuit": 10,
+    "placement": "spokaneParcels",
     "homesPerTransformer": 50,
     "adoption": {
       "battery": 0.30,

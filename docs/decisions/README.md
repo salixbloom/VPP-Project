@@ -80,6 +80,7 @@ contributor would otherwise have to reverse-engineer from config files.
 | [0081](0081-operator-overview.md) | The dashboard opens on what an operator needs first |
 | [0082](0082-sky-conditions.md) | Clouds dim each home's sunlight as they pass |
 | [0083](0083-pacing-and-backlog.md) | Hold the requested speed, and wait for a VPP that is behind |
+| [0086](0086-homes-on-parcels.md) | Put homes on real Spokane parcels and grow circuits around them |
 
 ## Adding a record
 

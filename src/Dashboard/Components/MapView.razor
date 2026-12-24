@@ -7,9 +7,9 @@
 <section class="view map-view" aria-label="Map">
     <h2>Fleet map</h2>
     <p class="caption">
-        Each square is a home, grouped by circuit rather than by real location. The city view uses the
-        latest meter reading; a selected circuit shows live power. The ground is lit by the sun, and
-        clouds cast their shadows on it.
+        Each square is a home, colored by what it is doing now. The city view uses the
+        latest meter reading; a selected circuit shows live power. Pale patches are clouds, and
+        homes under them get less sun.
     </p>
     <div class="controls-row">
         <label for="fleet-map-mode">Color by</label>
@@ -25,7 +25,8 @@
         <button id="fleet-map-reset" type="button">Reset map</button>
         <span id="fleet-map-status" role="status">Connecting to fleet data…</span>
     </div>
-    <p id="fleet-map-legend" class="caption">Draw (blue-purple) · Export (green) · Unknown (gray) · Rippling (cyan): battery called by the VPP</p>
+    <p id="fleet-map-legend" class="caption">Draw (blue-purple) · Export (green) · Unknown (gray) · Pulsing (cyan): battery called by the VPP</p>
+    <p class="caption">Every home is simulated, including those drawn on real Spokane lots.</p>
     <p id="fleet-map-selection" class="caption">Choose a circuit or click the map to explore homes.</p>
     <div class="map-stage">
         <canvas id="fleet-map" width="640" height="640" aria-label="Interactive fleet map"></canvas>

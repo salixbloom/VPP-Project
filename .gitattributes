@@ -17,3 +17,6 @@
 # Exempt them from eol normalisation so git never rewrites a snapshot and breaks the
 # comparison on another platform or after a .gitattributes change.
 *.verified.* -text
+
+# Rounded residential positions, read as bytes (decision 0086).
+spokane-homes.bin binary

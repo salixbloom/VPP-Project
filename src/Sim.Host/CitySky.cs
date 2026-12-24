@@ -1,4 +1,5 @@
 using Contracts;
+using Sim.CityBuilder;
 using Sim.Core.Cities;
 using Sim.Weather;
 
@@ -10,11 +11,17 @@ internal sealed record SkyStatus(string Kind, int LowPercent, int HighPercent, i
 /// <summary>Places a sky over the city map (decision 0082).</summary>
 internal static class CitySky
 {
-    private const int Columns = 32;
+    private const int Columns = 128;
+    private const float CircuitKm = 1.5f;
     private const int SampledHomes = 400;
 
-    internal static Sky Over(City city, ulong seed, IEnumerable<SkyChange>? changes = null)
+    internal static Sky Over(City city, ulong seed, IEnumerable<SkyChange>? changes = null, HomePlacement? placement = null)
     {
+        if (placement is not null)
+        {
+            return new Sky(seed, placement.X, placement.Y, HomePlacement.MapKm, changes);
+        }
+
         float[] x = new float[city.HomeCount];
         float[] y = new float[city.HomeCount];
         for (int circuit = 0; circuit < city.CircuitCount; circuit++)
@@ -26,7 +33,7 @@ internal static class CitySky
             }
         }
 
-        return new Sky(seed, x, y, CityLayout.CircuitsAcross(city.CircuitCount), changes);
+        return new Sky(seed, x, y, CityLayout.CircuitsAcross(city.CircuitCount) * CircuitKm, changes);
     }
 
     internal static SkyStatus Describe(Sky sky, long time)

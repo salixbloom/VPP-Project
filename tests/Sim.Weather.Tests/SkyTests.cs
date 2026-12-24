@@ -85,7 +85,7 @@ public sealed class SkyTests
     [Trait("Category", "Analytical")]
     public void A_new_sky_moves_in_over_five_minutes_and_a_later_plan_still_takes_over()
     {
-        Sky sky = new(1, [0.5f], [0.5f], 1, [new SkyChange(1000, SkyKind.OvercastHigh), new SkyChange(5000, SkyKind.Clear)]);
+        Sky sky = new(1, [0.5f], [0.5f], 1.5f, [new SkyChange(1000, SkyKind.OvercastHigh), new SkyChange(5000, SkyKind.Clear)]);
 
         sky.SunFraction(0, 999).ShouldBe(1f);
         sky.SunFraction(0, 1000).ShouldBe(1f);
@@ -101,7 +101,7 @@ public sealed class SkyTests
         sky.SunFraction(0, 4000).ShouldBe(Heavy(4000));
         sky.SunFraction(0, 5300).ShouldBe(1f);
 
-        static float Heavy(long time) => new Sky(1, [0.5f], [0.5f], 1, [new SkyChange(0, SkyKind.OvercastHigh)]).SunFraction(0, time);
+        static float Heavy(long time) => new Sky(1, [0.5f], [0.5f], 1.5f, [new SkyChange(0, SkyKind.OvercastHigh)]).SunFraction(0, time);
     }
 
     [Theory]
@@ -125,7 +125,7 @@ public sealed class SkyTests
 
         differed.ShouldBeTrue();
 
-        CloudyWeather Weather() => new(new Sky(3, [.. Homes().Take(60).Select(X)], [.. Homes().Take(60).Select(Y)], 2, [new SkyChange(0, SkyKind.BrokenCloud)]));
+        CloudyWeather Weather() => new(new Sky(3, [.. Homes().Take(60).Select(X)], [.. Homes().Take(60).Select(Y)], 3f, [new SkyChange(0, SkyKind.BrokenCloud)]));
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public sealed class SkyTests
         {
             SimState state = new(SolarCity());
             new ReferenceEngine(state, weather: new CloudyWeather(new Sky(3, [.. Homes().Take(60).Select(X)],
-                [.. Homes().Take(60).Select(Y)], 2, [new SkyChange(0, kind)]))).Step();
+                [.. Homes().Take(60).Select(Y)], 3f, [new SkyChange(0, kind)]))).Step();
             return state;
         }
     }
@@ -161,7 +161,7 @@ public sealed class SkyTests
         .WithDevice(DeviceKind.SolarPv, Enumerable.Range(0, 60)).Build();
 
     private static Sky Build(SkyKind kind, ulong seed = 1) =>
-        new(seed, [.. Homes().Select(X)], [.. Homes().Select(Y)], 4, [new SkyChange(0, kind)]);
+        new(seed, [.. Homes().Select(X)], [.. Homes().Select(Y)], 6f, [new SkyChange(0, kind)]);
 
     private static IEnumerable<int> Homes() => Enumerable.Range(0, Side * Side);
     private static float X(int home) => (home % Side + 0.5f) / Side;

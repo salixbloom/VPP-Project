@@ -15,8 +15,8 @@ dotnet run --project src/Sim.Host
 ~~~
 
 `scenarios/medium-city-75k.json` is a checked-in default sized for exploring the dashboard
-against something larger than the two-home stub: a 75,000-home synthetic city (50 circuits,
-50 transformers per circuit, 30 homes per transformer - exact capacity, no slack), one
+against something larger than the two-home stub: a 75,000-home synthetic city on real Spokane
+parcels (50 circuits, up to 30 homes per transformer), one
 simulated day starting at 16:00 Spokane summer time, unpaced (`speed: 0`) so the run and its
 replay window are ready as fast as the host can publish. It uses the default adoption rates
 (5% battery, 10% EV charger, 15% solar, 30% heat pump, 40% water heater, 50% enrollment of
@@ -71,7 +71,11 @@ This example creates a synthetic city with an enrolled battery at every home.
   Scripted commands reserve their IDs for the run. Use distinct IDs for live MQTT dispatch.
 - Select cityPath for a saved city, spokaneCity for generation from normalized Spokane inputs, or
   syntheticCity for seeded synthetic generation. With none selected, the standard small synthetic
-  city is generated. An explicit gridPath loads a rating sidecar. A saved city also auto-loads a
+  city is generated. Set syntheticCity.placement to spokaneParcels to put each home on a different
+  randomly chosen residential parcel in Spokane, up to 83,384 homes, with circuits grown outward from
+  central homes ([decision 0086](decisions/0086-homes-on-parcels.md)). Circuits then differ in size and
+  get the transformers they need, so transformersPerCircuit must be left out. The default, grid,
+  spaces homes evenly. An explicit gridPath loads a rating sidecar. A saved city also auto-loads a
   sibling grid.csv. Spokane generation uses its computed ratings by default.
 - To generate Spokane, use an object such as
   {"dataDirectory":"data/cache/spokane","adoption":{"battery":0.1,"solarPv":0.2}} as spokaneCity.

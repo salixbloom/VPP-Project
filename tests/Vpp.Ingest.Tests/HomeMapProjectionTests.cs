@@ -18,7 +18,7 @@ public sealed class HomeMapProjectionTests
             RunId = 1,
             Homes =
             {
-                new HomeInfo { HomeId = 11, CircuitId = 1 },
+                new HomeInfo { HomeId = 11, CircuitId = 1, MapX = 0f, MapY = 0.5f },
                 new HomeInfo { HomeId = 12, CircuitId = 2 },
             },
             Devices =
@@ -49,6 +49,8 @@ public sealed class HomeMapProjectionTests
         HomeMapResponse first = HomeMapProjection.Build(registry, fleet, meters, constraints, RulesProfile.RtoBaaja2108, 600);
         first.Homes.Select(home => home.HomeId).ShouldBe([11u, 12u]);
         first.Homes[0].NetLoadKw.ShouldBe(2f);
+        (first.Homes[0].MapX, first.Homes[0].MapY).ShouldBe((0f, 0.5f));
+        (first.Homes[1].MapX, first.Homes[1].MapY).ShouldBe((null, null));
         first.Homes[0].UnderDispatch.ShouldBeTrue();
         first.Homes[0].Measured.ShouldBeFalse();
         first.Homes[1].NetLoadKw.ShouldBeNull();
