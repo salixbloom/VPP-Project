@@ -10,6 +10,9 @@ this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 - [DECISIONS] 2026-12-25T01:52Z [USER] Store fewer readings before tuning the database; the VPP must still receive every message. Built as 0088 (`TELEMETRY_STORAGE`: `changes` default, `all`, `long-run`) on `feature/profiler`, uncommitted.
 - [DISCOVERIES] 2026-12-25T01:52Z [TOOL] Base load noise defeated report by exception: a third of devices sent 84% of readings. 75,000 homes: `all` 10.5x, `changes` 28-33x, `long-run` 51x. A full 10,000-home day took about 6 minutes (5.0 GB). Fewer writers were slower; `synchronous_commit=off` was within noise; no time index about +10% (kept, replay needs it). The limit is now collecting and publishing in the simulator.
 - [OUTCOMES] 2026-12-25T01:52Z [TOOL] 0088: core 1144 passed/1 deliberate skip, Integration 42/42, EndToEnd 7/7, load 2/2. Browser: 8/9 once (`CompletedRunTests`: Aspire's stop command for sim-host failed, reason not captured), then 3/3 alone and 9/9 in full twice. The test now prints the reason.
+- [DECISIONS] 2026-12-25T18:17Z [USER] Speed up collecting and sending if the gain is significant; a subagent reviews the dashboard against ISA-101 ideals. PRs #61 and #62 are merged (`develop` 8c9f598).
+- [DISCOVERIES] 2026-12-25T18:17Z [TOOL] 0089 on `feature/faster-collect-send`, uncommitted: 75,000 homes `long-run` 59x to 73x, `changes` 35x to 37x (database still the limit there).
+- [DISCOVERIES] 2026-12-25T18:17Z [TOOL] Dashboard review: abnormal states are the weak point. Old data looks live when services stop, the day chart joins across outages, a predictable shortfall gets no warning, and the VPP card looks healthy while short. No fixes started.
 
 **Earlier handoff — 2026-12-24T20:08Z [TOOL]:** Faster intake (0084, 0085) is merged: PR #59, `develop` f41c03e. The parcel map (0086) follows in its own PR from `feature/parcel-map`.
 - [USER] 2026-12-24T20:08Z Approved committing, pushing and squash-merging both.

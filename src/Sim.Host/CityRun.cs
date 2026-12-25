@@ -37,7 +37,7 @@ internal sealed partial class CityRun
     private readonly HashSet<ulong> _scriptedCommandIds;
     private readonly CityTelemetry _telemetry;
     private readonly bool[] _confirmedTelemetry;
-    private readonly List<Task> _telemetryWindow = new(TelemetryPublishWindow);
+    private readonly Task[] _telemetryLanes = new Task[TelemetryPublishWindow];
     private readonly ConcurrentQueue<DeviceCommand> _incoming = new();
     private readonly List<Publication> _outbox = [];
     private byte[]? _worldIdentity;
@@ -276,27 +276,13 @@ internal sealed partial class CityRun
             if (publication.Message is TelemetryBatch)
             {
                 int end = _next;
-                while (end < _outbox.Count && end - _next < TelemetryPublishWindow
-                    && _outbox[end].Message is TelemetryBatch batch)
+                while (end < _outbox.Count && _outbox[end].Message is TelemetryBatch)
                 {
-                    if (!_confirmedTelemetry[batch.CircuitId - 1])
-                    {
-                        _telemetryWindow.Add(PublishTelemetryAsync(_outbox[end], batch, send, reportPublished,
-                            activitySource, cancellationToken));
-                    }
-
                     end++;
                 }
 
-                try
-                {
-                    await Task.WhenAll(_telemetryWindow).ConfigureAwait(false);
-                }
-                finally
-                {
-                    _telemetryWindow.Clear();
-                }
-
+                await PublishTelemetryRunAsync(end, send, reportPublished, activitySource, cancellationToken)
+                    .ConfigureAwait(false);
                 _next = end;
             }
             else
@@ -340,6 +326,38 @@ internal sealed partial class CityRun
             // A checkpoint failure is fatal. The MQTT retry loop must not swallow it.
             throw new InvalidOperationException($"Could not save checkpoint '{path}'.", exception);
         }
+    }
+
+    /// <summary>
+    /// Sends the telemetry before <paramref name="end"/>, starting the next message as soon as any one is
+    /// acknowledged. A failed message ends its lane; the rest finish, and a retry sends only what is missing.
+    /// </summary>
+    private async Task PublishTelemetryRunAsync(
+        int end, Func<MqttApplicationMessage, CancellationToken, Task> send,
+        Action<TelemetryBatch, Activity?>? reportPublished, ActivitySource? activitySource, CancellationToken ct)
+    {
+        int next = _next - 1;
+
+        async Task RunLane()
+        {
+            int index;
+            while ((index = Interlocked.Increment(ref next)) < end)
+            {
+                Publication publication = _outbox[index];
+                TelemetryBatch batch = (TelemetryBatch)publication.Message;
+                if (!_confirmedTelemetry[batch.CircuitId - 1])
+                {
+                    await PublishTelemetryAsync(publication, batch, send, reportPublished, activitySource, ct).ConfigureAwait(false);
+                }
+            }
+        }
+
+        for (int lane = 0; lane < _telemetryLanes.Length; lane++)
+        {
+            _telemetryLanes[lane] = RunLane();
+        }
+
+        await Task.WhenAll(_telemetryLanes).ConfigureAwait(false);
     }
 
     private async Task PublishTelemetryAsync(

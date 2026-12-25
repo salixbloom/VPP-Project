@@ -85,6 +85,7 @@ contributor would otherwise have to reverse-engineer from config files.
 | [0086](0086-homes-on-parcels.md) | Put homes on real Spokane parcels and grow circuits around them |
 | [0087](0087-stage-timings.md) | Time every stage, and profile the whole system with one command |
 | [0088](0088-store-changes-not-noise.md) | Store changes, not noise, and keep long runs small |
+| [0089](0089-faster-collect-and-send.md) | Find due readings on several cores, and send without waiting for the slowest |
 
 ## Adding a record
 

@@ -13,6 +13,7 @@ public sealed partial class DeviceCommunications
 {
     private readonly ulong _seed;
     private readonly Dictionary<uint, DeviceLink> _links;
+    private readonly DeviceLink[][] _linksByRow;
     private readonly BatteryDispatch[][] _batteries;
     private readonly HashSet<ulong> _pendingOrDeliveredCommands = [];
     private readonly PriorityQueue<CommandFrame, (long Due, ulong Id)> _commands = new();
@@ -29,14 +30,18 @@ public sealed partial class DeviceCommunications
         _seed = seed;
         _links = new Dictionary<uint, DeviceLink>(state.City.DeviceCount);
         _batteries = new BatteryDispatch[state.City.Devices.Count][];
+        _linksByRow = new DeviceLink[_batteries.Length][];
 
         for (int tableIndex = 0; tableIndex < _batteries.Length; tableIndex++)
         {
             DeviceTable table = state.City.Devices[tableIndex];
             _batteries[tableIndex] = table.Kind == DeviceKind.Battery ? new BatteryDispatch[table.Count] : [];
+            _linksByRow[tableIndex] = new DeviceLink[table.Count];
             for (int row = 0; row < table.Count; row++)
             {
-                _links.Add(table.DeviceIds[row], new DeviceLink(tableIndex, row));
+                DeviceLink link = new(tableIndex, row);
+                _linksByRow[tableIndex][row] = link;
+                _links.Add(table.DeviceIds[row], link);
             }
         }
     }
@@ -105,17 +110,30 @@ public sealed partial class DeviceCommunications
     public DeviceObservation SampleReading(uint deviceId)
     {
         DeviceLink link = FindDevice(deviceId);
+        return SampleReading(link.Table, link.Row);
+    }
+
+    /// <summary>
+    /// Samples the device at a row of a city device table, without looking up its ID. Only reads, so
+    /// several threads may sample between steps.
+    /// </summary>
+    public DeviceObservation SampleReading(int table, int row)
+    {
         long now = State.SimTimeSeconds;
-        DeviceState device = State.Devices[link.Table];
+        DeviceState device = State.Devices[table];
+        DeviceTable devices = State.City.Devices[table];
         // The sample's power describes the interval ending at this boundary.
         bool dispatched = now > 0 && device.Kind == DeviceKind.Battery
-            && _batteries[link.Table][link.Row].IsDispatched(now - 1);
+            && _batteries[table][row].IsDispatched(now - 1);
         float temperatureC = device.Kind == DeviceKind.HeatPump
-            ? State.HomeIndoorC[State.City.Devices[link.Table].HomeIndices[link.Row]]
-            : device.TemperatureC[link.Row];
-        return new DeviceObservation(deviceId, now, device.PowerKw[link.Row],
-            device.StateOfChargeFraction[link.Row], temperatureC, dispatched);
+            ? State.HomeIndoorC[devices.HomeIndices[row]]
+            : device.TemperatureC[row];
+        return new DeviceObservation(devices.DeviceIds[row], now, device.PowerKw[row],
+            device.StateOfChargeFraction[row], temperatureC, dispatched);
     }
+
+    /// <summary>When the last delivered reading at a row of a device table was sampled, or -1 if none has arrived.</summary>
+    public long LastDeliveredSeconds(int table, int row) => _linksByRow[table][row].LastReading?.SimTimeSeconds ?? -1;
 
     /// <summary>Captures one device reading and attempts to send it over the simulated link.</summary>
     public void CaptureReading(uint deviceId) => TrySendReading(SampleReading(deviceId));
