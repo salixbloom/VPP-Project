@@ -10,26 +10,53 @@ namespace Sim.Host;
 internal readonly record struct Publication(string Topic, IMessage Message);
 
 /// <summary>Collects one simulated second of output from the completed city state.</summary>
-internal sealed class CityTelemetry(SimState state, DeviceCommunications communications)
+internal sealed class CityTelemetry
 {
     internal const uint MeterIntervalSeconds = 300;
     private const double KwhPerKwSecond = 1d / 3600d;
+    private const int DevicesPerChunk = 4096;
 
-    private readonly DeviceReport[] _devices = CreateReports(state.City);
-    private readonly Dictionary<uint, uint> _deviceCircuits = CreateDeviceCircuits(state.City);
-    private readonly double[] _importKwh = new double[state.City.HomeCount];
-    private readonly double[] _exportKwh = new double[state.City.HomeCount];
-    private readonly TelemetryBatch[] _telemetry = new TelemetryBatch[state.City.CircuitCount];
-    private readonly string[] _telemetryTopics = CreateTopics(state.City.CircuitCount, Topics.Telemetry);
-    private readonly string[] _meterTopics = CreateTopics(state.City.CircuitCount, Topics.Meters);
-    private readonly string[] _ackTopics = CreateTopics(state.City.CircuitCount, Topics.Acks);
+    private readonly SimState _state;
+    private readonly DeviceCommunications _communications;
+    private readonly DeviceReport[] _devices;
+    private readonly Dictionary<uint, uint> _deviceCircuits;
+    private readonly double[] _importKwh;
+    private readonly double[] _exportKwh;
+    private readonly TelemetryBatch[] _telemetry;
+    private readonly string[] _telemetryTopics;
+    private readonly string[] _meterTopics;
+    private readonly string[] _ackTopics;
+
+    // Each chunk lists its devices with something to send in its own part of _due.
+    private readonly int[] _due;
+    private readonly int[] _dueCounts;
+    private readonly ParallelOptions _parallel;
+    private readonly Action<int> _findDue;
+
+    internal CityTelemetry(SimState state, DeviceCommunications communications, int maxDegreeOfParallelism = -1)
+    {
+        _state = state;
+        _communications = communications;
+        _devices = CreateReports(state.City);
+        _deviceCircuits = CreateDeviceCircuits(state.City);
+        _importKwh = new double[state.City.HomeCount];
+        _exportKwh = new double[state.City.HomeCount];
+        _telemetry = new TelemetryBatch[state.City.CircuitCount];
+        _telemetryTopics = CreateTopics(state.City.CircuitCount, Topics.Telemetry);
+        _meterTopics = CreateTopics(state.City.CircuitCount, Topics.Meters);
+        _ackTopics = CreateTopics(state.City.CircuitCount, Topics.Acks);
+        _due = new int[_devices.Length];
+        _dueCounts = new int[(_devices.Length + DevicesPerChunk - 1) / DevicesPerChunk];
+        _parallel = new ParallelOptions { MaxDegreeOfParallelism = maxDegreeOfParallelism };
+        _findDue = FindDue;
+    }
 
     internal bool IsDeviceOnCircuit(uint deviceId, uint circuitId) =>
         _deviceCircuits.TryGetValue(deviceId, out uint registered) && registered == circuitId;
 
     internal void Collect(List<Publication> output)
     {
-        long now = state.SimTimeSeconds;
+        long now = _state.SimTimeSeconds;
         for (int circuit = 0; circuit < _telemetry.Length; circuit++)
         {
             _telemetry[circuit] = new TelemetryBatch
@@ -40,33 +67,29 @@ internal sealed class CityTelemetry(SimState state, DeviceCommunications communi
             };
         }
 
-        foreach (ref DeviceReport report in _devices.AsSpan())
+        // Finding the few devices with something to send only reads, so it runs on several cores.
+        // Sending changes the shared link, so it stays on one, in device order (decision 0089).
+        if (_dueCounts.Length <= 1 || _parallel.MaxDegreeOfParallelism == 1)
         {
-            DeviceObservation sample = communications.SampleReading(report.Id);
-            if (report.Policy.ShouldReport(sample, report.LastSent, out bool heartbeat)
-                && communications.TrySendReading(sample with { IsHeartbeat = heartbeat }))
+            for (int chunk = 0; chunk < _dueCounts.Length; chunk++)
             {
-                report.LastSent = sample;
+                FindDue(chunk);
             }
+        }
+        else
+        {
+            Parallel.For(0, _dueCounts.Length, _parallel, _findDue);
+        }
 
-            if (communications.GetReading(report.Id, long.MaxValue, out DeviceObservation delivered) != DeviceReadingStatus.Missing
-                && delivered.SimTimeSeconds > report.LastPublished)
+        for (int chunk = 0; chunk < _dueCounts.Length; chunk++)
+        {
+            foreach (int device in _due.AsSpan(chunk * DevicesPerChunk, _dueCounts[chunk]))
             {
-                _telemetry[report.CircuitIndex].Readings.Add(new DeviceReading
-                {
-                    DeviceId = delivered.DeviceId,
-                    SimTimeSeconds = delivered.SimTimeSeconds,
-                    PowerKw = delivered.PowerKw,
-                    StateOfChargeFraction = delivered.StateOfChargeFraction,
-                    TemperatureC = delivered.TemperatureC,
-                    IsHeartbeat = delivered.IsHeartbeat,
-                    UnderDispatch = delivered.UnderDispatch,
-                });
-                report.LastPublished = delivered.SimTimeSeconds;
+                Report(ref _devices[device]);
             }
         }
 
-        while (communications.TryReadAcknowledgement(out DeviceAcknowledgement acknowledgement))
+        while (_communications.TryReadAcknowledgement(out DeviceAcknowledgement acknowledgement))
         {
             output.Add(new Publication(_ackTopics[_deviceCircuits[acknowledgement.DeviceId] - 1], new DispatchAck
             {
@@ -86,7 +109,7 @@ internal sealed class CityTelemetry(SimState state, DeviceCommunications communi
             }));
         }
 
-        AccumulateMeters(state.HomeNetKw);
+        AccumulateMeters(_state.HomeNetKw);
         for (int circuit = 0; circuit < _telemetry.Length; circuit++)
         {
             output.Add(new Publication(_telemetryTopics[circuit], _telemetry[circuit]));
@@ -123,6 +146,50 @@ internal sealed class CityTelemetry(SimState state, DeviceCommunications communi
         }
     }
 
+    private void FindDue(int chunk)
+    {
+        int start = chunk * DevicesPerChunk;
+        int end = Math.Min(start + DevicesPerChunk, _devices.Length);
+        int count = 0;
+        for (int device = start; device < end; device++)
+        {
+            ref readonly DeviceReport report = ref _devices[device];
+            if (report.Policy.ShouldReport(_communications.SampleReading(report.Table, report.Row), report.LastSent, out _)
+                || _communications.LastDeliveredSeconds(report.Table, report.Row) > report.LastPublished)
+            {
+                _due[start + count++] = device;
+            }
+        }
+
+        _dueCounts[chunk] = count;
+    }
+
+    private void Report(ref DeviceReport report)
+    {
+        DeviceObservation sample = _communications.SampleReading(report.Table, report.Row);
+        if (report.Policy.ShouldReport(sample, report.LastSent, out bool heartbeat)
+            && _communications.TrySendReading(sample with { IsHeartbeat = heartbeat }))
+        {
+            report.LastSent = sample;
+        }
+
+        if (_communications.GetReading(sample.DeviceId, long.MaxValue, out DeviceObservation delivered) != DeviceReadingStatus.Missing
+            && delivered.SimTimeSeconds > report.LastPublished)
+        {
+            _telemetry[report.CircuitIndex].Readings.Add(new DeviceReading
+            {
+                DeviceId = delivered.DeviceId,
+                SimTimeSeconds = delivered.SimTimeSeconds,
+                PowerKw = delivered.PowerKw,
+                StateOfChargeFraction = delivered.StateOfChargeFraction,
+                TemperatureC = delivered.TemperatureC,
+                IsHeartbeat = delivered.IsHeartbeat,
+                UnderDispatch = delivered.UnderDispatch,
+            });
+            report.LastPublished = delivered.SimTimeSeconds;
+        }
+    }
+
     private void AccumulateMeters(ReadOnlySpan<float> load)
     {
         for (int home = 0; home < load.Length; home++)
@@ -147,12 +214,12 @@ internal sealed class CityTelemetry(SimState state, DeviceCommunications communi
             Sequence = (ulong)(now / MeterIntervalSeconds),
             SimTimeSeconds = now,
         };
-        RegionRange homes = state.City.CircuitRanges[circuit];
+        RegionRange homes = _state.City.CircuitRanges[circuit];
         for (int home = homes.Start; home < homes.End; home++)
         {
             batch.Intervals.Add(new MeterInterval
             {
-                HomeId = state.City.HomeIds[home],
+                HomeId = _state.City.HomeIds[home],
                 IntervalStartSeconds = now - MeterIntervalSeconds,
                 IntervalDurationSeconds = MeterIntervalSeconds,
                 ImportKwh = _importKwh[home],
@@ -194,14 +261,16 @@ internal sealed class CityTelemetry(SimState state, DeviceCommunications communi
     {
         DeviceReport[] reports = new DeviceReport[city.DeviceCount];
         int index = 0;
-        foreach (DeviceTable table in city.Devices)
+        for (int tableIndex = 0; tableIndex < city.Devices.Count; tableIndex++)
         {
+            DeviceTable table = city.Devices[tableIndex];
             TelemetryPolicy policy = TelemetryPolicy.For(table.Kind);
             for (int row = 0; row < table.Count; row++)
             {
                 reports[index++] = new DeviceReport
                 {
-                    Id = table.DeviceIds[row],
+                    Table = tableIndex,
+                    Row = row,
                     CircuitIndex = city.HomeCircuitIndex[table.HomeIndices[row]],
                     Policy = policy,
                     LastPublished = -1,
@@ -214,7 +283,8 @@ internal sealed class CityTelemetry(SimState state, DeviceCommunications communi
 
     private struct DeviceReport
     {
-        internal uint Id { get; init; }
+        internal int Table { get; init; }
+        internal int Row { get; init; }
         internal int CircuitIndex { get; init; }
         internal TelemetryPolicy Policy { get; init; }
         internal DeviceObservation? LastSent { get; set; }

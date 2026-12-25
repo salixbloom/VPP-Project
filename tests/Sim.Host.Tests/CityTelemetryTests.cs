@@ -216,6 +216,90 @@ public sealed class CityTelemetryTests
         }
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(-1)]
+    [Trait("Category", "Determinism")]
+    public void Batches_match_checking_every_device_in_order_at_any_thread_count(int threads)
+    {
+        int[] homes = [.. Enumerable.Range(0, 3000)];
+        City Build() => new TestCityBuilder().WithTransformer(0, 1500).WithTransformer(1, 1500)
+            .WithDevice(DeviceKind.BaseLoad, homes).WithDevice(DeviceKind.SolarPv, homes)
+            .WithDevice(DeviceKind.Battery, homes).Build();
+        (SimState State, ReferenceEngine Engine, DeviceCommunications Link) Start()
+        {
+            SimState state = new(Build());
+            DeviceCommunications link = new(state, seed: 7);
+            foreach (uint id in state.City.Devices.SelectMany(table => table.DeviceIds.ToArray()))
+            {
+                // Delayed, lossy and offline devices share queues, where order would show.
+                DeviceOutage[] outages = id % 7 == 0 ? [new DeviceOutage(20, 40)] : [];
+                link.ConfigureDevice(id, id % 3 == 0 ? new DeviceLinkProfile(0, 4, 0.2) : default, outages);
+            }
+
+            return (state, new ReferenceEngine(state, maxDegreeOfParallelism: 1, communications: link), link);
+        }
+
+        var actual = Start();
+        var expected = Start();
+        CityTelemetry telemetry = new(actual.State, actual.Link, threads);
+        Dictionary<uint, DeviceObservation> sent = [];
+        Dictionary<uint, long> published = [];
+        List<Publication> frames = [];
+        int readings = 0;
+        for (int tick = 0; tick < 70; tick++)
+        {
+            actual.State.IrradianceWPerM2 = expected.State.IrradianceWPerM2 = tick % 20 * 45f;
+            actual.Engine.Step();
+            expected.Engine.Step();
+            frames.Clear();
+            telemetry.Collect(frames);
+
+            List<DeviceReading>[] batches = [[], []];
+            foreach (DeviceTable table in expected.State.City.Devices)
+            {
+                TelemetryPolicy policy = TelemetryPolicy.For(table.Kind);
+                for (int row = 0; row < table.Count; row++)
+                {
+                    uint id = table.DeviceIds[row];
+                    DeviceObservation sample = expected.Link.SampleReading(id);
+                    DeviceObservation? last = sent.TryGetValue(id, out DeviceObservation previous) ? previous : null;
+                    if (policy.ShouldReport(sample, last, out bool heartbeat)
+                        && expected.Link.TrySendReading(sample with { IsHeartbeat = heartbeat }))
+                    {
+                        sent[id] = sample;
+                    }
+
+                    if (expected.Link.GetReading(id, long.MaxValue, out DeviceObservation delivered) != DeviceReadingStatus.Missing
+                        && delivered.SimTimeSeconds > published.GetValueOrDefault(id, -1))
+                    {
+                        published[id] = delivered.SimTimeSeconds;
+                        batches[expected.State.City.HomeCircuitIndex[table.HomeIndices[row]]].Add(new DeviceReading
+                        {
+                            DeviceId = id,
+                            SimTimeSeconds = delivered.SimTimeSeconds,
+                            PowerKw = delivered.PowerKw,
+                            StateOfChargeFraction = delivered.StateOfChargeFraction,
+                            TemperatureC = delivered.TemperatureC,
+                            IsHeartbeat = delivered.IsHeartbeat,
+                            UnderDispatch = delivered.UnderDispatch,
+                        });
+                    }
+                }
+            }
+
+            for (int circuit = 0; circuit < 2; circuit++)
+            {
+                TelemetryBatch batch = (TelemetryBatch)frames[circuit].Message;
+                batch.Readings.SequenceEqual(batches[circuit]).ShouldBeTrue($"circuit {circuit + 1} at tick {tick}");
+                readings += batch.Readings.Count;
+            }
+        }
+
+        readings.ShouldBeGreaterThan(20_000);
+    }
+
     private static (ReferenceEngine, DeviceCommunications, CityTelemetry) Create(City city)
     {
         SimState state = new(city);

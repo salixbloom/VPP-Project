@@ -94,7 +94,45 @@ public sealed class CityRunTests
 
     [Fact]
     [Trait("Category", "Unit")]
-    public async Task A_failed_circuit_does_not_replay_later_confirmed_circuits_in_its_window()
+    public async Task A_slow_circuit_does_not_hold_up_the_others()
+    {
+        const int Circuits = 40;
+        TestCityBuilder builder = new();
+        for (int circuit = 0; circuit < Circuits; circuit++)
+        {
+            builder.WithTransformer(circuit, 1);
+        }
+
+        SimState state = new(builder.Build());
+        DeviceCommunications link = new(state);
+        CityRun city = new(new ReferenceEngine(state, communications: link), link, new PublishLag(new ManualTimestamp()));
+        List<TaskCompletionSource> waiting = [];
+        Task Send(MqttApplicationMessage _, CancellationToken token)
+        {
+            TaskCompletionSource acknowledgement = new();
+            waiting.Add(acknowledgement);
+            return acknowledgement.Task;
+        }
+
+        Task step = city.StepAndPublishAsync(Send, null, null, TestContext.Current.CancellationToken);
+        waiting.Count.ShouldBe(16);
+
+        // The first message stays unacknowledged while every other circuit goes out, 16 at a time at most.
+        for (int message = 1; message < Circuits; message++)
+        {
+            waiting.Count.ShouldBe(Math.Min(message + 15, Circuits));
+            waiting[message].SetResult();
+        }
+
+        waiting.Count.ShouldBe(Circuits);
+        step.IsCompleted.ShouldBeFalse();
+        waiting[0].SetResult();
+        await step;
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task A_failed_circuit_does_not_replay_circuits_that_were_confirmed()
     {
         TestCityBuilder builder = new();
         for (int circuit = 0; circuit < 18; circuit++)
@@ -124,8 +162,8 @@ public sealed class CityRunTests
 
         CancellationToken ct = TestContext.Current.CancellationToken;
         await Should.ThrowAsync<IOException>(() => city.StepAndPublishAsync(Send, null, null, ct));
-        confirmed.ShouldBe(Enumerable.Range(2, 15).Select(id => (uint)id));
-        lag.Snapshot().PendingMessages.ShouldBe(3);
+        confirmed.ShouldBe(Enumerable.Range(2, 17).Select(id => (uint)id));
+        lag.Snapshot().PendingMessages.ShouldBe(1);
         state.SimTimeSeconds.ShouldBe(1);
 
         await city.StepAndPublishAsync(Send, null, null, ct);
