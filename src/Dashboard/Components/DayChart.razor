@@ -88,7 +88,7 @@
 
 @code {
     private static readonly (string Kind, string Name)[] Series =
-        [("SolarPv", "Solar"), ("Vpp", "VPP"), ("Battery", "Batteries on their own"), ("Grid", "Grid")];
+        [("SolarPv", "Solar"), ("Vpp", "VPP"), ("Battery", "Battery discharge"), ("Grid", "Grid")];
 
     // Local hour -> strip color, blended in between. Past hours turn gray where clouds took the sun.
     private static readonly (double Hour, int R, int G, int B)[] SkyStops =

@@ -1,6 +1,6 @@
 // Pointer read-out for the day chart. Runs in the browser so it follows the pointer without a
 // round trip to the server. The points travel in the chart's data-points attribute.
-const NAMES = ["City use", "Solar", "VPP", "Batteries on their own", "Grid"];
+const NAMES = ["City use", "Solar", "VPP", "Battery discharge", "Grid"];
 const VIEW_WIDTH = 1000;
 
 export function attach(stage) {

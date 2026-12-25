@@ -73,6 +73,18 @@ public sealed class PowerFlowTests : BunitContext
     }
 
     [Fact]
+    public void Batteries_are_labeled_by_whether_they_charge_or_discharge()
+    {
+        IRenderedComponent<PowerMix> mix = Render<PowerMix>(parameters => parameters.Add(p => p.Mix, new PowerMixDto(600,
+            [new PowerMixRowDto("BaseLoad", 10, 0, 9, 9), new PowerMixRowDto("Battery", 2, 7, 5, 5, VppSupplyKw: 4, UnderDispatch: 1, Enrolled: 3)])));
+
+        mix.Find("[data-gauge='Used by'] tbody").TextContent.ShouldContain("Battery charge");
+        string supplied = mix.Find("[data-gauge='Supplied by'] tbody").TextContent;
+        supplied.ShouldContain("Battery discharge");
+        supplied.ShouldContain("VPP (directed batteries)");
+    }
+
+    [Fact]
     public void Surplus_is_reported_as_export_and_not_as_grid_supply()
     {
         IRenderedComponent<PowerMix> mix = Render<PowerMix>(parameters => parameters.Add(p => p.Mix, new PowerMixDto(600,
