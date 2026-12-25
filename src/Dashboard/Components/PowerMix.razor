@@ -8,7 +8,7 @@
 else
 {
     PowerSlice[] used = [.. Mix.Kinds.OrderBy(row => PowerKinds.Rank(row.Kind)).Select(row =>
-        new PowerSlice(row.Kind, PowerKinds.Name(row.Kind) + (row.Kind == "Battery" ? " charging" : ""), row.DrawKw))];
+        new PowerSlice(row.Kind, PowerKinds.Name(row.Kind) + (row.Kind == "Battery" ? " charge" : ""), row.DrawKw))];
     double usedKw = used.Sum(slice => slice.Kw);
     double solar = Mix.Kinds.Where(row => row.Kind == "SolarPv").Sum(row => row.SupplyKw);
     double stored = Mix.Kinds.Where(row => row.Kind != "SolarPv").Sum(row => row.SupplyKw);
@@ -18,7 +18,7 @@ else
     // Whatever local sources do not cover comes from the grid; any surplus goes to it.
     double grid = usedKw - solar - stored;
     PowerSlice[] supplied = [new("Grid", "Grid", Math.Max(0, grid)), new("SolarPv", "Solar", solar), new("Vpp", "VPP (directed batteries)", vpp),
-        new("Battery", "Batteries on their own", stored - vpp)];
+        new("Battery", "Battery discharge", stored - vpp)];
     <div class="power-gauges">
         <PowerGauge Heading="Used by" Unit="kW in use now" Slices="used" />
         <PowerGauge Heading="Supplied by" Unit="kW supplied now" Slices="supplied" />
