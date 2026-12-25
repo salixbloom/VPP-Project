@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -25,6 +26,9 @@ public static class ServiceDefaultsExtensions
 {
     /// <summary>Health-check tag for checks that decide whether the process is alive at all.</summary>
     public const string LiveTag = "live";
+
+    /// <summary>Where every service reports its own <see cref="StageTimings"/>.</summary>
+    public const string ProfilePath = "/profile";
 
     /// <summary>
     /// Adds telemetry, health checks and structured logging. Call once at startup, before the
@@ -95,6 +99,24 @@ public static class ServiceDefaultsExtensions
     public static WebApplication MapDefaultEndpoints(this WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
+
+        // Decision 0087: every request by route, except the measuring itself, open sockets and files.
+        app.Use(static async (context, next) =>
+        {
+            if (context.WebSockets.IsWebSocketRequest
+                || (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText is not { } route
+                || route is ProfilePath or "/health" or "/alive" || route.Contains('.', StringComparison.Ordinal))
+            {
+                await next(context).ConfigureAwait(false);
+                return;
+            }
+
+            using (StageTimings.Stage($"http/{context.Request.Method} {route}").Measure())
+            {
+                await next(context).ConfigureAwait(false);
+            }
+        });
+        app.MapGet(ProfilePath, () => Results.Json(StageTimings.Snapshot()));
 
         // All checks must pass for the service to be considered ready.
         app.MapHealthChecks("/health");

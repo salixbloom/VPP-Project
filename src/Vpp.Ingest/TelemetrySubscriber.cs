@@ -37,6 +37,9 @@ namespace Vpp.Ingest;
 internal sealed partial class TelemetrySubscriber : BackgroundService
 {
     private static readonly ActivitySource Activity = new(TelemetryNames.VppActivitySource);
+    private static readonly Stage HandleStage = StageTimings.Stage("telemetry batch/whole");
+    private static readonly Stage DecodeStage = StageTimings.Stage("telemetry batch/decode");
+    private static readonly Stage FullQueueStage = StageTimings.Stage("telemetry batch/wait for a full database queue");
     private static readonly Meter Meter = new(TelemetryNames.VppMeter);
 
     private static readonly Counter<long> BatchesReceived =
@@ -64,6 +67,7 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
     private readonly FleetState _fleetState;
     private readonly IngestReadiness? _readiness;
     private readonly IngestProgressTracker? _progress;
+    private readonly ReadingSelector? _selector;
     private readonly GapDetector _gapDetector = new();
 
     // Set once at the top of ExecuteAsync. MqttApplicationMessageReceivedEventArgs carries no
@@ -78,7 +82,7 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
         IngestState state,
         IngestChannel<DeviceReadingRow> channel,
         FleetState fleetState, IngestReadiness? readiness = null,
-        IngestProgressTracker? progress = null)
+        IngestProgressTracker? progress = null, ReadingSelector? selector = null)
     {
         _logger = logger;
         _config = config;
@@ -87,6 +91,7 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
         _fleetState = fleetState;
         _readiness = readiness;
         _progress = progress;
+        _selector = selector;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -147,6 +152,7 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
 
     private async Task OnMessageAsync(MqttApplicationMessageReceivedEventArgs args)
     {
+        using StageScope handling = HandleStage.Measure();
         // Continue the publisher's trace rather than starting a new one. The context arrives in
         // MQTT 5 user properties because the publisher put it there - nothing about MQTT does this
         // on its own, unlike HTTP where instrumentation reads traceparent from the headers.
@@ -167,6 +173,7 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
             return;
         }
 
+        StageScope decoding = DecodeStage.Measure();
         ReadOnlySequence<byte> sequence = args.ApplicationMessage.Payload;
         ReadOnlySpan<byte> payload = sequence.IsSingleSegment
             ? sequence.FirstSpan
@@ -182,6 +189,7 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
             return;
         }
 
+        decoding.Dispose();
         activity?.SetTag("circuit.id", circuitId);
         activity?.SetTag("batch.sequence", batch.Sequence);
         activity?.SetTag("batch.readings", batch.Readings.Count);
@@ -197,10 +205,14 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
             // Live, in-memory and immediate - unlike the channel write below, this never waits on
             // backpressure, since decision 0054's fleet state is meant to reflect "right now."
             _fleetState.Record(reading);
+            if (_selector?.ShouldStore(reading, circuitId) == false)
+            {
+                continue;
+            }
 
             // Backpressure lives here: a full channel makes this await wait rather than drop the
             // reading or buffer it unboundedly (decision 0053).
-            await _channel.WriteAsync(
+            ValueTask queued = _channel.WriteAsync(
                 new DeviceReadingRow(
                     reading.DeviceId,
                     circuitId,
@@ -210,7 +222,17 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
                     reading.TemperatureC,
                     reading.IsHeartbeat,
                     reading.UnderDispatch),
-                _stoppingToken).ConfigureAwait(false);
+                _stoppingToken);
+            if (queued.IsCompletedSuccessfully)
+            {
+                await queued.ConfigureAwait(false);
+                continue;
+            }
+
+            using (FullQueueStage.Measure())
+            {
+                await queued.ConfigureAwait(false);
+            }
         }
 
         _progress?.TelemetryProcessed(batch.SimTimeSeconds);

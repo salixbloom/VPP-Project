@@ -74,6 +74,11 @@ builder.Services.AddSingleton<EligibilityEngine>();
 builder.Services.AddSingleton<CircuitConstraintTracker>();
 builder.Services.AddSingleton<PoolingEngine>();
 builder.Services.AddSingleton<LiveForecast>();
+
+// Decision 0088: what is stored, not what the VPP sees.
+builder.Services.AddSingleton(sp => new ReadingSelector(
+    ReadingSelector.Parse(sp.GetRequiredService<IConfiguration>()["TELEMETRY_STORAGE"]),
+    sp.GetRequiredService<DeviceRegistry>(), sp.GetRequiredService<CircuitConstraintTracker>()));
 builder.Services.AddSingleton<MarketCandidates>();
 
 // PLAN-phase2.md 2.8 (decision 0060): the scripted driver that actually closes the loop, issuing

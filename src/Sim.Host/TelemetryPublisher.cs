@@ -27,6 +27,8 @@ namespace Sim.Host;
 internal sealed partial class TelemetryPublisher : BackgroundService
 {
     private static readonly ActivitySource Activity = new(TelemetryNames.SimActivitySource);
+    private static readonly Stage WaitForVppStage = StageTimings.Stage("step/4 wait for the VPP");
+    private static readonly Stage PaceStage = StageTimings.Stage("step/5 hold the chosen speed");
     private static readonly Meter Meter = new(TelemetryNames.SimMeter);
     private static readonly Counter<long> BatchesPublished =
         Meter.CreateCounter<long>("sim.batches_published", "batches", "Telemetry batches published");
@@ -190,7 +192,11 @@ internal sealed partial class TelemetryPublisher : BackgroundService
                     _control.ReportWaitingForVpp(backlog.HoldingBack);
                     if (wait)
                     {
-                        await Task.Delay(BacklogPoll, stoppingToken).ConfigureAwait(false);
+                        using (WaitForVppStage.Measure())
+                        {
+                            await Task.Delay(BacklogPoll, stoppingToken).ConfigureAwait(false);
+                        }
+
                         continue;
                     }
 
@@ -217,7 +223,10 @@ internal sealed partial class TelemetryPublisher : BackgroundService
                 TimeSpan untilNext = pacer.AfterStep(_control.SpeedMultiplier);
                 if (untilNext > TimeSpan.Zero && !city.Finished)
                 {
-                    await Task.Delay(untilNext, stoppingToken).ConfigureAwait(false);
+                    using (PaceStage.Measure())
+                    {
+                        await Task.Delay(untilNext, stoppingToken).ConfigureAwait(false);
+                    }
                 }
             }
         }

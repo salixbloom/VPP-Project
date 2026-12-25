@@ -92,7 +92,7 @@ public sealed class CompletedRunTests(CompletedRunFixture city, BrowserFixture b
             // the connection, so without a client timeout the click went unanswered for minutes.
             ExecuteCommandResult stopped = await city.Host.App.ResourceCommands
                 .ExecuteCommandAsync("sim-host", KnownResourceCommands.StopCommand, ct);
-            Assert.True(stopped.Success);
+            Assert.True(stopped.Success, stopped.Message);
             await page.GetByRole(AriaRole.Tab, new() { Name = "Controls", Exact = true }).ClickAsync();
             await Expect(controls).ToContainTextAsync("Status: unknown", new() { Timeout = 30_000 });
             await Expect(page.Locator("[data-bar=health]")).ToContainTextAsync("The simulation is not responding");

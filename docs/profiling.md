@@ -1,4 +1,26 @@
-# Profile Sim.Host
+# Profiling
+
+## The whole system
+
+One command starts everything on a city of any size, warms it up, measures it and prints where the
+time went. It needs Docker, and port 1883 free, so stop any running dashboard first.
+
+~~~bash
+dotnet run -c Release --project benchmarks/Pipeline.Profiler -- --homes 75000 --seconds 60
+~~~
+
+`--storage` picks which readings are kept (decision 0088). `--speed 1` measures steady operation instead of capacity, and `--out result.json` keeps the numbers.
+Plug a laptop in first: on battery the same run can be several times slower.
+
+- **Where each simulated second goes** splits the simulator's loop. A large "wait for the VPP" means
+  ingest or the database is the limit, not the simulation.
+- **At once** is how many of a stage were running on average. 7.9 of 8 database writers means they
+  never rest.
+- Browsers are not started, so drawing the map is not measured. The dashboard's own work is.
+
+Every service also reports its timings since it started at `/profile`. [Decision 0087](decisions/0087-stage-timings.md)
+
+## Inside Sim.Host
 
 Run a known scenario in Release mode with Mosquitto available. Record the city
 size, engine, scenario seed, pacing and machine so the next capture can reproduce

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Hosting;
+using ServiceDefaults;
 
 namespace Dashboard.Services;
 
@@ -18,6 +19,7 @@ internal sealed class CityMonitor(BackendClient backend) : BackgroundService
 
     private readonly List<PowerSample> _history = [];
     private long _sampleSpacing;
+    private static readonly Stage PollStage = StageTimings.Stage("refresh/read the services");
     private long _lastAdvance = Stopwatch.GetTimestamp();
     private int _earningsFor = -1;
     private volatile CityState _state = CityState.Empty;
@@ -30,7 +32,11 @@ internal sealed class CityMonitor(BackendClient backend) : BackgroundService
         while (!stoppingToken.IsCancellationRequested)
         {
             long started = Stopwatch.GetTimestamp();
-            await PollAsync(stoppingToken).ConfigureAwait(false);
+            using (PollStage.Measure())
+            {
+                await PollAsync(stoppingToken).ConfigureAwait(false);
+            }
+
 
             // On a very large city a reading is slow to compute. Stay under a quarter of the time.
             TimeSpan rest = Stopwatch.GetElapsedTime(started) * 3;
