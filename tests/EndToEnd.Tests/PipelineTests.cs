@@ -67,6 +67,24 @@ public sealed class PipelineTests
 
     private HttpClient Client(string service) => _fixture.App.CreateHttpClient(service);
 
+    [Theory]
+    [InlineData("sim-host", "http/GET /control")]
+    [InlineData("vpp-ingest", "database/3 insert readings")]
+    [InlineData("market-sim", "http/GET /settlement/status")]
+    [InlineData("dashboard", "map/1 fetch homes")]
+    public async Task Every_service_reports_how_long_its_own_stages_take(string service, string stage)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using HttpClient client = Client(service);
+        Profile profile = await PollAsync(() => client.GetFromJsonAsync<Profile>("/profile", ct),
+            snapshot => snapshot.Stages.ContainsKey(stage), $"{service} to time '{stage}'", ct);
+        profile.Stages[stage].Count.ShouldBeGreaterThan(0);
+        profile.CpuSeconds.ShouldBeGreaterThan(0);
+    }
+
+    private sealed record Profile(double CpuSeconds, IReadOnlyDictionary<string, ProfileStage> Stages);
+    private sealed record ProfileStage(long Count);
+
     [Fact]
     public async Task Every_service_reports_healthy()
     {

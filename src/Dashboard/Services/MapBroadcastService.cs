@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Hosting;
+using ServiceDefaults;
 
 namespace Dashboard.Services;
 
@@ -22,6 +23,10 @@ internal sealed class MapBroadcastService(
 
     private volatile MapSnapshot _latest = new(0, []);
 
+    private static readonly Stage FetchStage = StageTimings.Stage("map/1 fetch homes");
+    private static readonly Stage BuildStage = StageTimings.Stage("map/2 place homes");
+    private static readonly Stage SendStage = StageTimings.Stage("map/3 send to browsers");
+
     /// <summary>The most recently computed snapshot, for a client that connects between broadcasts.</summary>
     public MapSnapshot Latest => _latest;
 
@@ -33,10 +38,18 @@ internal sealed class MapBroadcastService(
         using PeriodicTimer timer = new(PollInterval);
         do
         {
-            HomeMapResponseDto? data = await backend.GetHomeMapAsync(stoppingToken).ConfigureAwait(false);
+            HomeMapResponseDto? data;
+            using (FetchStage.Measure())
+            {
+                data = await backend.GetHomeMapAsync(stoppingToken).ConfigureAwait(false);
+            }
+
             if (data is not null)
             {
-                _latest = BuildSnapshot(data, layout);
+                using (BuildStage.Measure())
+                {
+                    _latest = BuildSnapshot(data, layout);
+                }
             }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
@@ -47,6 +60,7 @@ internal sealed class MapBroadcastService(
         using PeriodicTimer timer = new(BroadcastInterval);
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
         {
+            using StageScope sending = SendStage.Measure();
             await hub.Clients.All.SendAsync(DashboardHub.MapUpdateMethod, _latest, stoppingToken)
                 .ConfigureAwait(false);
         }

@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using MQTTnet;
 using MQTTnet.Formatter;
 using MQTTnet.Protocol;
+using ServiceDefaults;
 
 namespace Vpp.Ingest;
 
@@ -77,6 +78,9 @@ internal sealed partial class ClockSubscriber : BackgroundService
         }
     }
 
+    // Includes the forecast and the scheduled calls, which run when the clock moves.
+    private static readonly Stage AdvanceStage = StageTimings.Stage("clock/forecast and scheduled calls");
+
     private Task OnMessageAsync(MqttApplicationMessageReceivedEventArgs args)
     {
         ReadOnlySequence<byte> sequence = args.ApplicationMessage.Payload;
@@ -90,7 +94,11 @@ internal sealed partial class ClockSubscriber : BackgroundService
             return Task.CompletedTask;
         }
 
-        _clock.Advance(state.SimTimeSeconds);
+        using (AdvanceStage.Measure())
+        {
+            _clock.Advance(state.SimTimeSeconds);
+        }
+
         return Task.CompletedTask;
     }
 

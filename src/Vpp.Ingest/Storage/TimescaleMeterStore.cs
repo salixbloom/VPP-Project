@@ -1,5 +1,6 @@
 using Npgsql;
 using NpgsqlTypes;
+using ServiceDefaults;
 
 namespace Vpp.Ingest.Storage;
 
@@ -8,6 +9,8 @@ namespace Vpp.Ingest.Storage;
 /// settlement data's own business key instead.</summary>
 internal sealed class TimescaleMeterStore(NpgsqlDataSource dataSource) : IMeterStore
 {
+    private static readonly Stage InsertStage = StageTimings.Stage("database/4 insert meter intervals");
+
     private const string UpsertSql = """
         INSERT INTO meter_intervals
             (home_id, circuit_id, interval_start_seconds, interval_duration_seconds,
@@ -60,7 +63,10 @@ internal sealed class TimescaleMeterStore(NpgsqlDataSource dataSource) : IMeterS
                 command.Parameters.Add(new NpgsqlParameter { Value = importKwh, NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Double });
                 command.Parameters.Add(new NpgsqlParameter { Value = exportKwh, NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Double });
 
-                await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                using (InsertStage.Measure())
+                {
+                    await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                }
             }
             finally
             {

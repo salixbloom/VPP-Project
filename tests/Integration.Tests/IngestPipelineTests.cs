@@ -59,9 +59,12 @@ public sealed class IngestPipelineTests
         TimescaleMeterStore meterStore = new(dataSource);
 
         IngestReadiness readiness = new();
+        Vpp.Fleet.DeviceRegistry registry = new();
+        registry.Load(new Registry { RunId = 1, Devices = { new DeviceInfo { DeviceId = 55, HomeId = 55, Kind = DeviceKind.BaseLoad } } });
+        Vpp.Fleet.FleetState fleet = new(registry);
         using TelemetrySubscriber telemetrySubscriber = new(
             NullLogger<TelemetrySubscriber>.Instance, config, new IngestState(), telemetryChannel,
-            new Vpp.Fleet.FleetState(new Vpp.Fleet.DeviceRegistry()), readiness);
+            fleet, readiness, selector: new ReadingSelector(ReadingStorage.Changes, registry, new Vpp.Fleet.CircuitConstraintTracker()));
         using MeterSubscriber meterSubscriber = new(
             NullLogger<MeterSubscriber>.Instance, config, meterChannel, readiness: readiness);
         using TelemetryWriterService telemetryWriter = new(telemetryChannel, telemetryStore);
@@ -106,6 +109,9 @@ public sealed class IngestPipelineTests
                         StateOfChargeFraction = 0.4f,
                         TemperatureC = 19f,
                     },
+
+                    // A wobble: the live fleet must see it, and the database must not keep it (0088).
+                    new DeviceReading { DeviceId = 55, SimTimeSeconds = 121, PowerKw = 4.5f },
                 },
             };
 
@@ -152,6 +158,9 @@ public sealed class IngestPipelineTests
                     .WithPayload(meterBytes)
                     .Build(),
                 ct);
+
+            await WaitUntilAsync(
+                () => Task.FromResult(fleet.Snapshot(55, 121) is { LastPowerKw: 4.5f }), TimeSpan.FromSeconds(20));
 
             await WaitUntilAsync(
                 async () =>

@@ -83,6 +83,8 @@ contributor would otherwise have to reverse-engineer from config files.
 | [0084](0084-concurrent-telemetry-writes.md) | Write telemetry in larger batches, several at once |
 | [0085](0085-dispatch-reads-one-circuit.md) | Calling one circuit reads only that circuit |
 | [0086](0086-homes-on-parcels.md) | Put homes on real Spokane parcels and grow circuits around them |
+| [0087](0087-stage-timings.md) | Time every stage, and profile the whole system with one command |
+| [0088](0088-store-changes-not-noise.md) | Store changes, not noise, and keep long runs small |
 
 ## Adding a record
 

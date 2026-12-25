@@ -1,5 +1,6 @@
 using Npgsql;
 using NpgsqlTypes;
+using ServiceDefaults;
 
 namespace Vpp.Ingest.Storage;
 
@@ -10,6 +11,10 @@ namespace Vpp.Ingest.Storage;
 /// </summary>
 internal sealed class TimescaleTelemetryStore(NpgsqlDataSource dataSource) : ITelemetryStore
 {
+    private static readonly Stage PackStage = StageTimings.Stage("database/1 sort and pack readings");
+    private static readonly Stage ConnectStage = StageTimings.Stage("database/2 wait for a connection");
+    private static readonly Stage InsertStage = StageTimings.Stage("database/3 insert readings");
+
     private const string UpsertSql = """
         INSERT INTO device_readings
             (device_id, circuit_id, sim_time_seconds, power_kw, state_of_charge_fraction,
@@ -26,6 +31,8 @@ internal sealed class TimescaleTelemetryStore(NpgsqlDataSource dataSource) : ITe
         {
             return;
         }
+
+        StageScope packing = PackStage.Measure();
 
         // Batches are written concurrently (decision 0084) and a redelivery can put one reading in two
         // of them. Adding rows in one common order keeps those writes from deadlocking.
@@ -56,8 +63,11 @@ internal sealed class TimescaleTelemetryStore(NpgsqlDataSource dataSource) : ITe
             underDispatch[i] = row.UnderDispatch;
         }
 
+        packing.Dispose();
+        StageScope connecting = ConnectStage.Measure();
         NpgsqlConnection connection =
             await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        connecting.Dispose();
         try
         {
 #pragma warning disable CA2100 // UpsertSql is this file's own constant, never external input.
@@ -74,7 +84,10 @@ internal sealed class TimescaleTelemetryStore(NpgsqlDataSource dataSource) : ITe
                 command.Parameters.Add(new NpgsqlParameter { Value = heartbeat, NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Boolean });
                 command.Parameters.Add(new NpgsqlParameter { Value = underDispatch, NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Boolean });
 
-                await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                using (InsertStage.Measure())
+                {
+                    await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                }
             }
             finally
             {

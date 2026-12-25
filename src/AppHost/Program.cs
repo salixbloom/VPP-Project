@@ -117,7 +117,7 @@ var vppIngest = builder.AddDotnetProject("vpp-ingest", VppIngestProject)
 // subscriptions. A healthy HTTP socket alone would drop the first city ticks.
 simHost.WaitFor(vppIngest);
 
-foreach (string key in new[] { "RULES_PROFILE", "DISPATCH_SCHEDULE_PATH" })
+foreach (string key in new[] { "RULES_PROFILE", "DISPATCH_SCHEDULE_PATH", "TELEMETRY_STORAGE" })
 {
     if (builder.Configuration[key] is { Length: > 0 } value)
     {

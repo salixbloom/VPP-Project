@@ -21,6 +21,11 @@ namespace Sim.Host;
 internal sealed partial class CityRun
 {
     private const int TelemetryPublishWindow = 16;
+    private static readonly Stage EngineStage = StageTimings.Stage("step/1 simulate homes");
+    private static readonly Stage CollectStage = StageTimings.Stage("step/2 collect readings");
+    private static readonly Stage PublishStage = StageTimings.Stage("step/3 publish");
+    private static readonly Stage EncodeStage = StageTimings.Stage("message/encode");
+    private static readonly Stage SendStage = StageTimings.Stage("message/send and confirm");
 
     private readonly Action _step;
     private readonly EventDrivenEngine? _eventEngine;
@@ -219,17 +224,24 @@ internal sealed partial class CityRun
             }
 
             SubmitScriptedCommands();
-            if (Metrics is { } metrics)
+            using (EngineStage.Measure())
             {
-                metrics.Tick(_step, Engine, State.City.HomeCount, _eventEngine);
-            }
-            else
-            {
-                _step();
+                if (Metrics is { } metrics)
+                {
+                    metrics.Tick(_step, Engine, State.City.HomeCount, _eventEngine);
+                }
+                else
+                {
+                    _step();
+                }
             }
 
-            SealGridTransitions();
-            _telemetry.Collect(_outbox);
+            using (CollectStage.Measure())
+            {
+                SealGridTransitions();
+                _telemetry.Collect(_outbox);
+            }
+
             if (suppressOperationalTelemetry)
             {
                 // A simulated operational outage drops telemetry and the clock. Settlement
@@ -257,6 +269,7 @@ internal sealed partial class CityRun
             SavePeriodicCheckpoint();
         }
 
+        using StageScope publishing = PublishStage.Measure();
         while (_next < _outbox.Count)
         {
             Publication publication = _outbox[_next];
@@ -366,11 +379,13 @@ internal sealed partial class CityRun
         Publication publication, Func<MqttApplicationMessage, CancellationToken, Task> send,
         Activity? activity, CancellationToken ct)
     {
+        StageScope encoding = EncodeStage.Measure();
         int size = publication.Message.CalculateSize();
         byte[] payload = ArrayPool<byte>.Shared.Rent(size);
         try
         {
             publication.Message.WriteTo(payload.AsSpan(0, size));
+            encoding.Dispose();
             MqttApplicationMessageBuilder builder = new MqttApplicationMessageBuilder()
                 .WithTopic(publication.Topic)
                 .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)
@@ -385,7 +400,10 @@ internal sealed partial class CityRun
                 }
             }
 
-            await send(builder.Build(), ct).ConfigureAwait(false);
+            using (SendStage.Measure())
+            {
+                await send(builder.Build(), ct).ConfigureAwait(false);
+            }
         }
         finally
         {

@@ -27,6 +27,9 @@ namespace Vpp.Ingest;
 internal sealed partial class MeterSubscriber : BackgroundService
 {
     private static readonly ActivitySource Activity = new(TelemetryNames.VppActivitySource);
+    private static readonly Stage HandleStage = StageTimings.Stage("meter batch/whole");
+    private static readonly Stage DecodeStage = StageTimings.Stage("meter batch/decode");
+    private static readonly Stage FullQueueStage = StageTimings.Stage("meter batch/wait for a full database queue");
     private static readonly Meter Meter = new(TelemetryNames.VppMeter);
 
     private static readonly Counter<long> BatchesReceived =
@@ -122,6 +125,7 @@ internal sealed partial class MeterSubscriber : BackgroundService
 
     private async Task OnMessageAsync(MqttApplicationMessageReceivedEventArgs args)
     {
+        using StageScope handling = HandleStage.Measure();
         PropagationContext parent = ExtractParent(args.ApplicationMessage);
         using Activity? activity = Activity.StartActivity(
             "receive meter batch", ActivityKind.Consumer, parent.ActivityContext);
@@ -135,6 +139,7 @@ internal sealed partial class MeterSubscriber : BackgroundService
             return;
         }
 
+        StageScope decoding = DecodeStage.Measure();
         ReadOnlySequence<byte> sequence = args.ApplicationMessage.Payload;
         ReadOnlySpan<byte> payload = sequence.IsSingleSegment
             ? sequence.FirstSpan
@@ -147,6 +152,7 @@ internal sealed partial class MeterSubscriber : BackgroundService
             return;
         }
 
+        decoding.Dispose();
         activity?.SetTag("circuit.id", circuitId);
         activity?.SetTag("batch.sequence", batch.Sequence);
         activity?.SetTag("batch.intervals", batch.Intervals.Count);
@@ -159,7 +165,7 @@ internal sealed partial class MeterSubscriber : BackgroundService
         foreach (MeterInterval interval in batch.Intervals)
         {
             _mapState?.Record(interval);
-            await _channel.WriteAsync(
+            ValueTask queued = _channel.WriteAsync(
                 new MeterIntervalRow(
                     interval.HomeId,
                     circuitId,
@@ -167,7 +173,17 @@ internal sealed partial class MeterSubscriber : BackgroundService
                     interval.IntervalDurationSeconds,
                     interval.ImportKwh,
                     interval.ExportKwh),
-                _stoppingToken).ConfigureAwait(false);
+                _stoppingToken);
+            if (queued.IsCompletedSuccessfully)
+            {
+                await queued.ConfigureAwait(false);
+                continue;
+            }
+
+            using (FullQueueStage.Measure())
+            {
+                await queued.ConfigureAwait(false);
+            }
         }
 
         _progress?.MetersProcessed(batch.SimTimeSeconds);

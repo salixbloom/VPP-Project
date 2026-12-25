@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using ServiceDefaults;
 
 namespace Dashboard.Services;
 
@@ -36,8 +37,11 @@ internal sealed partial class ReplayRecorder(BackendClient backend, MapBroadcast
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
     }
 
+    private static readonly Stage CaptureStage = StageTimings.Stage("replay/record a frame");
+
     private async Task CaptureAsync(MapSnapshot snapshot, CancellationToken ct)
     {
+        using StageScope capturing = CaptureStage.Measure();
         Task<IReadOnlyList<DeviceSnapshotDto>> devices = backend.GetFleetAsync(ct);
         Task<LiveEventFeedDto?> events = backend.GetEventsAsync(ct);
         Task<LiveForecastDto?> forecast = backend.GetForecastAsync(ct);
