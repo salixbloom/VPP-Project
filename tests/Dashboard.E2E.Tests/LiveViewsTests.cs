@@ -74,6 +74,19 @@ public sealed class LiveViewsTests(LiveViewsFixture fixture, BrowserFixture brow
                 "() => typeof window.__fleetMapPointCountForTest === 'function' && window.__fleetMapPointCountForTest() === 1000",
                 null, new() { Timeout = 60_000 });
 
+            // These homes stand on real plots, so real ground is under them, and plot borders once zoomed in.
+            ILocator map = page.Locator("#fleet-map");
+            await Expect(map).ToHaveAttributeAsync("data-terrain", "ready", new() { Timeout = 60_000 });
+            await Expect(map).ToHaveAttributeAsync("data-plots", "none");
+            await Expect(page.Locator("#fleet-map-ground")).ToBeVisibleAsync();
+            for (int click = 0; click < 4; click++)
+            {
+                await page.GetByRole(AriaRole.Button, new() { Name = "Zoom in", Exact = true }).ClickAsync();
+            }
+
+            await Expect(map).ToHaveAttributeAsync("data-plots", "ready", new() { Timeout = 60_000 });
+            await page.GetByRole(AriaRole.Button, new() { Name = "Reset map", Exact = true }).ClickAsync();
+
             await page.GetByRole(AriaRole.Tab, new() { Name = "Events", Exact = true }).ClickAsync();
             ILocator events = page.Locator("section[aria-label=Events]");
             await Expect(events.Locator("tr[data-event-start='600']")).ToContainTextAsync("Measured",

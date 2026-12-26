@@ -9,7 +9,9 @@ based loosely on Solarized, with colors as muted as they are now, and a tab to c
 
 ## Decision
 
-- **A Settings tab offers Night, Day and Match this computer.** Night stays the default.
+- **A Settings tab offers Automatic, Night and Day in a menu.** Automatic follows the computer's light or dark
+  setting and is the default (first built as "Match this computer", with Night the default). Each choice shows
+  a square split into its background and accent colors.
 - **The browser remembers the choice.** The server never sees it, so it changes nothing for other viewers.
   `theme.js` applies it before the page is drawn, so there is no flash of the other theme.
 - **Day uses Solarized Light's paper, blue-gray ink and accent hues.** Several are darker than the original,

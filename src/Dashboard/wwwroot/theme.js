@@ -4,7 +4,7 @@
   const KEY = "vpp-theme";
   const CHOICES = ["night", "day", "auto"];
   const light = window.matchMedia("(prefers-color-scheme: light)");
-  let choice = "night";
+  let choice = "auto";
 
   function read() {
     // Private windows can refuse storage. The choice then lasts until the page closes.
@@ -12,7 +12,7 @@
   }
 
   function apply(value) {
-    choice = CHOICES.includes(value) ? value : "night";
+    choice = CHOICES.includes(value) ? value : "auto";
     const theme = choice === "auto" ? (light.matches ? "day" : "night") : choice;
     if (document.documentElement.dataset.theme === theme) return;
     document.documentElement.dataset.theme = theme;

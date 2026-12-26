@@ -20,3 +20,6 @@
 
 # Rounded residential positions, read as bytes (decision 0086).
 spokane-homes.bin binary
+
+# Plot borders, read as bytes (decision 0094).
+spokane-lots.bin binary

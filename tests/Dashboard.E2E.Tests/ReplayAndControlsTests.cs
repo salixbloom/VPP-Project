@@ -91,17 +91,21 @@ public sealed class ReplayAndControlsTests
             // The theme reaches the page and the map's key at once, and this browser remembers it.
             ILocator site = page.Locator("html");
             ILocator swatch = page.Locator("#fleet-map-legend .swatch").First;
+            await page.EmulateMediaAsync(new() { ColorScheme = ColorScheme.Light });
+            await Expect(site).ToHaveAttributeAsync("data-theme", "day");
+            await page.EmulateMediaAsync(new() { ColorScheme = ColorScheme.Dark });
             await Expect(site).ToHaveAttributeAsync("data-theme", "night");
             await Expect(swatch).ToHaveCSSAsync("background-color", "rgb(242, 166, 51)");
             await page.GetByRole(AriaRole.Tab, new() { Name = "Settings", Exact = true }).ClickAsync();
-            await page.GetByRole(AriaRole.Button, new() { Name = "Day", Exact = true }).ClickAsync();
+            await Expect(page.GetByLabel("Color theme")).ToHaveValueAsync("auto");
+            await page.GetByLabel("Color theme").SelectOptionAsync("day");
             await Expect(site).ToHaveAttributeAsync("data-theme", "day");
             await Expect(swatch).ToHaveCSSAsync("background-color", "rgb(176, 94, 0)");
             await page.ReloadAsync();
             await page.Locator("nav[data-interactive=true]").WaitForAsync(new() { Timeout = 30_000 });
             await Expect(site).ToHaveAttributeAsync("data-theme", "day");
             await page.GetByRole(AriaRole.Tab, new() { Name = "Settings", Exact = true }).ClickAsync();
-            await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Day", Exact = true })).ToHaveAttributeAsync("aria-pressed", "true");
+            await Expect(page.GetByLabel("Color theme")).ToHaveValueAsync("day");
         }
         finally
         {

@@ -307,6 +307,29 @@ button, input, select { font: inherit; }
 .controls-row button:not(:disabled):active { background: var(--ink); color: var(--panel); }
 .controls-row button:disabled { opacity: 0.45; }
 .controls-row [aria-pressed=true], .controls-row [aria-pressed=true]:not(:disabled):hover { background: var(--ink); border-color: var(--ink); color: var(--panel); }
+.readouts[hidden] { display: none; }
+/* A theme's background, top left, and its accent, bottom right. Automatic shows the one it stands for now. */
+.theme-swatch, .theme-select option::before {
+  --night: linear-gradient(to bottom right, #10191c 49.5%, #12a8d0 50.5%);
+  --day: linear-gradient(to bottom right, #f8f1de 49.5%, #1191b8 50.5%);
+  content: "";
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid var(--idle);
+  background: var(--night);
+}
+.theme-swatch.day, .theme-select option[value=day]::before { background: var(--day); }
+@media (prefers-color-scheme: light) { .theme-swatch.auto, .theme-select option[value=auto]::before { background: var(--day); } }
+/* Browsers that cannot style a menu's options show plain names; the swatch beside the menu still works. */
+@supports (appearance: base-select) {
+  .theme-select, .theme-select::picker(select) { appearance: base-select; }
+  .theme-select { min-width: 10rem; }
+  .theme-select::picker(select) { margin-top: 2px; padding: 0; background: var(--panel); border: 1px solid var(--edge); border-radius: 2px; }
+  .theme-select option { gap: 0.6rem; padding: 0.4rem 0.75rem; color: var(--ink); }
+  .theme-select option::checkmark { order: 1; margin-left: auto; }
+  .theme-select option:is(:hover, :focus-visible) { background: var(--hover); outline: none; }
+}
 .sky-choice small { font-size: 0.9rem; opacity: 0.75; }
 input[type=range] { width: 100%; accent-color: var(--ink); }
 

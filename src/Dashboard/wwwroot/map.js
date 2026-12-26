@@ -1,5 +1,6 @@
 // PLAN-phase2.md 4's WebGL map. Plain WebGL2, no MapLibre/deck.gl basemap (decision 0069). Homes stand
-// on real parcels or an invented grid (decision 0086), and no street map is drawn under either. Points
+// on real parcels or an invented grid (decision 0086). Real ones get real terrain and plot borders under
+// them (decision 0094), and there is no street map. Points
 // come from Dashboard's own SignalR hub (decision 0069's server-side downsampling), at the hub's own
 // fixed broadcast rate - this file never polls anything itself.
 
@@ -22,6 +23,7 @@ let circuitSelect = null;
 let zoomIn = null;
 let zoomOut = null;
 let reset = null;
+let cloudToggle = null;
 let canvas = null;
 let selectedCircuit = null;
 let selectedHome = null;
@@ -58,8 +60,25 @@ let skyFramebuffer = null;
 let skyLight = [0, 0];
 let skyShown = false;
 let skyFade = null;
+let cloudy = false; // the sky on the map has clouds in it
+let cloudsWanted = true;
 
+// Real terrain and plot borders, only under homes that stand on real plots.
+let terrainTexture = null;
+let terrainState = "none"; // then "loading", and "ready" or "failed"
+let plotProgram = null;
+let plotLines = null;
+let plotState = "none";
+
+// Plots are too small to outline until the map is this far in, and fully drawn by the second.
+const PLOTS_FROM_ZOOM = 3;
+const PLOTS_FULL_ZOOM = 8;
+const PLOT_TILES = 32;
+// Plot lines are at most 300 m long and filed by their middle, on a map 20 km wide.
+const PLOT_TILE_MARGIN = 150 / 20000;
 const SKY_FADE_MS = 900;
+// Sunlight, 0-255, above which a patch of sky is too thin a cloud to see.
+const CLEAR_SKY = 250;
 const MAX_ZOOM = 400;
 const TWEEN_MS = 500;
 const IDLE_KW = 0.05;
@@ -70,6 +89,7 @@ const CITY_SPACING = 0.05;
 // Rings stop just short of halfway to the nearest home, so they never reach its rings or its square.
 const RING_SHARE = 0.95;
 const HOME_SHARE = 0.4;
+const MIN_RING_PX = 14;
 const MAX_RING_PX = 48;
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -93,12 +113,14 @@ export function setStill(value) {
 const THEMES = {
   night: {
     clear: "#0b0f12", ground: ["#090d13", "#122624"], cloud: ["#171a24", "#2b333d"], relief: 0.35,
+    water: ["#0b1822", "#1b3a4a"], contour: "#a08a68", hills: 0.25, plot: "#7fa39c",
     using: "#3399e6", usingMore: "#cc99e6", sending: "#339966", sendingMore: "#33e666", unknown: "#99999e",
     called: "#f2a633", eligible: "#40bfa6", overloaded: "#e64040", withinLimits: "#40a6d9", selected: "#ffbf59",
     ringOut: "#40e673", ringIn: "#59b3ff", pulse: "#1af2ff",
   },
   day: {
     clear: "#d9dec3", ground: ["#ccd1c3", "#d9dec3"], cloud: ["#dfddd1", "#f4efe0"], relief: 0.1,
+    water: ["#a3b7bb", "#a9c6cc"], contour: "#94713f", hills: 0.06, plot: "#6f7358",
     using: "#1f78b8", usingMore: "#7a4fa8", sending: "#4d7f00", sendingMore: "#366000", unknown: "#737876",
     called: "#b05e00", eligible: "#1a7a6e", overloaded: "#c62f2b", withinLimits: "#1f78b8", selected: "#cb4b16",
     ringOut: "#4d7f00", ringIn: "#1f78b8", pulse: "#00b4d8",
@@ -134,13 +156,11 @@ const VIEW_TRANSFORM = `
 const VERTEX_SHADER = `#version 300 es
   layout(location = 0) in vec2 a_position;
   layout(location = 1) in vec3 a_color;
-  layout(location = 3) in float a_spacing;
-  uniform float u_spread;
   ${VIEW_TRANSFORM}
   out vec3 v_color;
   void main() {
     gl_Position = toClip(a_position);
-    gl_PointSize = clamp(a_spacing * u_spread, min(2.0, u_pointSize), u_pointSize);
+    gl_PointSize = u_pointSize;
     v_color = a_color;
   }
 `;
@@ -151,6 +171,25 @@ const FRAGMENT_SHADER = `#version 300 es
   out vec4 outColor;
   void main() {
     outColor = vec4(v_color, 1.0);
+  }
+`;
+
+// Plot borders, in whole meters from the north-west corner of a 20 km map.
+const PLOT_VERTEX_SHADER = `#version 300 es
+  layout(location = 0) in vec2 a_meters;
+  ${VIEW_TRANSFORM}
+  void main() {
+    gl_Position = toClip(a_meters / 20000.0);
+  }
+`;
+
+const PLOT_FRAGMENT_SHADER = `#version 300 es
+  precision mediump float;
+  uniform vec3 u_line;
+  uniform float u_strength;
+  out vec4 outColor;
+  void main() {
+    outColor = vec4(u_line, u_strength);
   }
 `;
 
@@ -217,16 +256,70 @@ const GROUND_FRAGMENT_SHADER = `#version 300 es
   uniform vec3 u_cloudNight;
   uniform vec3 u_cloudNoon;
   uniform float u_relief;
+  uniform highp sampler2D u_terrain; // red and blue are the height, coarse and fine; green is water
+  uniform float u_hills;
+  uniform float u_zoom;
+  uniform vec3 u_contour;
+  uniform vec3 u_waterNight;
+  uniform vec3 u_waterNoon;
+  uniform float u_cloudiness;
   in vec2 v_place;
   out vec4 outColor;
+
+  // Meters above the lowest height stored (data/terrain.py), in eighths.
+  float storedHeight(ivec2 at) {
+    vec2 parts = texelFetch(u_terrain, clamp(at, ivec2(0), textureSize(u_terrain, 0) - 1), 0).rb;
+    return (parts.r * 65280.0 + parts.g * 255.0) / 8.0;
+  }
+
+  vec4 cubic(float f) {
+    float g = 1.0 - f;
+    return vec4(g * g * g, 4.0 - 6.0 * f * f + 3.0 * f * f * f, 4.0 - 6.0 * g * g + 3.0 * g * g * g, f * f * f) / 6.0;
+  }
+
+  // Smooth (cubic) sampling, so lines curve between the stored points at any zoom.
+  float heightAt(vec2 place) {
+    vec2 at = place * vec2(textureSize(u_terrain, 0)) - 0.5;
+    ivec2 cell = ivec2(floor(at));
+    vec4 across = cubic(fract(at.x));
+    vec4 down = cubic(fract(at.y));
+    float height = 0.0;
+    for (int y = 0; y < 4; y++) {
+      for (int x = 0; x < 4; x++) height += across[x] * down[y] * storedHeight(cell + ivec2(x - 1, y - 1));
+    }
+    return height;
+  }
+
+  // A line this many pixels wide at every multiple of step, fading out where slopes would pack them solid.
+  float contour(float height, float perPixel, float step, float width) {
+    float away = abs(fract(height / step + 0.5) - 0.5) * step / perPixel;
+    return clamp(width * 0.5 + 0.5 - away, 0.0, 1.0) * smoothstep(2.0, 6.0, step / perPixel);
+  }
+
   void main() {
     float light = mix(u_light.x, u_light.y, u_fade);
     vec2 sky = mix(texture(u_before, v_place).rg, texture(u_after, v_place).rg, u_fade);
     float cloud = sky.r;
     float relief = sky.g * 2.0 - 1.0;
     vec3 ground = mix(u_groundNight, u_groundNoon, light);
+    if (u_hills > 0.0) {
+      float height = heightAt(v_place);
+      vec2 slope = vec2(dFdx(height), dFdy(height));
+      float perPixel = max(length(slope), 0.0001);
+      // Lit from the north-west. The map is 20 km wide.
+      slope /= vec2(dFdx(v_place.x), dFdy(v_place.y)) * 20000.0;
+      ground *= 1.0 + u_hills * tanh(2.0 * (slope.x + slope.y));
+      // Every 20 m, then every 10 m and 5 m as the map comes closer. Each 100 m is heavier. Heights are stored
+      // from 400 m, a multiple of them all.
+      float line = 0.4 * max(contour(height, perPixel, 20.0, 1.0),
+        max(contour(height, perPixel, 10.0, 1.0) * smoothstep(2.0, 4.0, u_zoom),
+            contour(height, perPixel, 5.0, 1.0) * smoothstep(8.0, 14.0, u_zoom)));
+      line = max(line, 0.55 * contour(height, perPixel, 100.0, 1.5));
+      ground = mix(ground, u_contour, line * mix(0.6, 1.0, light));
+      ground = mix(ground, mix(u_waterNight, u_waterNoon, light), texture(u_terrain, v_place).g);
+    }
     vec3 top = mix(u_cloudNight, u_cloudNoon, light) * (1.0 + u_relief * relief);
-    outColor = vec4(mix(ground, top, cloud * 0.9), 1.0);
+    outColor = vec4(mix(ground, top, cloud * u_cloudiness), 1.0);
   }
 `;
 
@@ -241,9 +334,9 @@ const RIPPLE_VERTEX_SHADER = `#version 300 es
   out vec2 v_flow;
   out float v_size;
   void main() {
-    // Where homes are too close for a readable ring, zooming in reveals it.
-    v_size = u_vpp ? u_pointSize : min(a_spacing * u_spread, u_pointSize);
-    gl_Position = a_flow.x == 0.0 || (!u_vpp && v_size < 12.0) ? vec4(2.0, 2.0, 2.0, 1.0) : toClip(a_position);
+    // Every ring is the same size. Where one would touch a neighbor's, zooming in reveals it.
+    v_size = u_pointSize;
+    gl_Position = a_flow.x == 0.0 || (!u_vpp && a_spacing * u_spread < v_size) ? vec4(2.0, 2.0, 2.0, 1.0) : toClip(a_position);
     gl_PointSize = v_size;
     v_flow = a_flow;
   }
@@ -331,6 +424,9 @@ function initGl(canvasId) {
   program = linkProgram(VERTEX_SHADER, FRAGMENT_SHADER);
   rippleProgram = linkProgram(RIPPLE_VERTEX_SHADER, RIPPLE_FRAGMENT_SHADER);
   groundProgram = linkProgram(GROUND_VERTEX_SHADER, GROUND_FRAGMENT_SHADER);
+  plotProgram = linkProgram(PLOT_VERTEX_SHADER, PLOT_FRAGMENT_SHADER);
+  terrainTexture = plotLines = null;
+  terrainState = plotState = "none";
   smoothSkyProgram = linkProgram(SMOOTH_SKY_VERTEX_SHADER, SMOOTH_SKY_FRAGMENT_SHADER);
   rawSkyTexture = gl.createTexture();
   skyFramebuffer = gl.createFramebuffer();
@@ -394,6 +490,7 @@ function render(snapshot, refresh = true) {
       }
     }
   }
+  if (snapshot.realGround) loadTerrain();
   upload(points);
   draw(performance.now());
   if (status) {
@@ -418,7 +515,8 @@ export function setLocalStart(milliseconds) {
 export function setSky(field, columns, light) {
   if (!gl || !groundProgram) return;
   if (!field) {
-    skyShown = false;
+    skyShown = cloudy = false;
+    updateCloudToggle();
     draw(performance.now());
     return;
   }
@@ -426,6 +524,8 @@ export function setSky(field, columns, light) {
   const first = !skyShown;
   const bytes = Uint8Array.from(atob(field), character => character.charCodeAt(0));
   if (canvas) canvas.dataset.sunlight = (bytes.reduce((sum, value) => sum + value, 0) / bytes.length / 255).toFixed(2);
+  cloudy = bytes.some(value => value < CLEAR_SKY);
+  updateCloudToggle();
   skyTextures.reverse();
   skyLight = [skyLight[1], light];
   fillTexture(rawSkyTexture, gl.R8, columns, gl.RED, bytes);
@@ -433,6 +533,19 @@ export function setSky(field, columns, light) {
 
   skyShown = true;
   skyFade = first || motionOff() ? null : performance.now();
+  draw(performance.now());
+}
+
+// Usable only while there are clouds to show or hide. A replay has none.
+function updateCloudToggle() {
+  if (!cloudToggle) return;
+  cloudToggle.disabled = !cloudy || replayFrame !== null;
+  cloudToggle.setAttribute("aria-pressed", cloudsWanted);
+}
+
+function toggleClouds() {
+  cloudsWanted = !cloudsWanted;
+  updateCloudToggle();
   draw(performance.now());
 }
 
@@ -444,6 +557,98 @@ function fillTexture(texture, storage, size, format, bytes) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+}
+
+function showGroundState() {
+  if (canvas) {
+    canvas.dataset.terrain = terrainState;
+    canvas.dataset.plots = plotState;
+  }
+  const key = document.getElementById("fleet-map-ground");
+  if (key) key.hidden = terrainState !== "ready" || !latestSnapshot?.realGround;
+}
+
+async function loadTerrain() {
+  if (terrainState !== "none") {
+    showGroundState();
+    return;
+  }
+  terrainState = "loading";
+  const target = gl;
+  try {
+    const picture = new Image();
+    picture.src = "ground/spokane-terrain.png";
+    await picture.decode();
+    if (gl !== target) return; // the map was opened again meanwhile
+    terrainTexture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, terrainTexture);
+    // The picture holds heights, so its values must arrive untouched.
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, picture);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    terrainState = "ready";
+  } catch (error) {
+    if (gl !== target) return;
+    terrainState = "failed";
+    console.error("fleet-map: the terrain did not load.", error);
+  }
+  showGroundState();
+  draw(performance.now());
+}
+
+// Fetched the first time the map is close enough to show them. The file is the number of lines in each
+// tile, west to east and then south, followed by every line as two points (data/terrain.py).
+async function loadPlots() {
+  plotState = "loading";
+  const target = gl;
+  try {
+    const reply = await fetch("ground/spokane-lots.bin");
+    if (!reply.ok) throw new Error(`HTTP ${reply.status}`);
+    const bytes = await reply.arrayBuffer();
+    if (gl !== target) return;
+    const counts = new Uint32Array(bytes, 0, PLOT_TILES * PLOT_TILES);
+    const starts = [0];
+    for (const count of counts) starts.push(starts[starts.length - 1] + count);
+    const shape = gl.createVertexArray();
+    gl.bindVertexArray(shape);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Uint16Array(bytes, counts.byteLength), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.UNSIGNED_SHORT, false, 0, 0);
+    gl.bindVertexArray(null);
+    plotLines = { shape, starts };
+    plotState = "ready";
+  } catch (error) {
+    if (gl !== target) return;
+    plotState = "failed";
+    console.error("fleet-map: the plot borders did not load.", error);
+  }
+  showGroundState();
+  draw(performance.now());
+}
+
+function drawPlots() {
+  if (!latestSnapshot?.realGround || view.zoom <= PLOTS_FROM_ZOOM) return;
+  if (plotState === "none") loadPlots();
+  if (!plotLines) return;
+  useView(plotProgram, 1);
+  setColor(plotProgram, "u_line", rgb(theme.plot));
+  gl.uniform1f(gl.getUniformLocation(plotProgram, "u_strength"),
+    0.55 * Math.min(1, (view.zoom - PLOTS_FROM_ZOOM) / (PLOTS_FULL_ZOOM - PLOTS_FROM_ZOOM)));
+  const tile = place => Math.max(0, Math.min(PLOT_TILES - 1, Math.floor(place * PLOT_TILES)));
+  const reach = 0.5 / view.zoom + PLOT_TILE_MARGIN;
+  gl.enable(gl.BLEND);
+  gl.bindVertexArray(plotLines.shape);
+  for (let row = tile(view.y - reach); row <= tile(view.y + reach); row++) {
+    const first = plotLines.starts[row * PLOT_TILES + tile(view.x - reach)];
+    const end = plotLines.starts[row * PLOT_TILES + tile(view.x + reach) + 1];
+    gl.drawArrays(gl.LINES, first * 2, (end - first) * 2);
+  }
+  gl.bindVertexArray(null);
+  gl.disable(gl.BLEND);
 }
 
 // Draws the raw sky into a texture, smoothed. draw() sets its own viewport afterwards.
@@ -460,7 +665,9 @@ function smoothSky(target) {
 
 function drawGround(now) {
   // A replay frame does not record its sky, and today's would be the wrong one.
-  if (!skyShown || replayFrame !== null) return;
+  const sky = skyShown && replayFrame === null;
+  const terrain = terrainTexture !== null && !!latestSnapshot?.realGround;
+  if (!sky && !terrain) return;
   const fade = skyFade === null ? 1 : Math.min(1, Math.max(0, (now - skyFade) / SKY_FADE_MS));
   if (fade === 1) skyFade = null;
   useView(groundProgram, 1);
@@ -471,7 +678,17 @@ function drawGround(now) {
   gl.activeTexture(gl.TEXTURE0);
   gl.uniform1i(gl.getUniformLocation(groundProgram, "u_before"), 0);
   gl.uniform1i(gl.getUniformLocation(groundProgram, "u_after"), 1);
-  gl.uniform2f(gl.getUniformLocation(groundProgram, "u_light"), skyLight[0], skyLight[1]);
+  gl.uniform1i(gl.getUniformLocation(groundProgram, "u_terrain"), 2);
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, terrain ? terrainTexture : null);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.uniform1f(gl.getUniformLocation(groundProgram, "u_hills"), terrain ? theme.hills : 0);
+  setColor(groundProgram, "u_contour", rgb(theme.contour));
+  setColor(groundProgram, "u_waterNight", rgb(theme.water[0]));
+  setColor(groundProgram, "u_waterNoon", rgb(theme.water[1]));
+  // Terrain stays readable through a cloud, and without a sky it is lit as if by an ordinary day.
+  gl.uniform1f(gl.getUniformLocation(groundProgram, "u_cloudiness"), !sky || !cloudsWanted ? 0 : terrain ? 0.6 : 0.9);
+  gl.uniform2f(gl.getUniformLocation(groundProgram, "u_light"), sky ? skyLight[0] : 0.7, sky ? skyLight[1] : 0.7);
   gl.uniform1f(gl.getUniformLocation(groundProgram, "u_fade"), fade);
   gl.uniform1f(gl.getUniformLocation(groundProgram, "u_relief"), theme.relief);
   setColor(groundProgram, "u_groundNight", rgb(theme.ground[0]));
@@ -554,8 +771,23 @@ function spacingOf(circuitId, points) {
       spacing[order[j]] = Math.min(spacing[order[j]], distance);
     }
   }
-  measured = { circuitId, spacing, x: points[0]?.x };
+  measured = { circuitId, spacing, typical: typicalOf(spacing), x: points[0]?.x };
   return spacing;
+}
+
+// Three homes in four are at least this far from their neighbor. One size, drawn from it, suits every home.
+function typicalOf(spacing) {
+  return Float32Array.from(spacing).sort()[Math.floor(spacing.length / 4)] ?? CITY_SPACING;
+}
+
+// Zero until most homes have room for a ring. A few rings among many plain homes just look like bigger homes.
+function ringSize(typical, scale) {
+  const size = Math.min(MAX_RING_PX, typical * RING_SHARE * scale);
+  return size < MIN_RING_PX ? 0 : size;
+}
+
+function circuitRings() {
+  return selectedCircuit == null ? 0 : ringSize(measured?.typical ?? CITY_SPACING, view.zoom * gl.canvas.width);
 }
 
 function useView(target, pointSize, spread = 0) {
@@ -589,18 +821,22 @@ function draw(now) {
   gl.clearColor(...rgb(theme.clear), 1);
   gl.clear(gl.COLOR_BUFFER_BIT);
   drawGround(now);
-  if (selectedCircuit != null) drawRipples(now, MAX_RING_PX);
+  drawPlots();
+  const typical = selectedCircuit == null ? null : measured?.typical ?? CITY_SPACING;
+  if (circuitRings() > 0) drawRipples(now, circuitRings());
 
-  const pointSize = Math.min(7, Math.max(1, width * 0.7 * view.zoom / Math.sqrt(Math.max(1, pointCount))));
-  useView(program, pointSize, HOME_SHARE);
+  // Every home is the same size. In a circuit it follows how tightly the homes are packed.
+  const pointSize = typical === null
+    ? Math.min(7, Math.max(1, width * 0.7 * view.zoom / Math.sqrt(Math.max(1, pointCount))))
+    : Math.min(10, Math.max(4, typical * HOME_SHARE * view.zoom * width));
+  useView(program, pointSize);
   gl.drawArrays(gl.POINTS, 0, visibleCount);
   if (selectedCircuit == null) {
     drawRipples(now, pointSize);
-    useView(program, pointSize, HOME_SHARE);
+    useView(program, pointSize);
   }
   if (highlighted >= 0) {
     gl.uniform1f(gl.getUniformLocation(program, "u_pointSize"), Math.max(9, pointSize + 3));
-    gl.uniform1f(gl.getUniformLocation(program, "u_spread"), 1e6);
     gl.drawArrays(gl.POINTS, highlighted, 1);
   }
 
@@ -609,7 +845,7 @@ function draw(now) {
 
 // Runs only while something moves, so an idle city overview costs nothing between broadcasts.
 function animate() {
-  if (frame || !(tween || (skyFade !== null && replayFrame === null) || (rippleCount > 0 && !ripplesOff()))) return;
+  if (frame || !(tween || (skyFade !== null && replayFrame === null) || (rippleCount > 0 && !ripplesOff() && (selectedCircuit == null || circuitRings() > 0)))) return;
   frame = requestAnimationFrame(now => {
     frame = 0;
     // Ripples do not need more than 30 frames a second.
@@ -827,7 +1063,9 @@ export async function startFleetMap(canvasId, hubPath, selectionReceiver) {
   zoomIn = document.getElementById("fleet-map-zoom-in");
   zoomOut = document.getElementById("fleet-map-zoom-out");
   reset = document.getElementById("fleet-map-reset");
+  cloudToggle = document.getElementById("fleet-map-clouds");
   receiver = selectionReceiver;
+  updateCloudToggle();
   theme = activeTheme();
   updateLegend();
   window.addEventListener("themechange", changeTheme);
@@ -836,6 +1074,7 @@ export async function startFleetMap(canvasId, hubPath, selectionReceiver) {
   zoomIn?.addEventListener("click", zoomMore);
   zoomOut?.addEventListener("click", zoomLess);
   reset?.addEventListener("click", resetMap);
+  cloudToggle?.addEventListener("click", toggleClouds);
 
   try {
     initGl(canvasId);
@@ -876,7 +1115,7 @@ function updateLegend() {
       : [[`linear-gradient(90deg, ${theme.using}, ${theme.usingMore})`, "Using power (purple = high)"], [theme.sending, "Sending power"], [theme.unknown, "No reading"]];
   keys.push(...(selectedCircuit == null
     ? [[theme.pulse, "Pulsing = on a VPP call"]]
-    : [[theme.ringOut, "Ripples out = sending"], [theme.ringIn, "Ripples in = using"]]));
+    : [[theme.ringOut, "Ripples out = sending (zoomed in)"], [theme.ringIn, "Ripples in = using"]]));
   legend.replaceChildren(...keys.map(([color, name]) => {
     const item = document.createElement("span");
     const swatch = document.createElement("i");
@@ -900,7 +1139,7 @@ export async function stopFleetMap() {
   frame = 0;
   rippleCount = 0;
   still = false;
-  skyShown = false;
+  skyShown = cloudy = false;
   skyFade = null;
   tween = null;
   window.removeEventListener("themechange", changeTheme);
@@ -909,6 +1148,7 @@ export async function stopFleetMap() {
   zoomIn?.removeEventListener("click", zoomMore);
   zoomOut?.removeEventListener("click", zoomLess);
   reset?.removeEventListener("click", resetMap);
+  cloudToggle?.removeEventListener("click", toggleClouds);
   canvas?.removeEventListener("wheel", wheel);
   canvas?.removeEventListener("pointerdown", pointerDown);
   canvas?.removeEventListener("pointermove", pointerMove);
@@ -923,6 +1163,7 @@ export async function stopFleetMap() {
 
 export async function setReplayFrame(time) {
   replayFrame = time;
+  updateCloudToggle();
   if (time === null) {
     if (lastLiveSnapshot) render(lastLiveSnapshot);
     return;
@@ -943,12 +1184,14 @@ window.__fleetMapRippleCountForTest = () => rippleCount;
 // Pairs of these homes whose rings, at their widest, would touch on screen at the current zoom.
 window.__fleetMapRingOverlapsForTest = points => {
   const scale = zoom * canvas.width;
-  const size = Array.from(spacingOf("test", points), spacing => Math.min(spacing * RING_SHARE * scale, MAX_RING_PX));
+  const spacing = spacingOf("test", points);
+  const ring = ringSize(typicalOf(spacing), scale);
+  const size = Array.from(spacing, own => ring === 0 || own * RING_SHARE * scale < ring ? 0 : ring);
   let overlaps = 0;
   for (let i = 0; i < points.length; i++) {
     for (let j = i + 1; j < points.length; j++) {
       const apart = Math.max(Math.abs(points[i].x - points[j].x), Math.abs(points[i].y - points[j].y)) * scale;
-      if (apart < (size[i] + size[j]) / 2) overlaps++;
+      if (size[i] && size[j] && apart < (size[i] + size[j]) / 2) overlaps++;
     }
   }
   return overlaps;

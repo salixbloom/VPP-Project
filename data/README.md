@@ -57,6 +57,21 @@ The build writes `data/cache/spokane-homes.bin`. The state replaces its layer ov
 download will not match the pinned digest. Updating the digest and the committed file moves homes in every
 city that uses them.
 
+## Terrain and plot borders
+
+`src/Dashboard/wwwroot/ground/` holds the ground drawn under those homes (decision 0094): a picture of heights and
+water from the USGS [3D Elevation Program](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer)
+and [National Hydrography Dataset](https://hydro.nationalmap.gov/arcgis/rest/services/nhd/MapServer), and plot
+outlines from the state layer above, retrieved 2026-12-26. Only shapes are requested.
+
+```powershell
+docker run --rm --mount "type=bind,source=$data,target=/data" --workdir /data $image python -B terrain.py download
+docker run --rm --network none --mount "type=bind,source=$data,target=/data" --workdir /data $image python -B terrain.py build
+```
+
+The build writes `spokane-terrain.png` and `spokane-lots.bin` to `data/cache`. As with the homes, a new download
+will not match the pinned digests.
+
 ## Generate and verify the Spokane city
 
 After building the source tables, run the pinned .NET SDK on the host. The output directory
