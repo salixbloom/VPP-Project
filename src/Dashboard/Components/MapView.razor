@@ -6,34 +6,39 @@
 
 <section class="view map-view" aria-label="Map">
     <h2>Fleet map</h2>
-    <p class="caption">
-        Each square is a home, colored by what it is doing now. The city view uses the
-        latest meter reading; a selected circuit shows live power. Pale patches are clouds, and
-        homes under them get less sun.
-    </p>
     <div class="controls-row">
-        <label for="fleet-map-mode">Color by</label>
-        <select id="fleet-map-mode">
-            <option value="load">Net load</option>
-            <option value="dispatch">Dispatch status</option>
-            <option value="stress">Circuit stress</option>
-        </select>
-        <label for="fleet-map-circuit">Circuit</label>
-        <select id="fleet-map-circuit"><option value="">All circuits</option></select>
-        <button id="fleet-map-zoom-out" type="button" aria-label="Zoom out">−</button>
-        <button id="fleet-map-zoom-in" type="button" aria-label="Zoom in">+</button>
+        <span class="field">
+            <label for="fleet-map-mode">Color by</label>
+            <select id="fleet-map-mode">
+                <option value="load">Net load</option>
+                <option value="dispatch">Dispatch status</option>
+                <option value="stress">Circuit stress</option>
+            </select>
+        </span>
+        <span class="field">
+            <label for="fleet-map-circuit">Circuit</label>
+            <select id="fleet-map-circuit"><option value="">All circuits</option></select>
+        </span>
+        <span class="field">
+            <button id="fleet-map-zoom-out" type="button" aria-label="Zoom out">−</button>
+            <button id="fleet-map-zoom-in" type="button" aria-label="Zoom in">+</button>
+        </span>
         <button id="fleet-map-reset" type="button">Reset map</button>
-        <span id="fleet-map-status" role="status">Connecting to fleet data…</span>
+        <span id="fleet-map-status" role="status">Map data: connecting…</span>
     </div>
-    <p id="fleet-map-legend" class="caption">Draw (blue-purple) · Export (green) · Unknown (gray) · Pulsing (cyan): battery called by the VPP</p>
-    <p class="caption">Every home is simulated, including those drawn on real Spokane lots.</p>
-    <p id="fleet-map-selection" class="caption">Choose a circuit or click the map to explore homes.</p>
+    <p id="fleet-map-legend" class="legend"></p>
+    <p id="fleet-map-selection" class="caption">Click a home or pick a circuit</p>
     <div class="map-stage">
         <canvas id="fleet-map" width="640" height="640" aria-label="Interactive fleet map"></canvas>
         @if (Home is { } home)
         {
             <HomeFlowDiagram @key="home.Home.HomeId" Detail="home" OnBack="OnBack" />
         }
+    </div>
+    <div class="readouts">
+        <Readout Label="Square">one simulated home</Readout>
+        <Readout Label="Color">last meter reading, or live in a circuit</Readout>
+        <Readout Label="Pale patches">clouds, less sun</Readout>
     </div>
 </section>
 
@@ -43,6 +48,7 @@
     private bool _ready;
     private DateTime? _shownStart;
     private (string? Field, double Light) _shownSky;
+    private bool _shownStill;
 
     [CascadingParameter]
     public SimClock? Clock { get; set; }
@@ -61,6 +67,10 @@
     /// <summary>Sunlight above the clouds.</summary>
     [Parameter]
     public float SunWPerM2 { get; set; }
+
+    /// <summary>Holds the ripples in place while the city is paused, finished or not reporting.</summary>
+    [Parameter]
+    public bool Still { get; set; }
 
     [Parameter]
     public EventCallback OnBack { get; set; }
@@ -88,6 +98,19 @@
             try
             {
                 await _module!.InvokeVoidAsync("setLocalStart", new DateTimeOffset(start, TimeSpan.Zero).ToUnixTimeMilliseconds());
+            }
+            catch (JSDisconnectedException)
+            {
+                // The page has disconnected.
+            }
+        }
+
+        if (_ready && Still != _shownStill)
+        {
+            _shownStill = Still;
+            try
+            {
+                await _module!.InvokeVoidAsync("setStill", Still);
             }
             catch (JSDisconnectedException)
             {

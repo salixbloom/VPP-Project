@@ -19,7 +19,7 @@
     </div>
     @if (_model is not { } model)
     {
-        <p class="empty">Collecting the first readings…</p>
+        <p class="empty">Waiting for readings…</p>
     }
     else
     {
@@ -33,10 +33,11 @@
                             <stop offset="@N(i / 48.0)" stop-color="@Sky(clock, model, model.Start + ((model.End - model.Start) * i / 48))" />
                         }
                     </linearGradient>
+                    <pattern id="no-data" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="hatch" y2="8" /></pattern>
                 </defs>
                 @if (clock.LocalStart is not null)
                 {
-                    <rect class="sky" x="@N(DayChartModel.Left)" y="6" width="@N(DayChartModel.Right - DayChartModel.Left)" height="14" rx="7" fill="url(#sky)" />
+                    <rect class="sky" x="@N(DayChartModel.Left)" y="10" width="@N(DayChartModel.Right - DayChartModel.Left)" height="6" fill="url(#sky)" />
                 }
                 @for (double kw = 0; kw <= model.MaxKw + 0.001; kw += model.StepKw)
                 {
@@ -56,6 +57,15 @@
                 <path class="band kind-Battery" d="@model.Band(p => p.SolarKw + p.VppKw, p => p.SolarKw + p.VppKw + p.BatteryKw)" />
                 <path class="band kind-Grid" d="@model.Band(p => p.SolarKw + p.VppKw + p.BatteryKw, DayChartModel.Total)" />
                 <path class="use" d="@model.Line(p => p.UsedKw)" />
+                @foreach (ChartGap gap in model.Gaps)
+                {
+                    <g class="gap"><rect x="@N(gap.X)" y="@N(DayChartModel.Top)" width="@N(gap.Width)" height="@N(DayChartModel.Bottom - DayChartModel.Top)" fill="url(#no-data)"><title>No data</title></rect>
+                        @if (gap.Width > 56)
+                        {
+                            <g><text class="tick" x="@N(gap.X + (gap.Width / 2))" y="130">No data</text></g>
+                        }
+                    </g>
+                }
                 @{ ChartPoint now = model.Points[^1]; }
                 @if (clock.LocalStart is not null)
                 {
@@ -67,9 +77,9 @@
             <div class="now-halo" style="left:@N(model.Points[^1].X / 10)%;top:@N(model.YOf(model.Points[^1].Power.UsedKw) / 2.56)%"></div>
             <div class="chart-tip" hidden></div>
         </div>
-        <p class="caption">Stacked colors show where power comes from, in kW. Where they rise above the white line, the surplus goes out to the grid. The strip above is the sky: gray where cloud blocked the sun.</p>
+        <div class="readouts"><Readout Label="Colors">power source, kW</Readout><Readout Label="Above the city use line">sent to grid</Readout><Readout Label="Top strip">sky, gray = cloudy</Readout></div>
         <details>
-            <summary>Show as a table</summary>
+            <summary>Table</summary>
             <div class="table-scroll">
                 <table>
                     <thead><tr><th>Time</th><th>City use (kW)</th>@foreach ((_, string name) in Series) { <th>@name (kW)</th> }</tr></thead>
@@ -174,7 +184,7 @@
     private static string Describe(DayChartModel model, SimClock clock)
     {
         ChartPoint peak = model.Points.MaxBy(point => point.Power.UsedKw)!;
-        return $"City power from {clock.At(model.Start)}. Use is {Kw(model.Points[^1].Power.UsedKw)} kW now and peaked at {Kw(peak.Power.UsedKw)} kW at {clock.At(peak.Power.SimTimeSeconds)}.";
+        return $"City power from {clock.At(model.Start)}. Use is {Kw(model.Points[^1].Power.UsedKw)} kW now and peaked at {Kw(peak.Power.UsedKw)} kW at {clock.At(peak.Power.SimTimeSeconds)}.{(model.Gaps.Count > 0 ? " Some readings are missing." : "")}";
     }
 
     private static string Kw(double value) => value.ToString("N0", CultureInfo.InvariantCulture);

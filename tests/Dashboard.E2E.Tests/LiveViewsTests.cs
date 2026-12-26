@@ -99,7 +99,7 @@ public sealed class LiveViewsTests(LiveViewsFixture fixture, BrowserFixture brow
 
             await page.GetByRole(AriaRole.Tab, new() { Name = "Money", Exact = true }).ClickAsync();
             ILocator money = page.Locator("section[aria-label=Money]");
-            await Expect(money).ToContainTextAsync("2 settled events", new() { Timeout = 60_000 });
+            await Expect(money).ToContainTextAsync("Calls paid: 2", new() { Timeout = 60_000 });
             LedgerEntryDto[] ledger = (await market.GetFromJsonAsync<LedgerEntryDto[]>("/ledger?from=0&to=2401",
                 TestContext.Current.CancellationToken))!;
             ledger.Where(entry => entry.Service == "Capacity").Select(entry => entry.IntervalStartSeconds).Distinct().Order()

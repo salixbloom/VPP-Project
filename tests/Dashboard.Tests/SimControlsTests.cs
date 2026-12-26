@@ -31,7 +31,7 @@ public sealed class SimControlsTests : Bunit.BunitContext
 
         component.Markup.ShouldContain("Running");
         component.Markup.ShouldContain("1.0x");
-        component.Markup.ShouldNotContain("· comms outage");
+        component.Markup.ShouldNotContain("Comms: ");
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class SimControlsTests : Bunit.BunitContext
             .Add(p => p.Status, new SimControlStatusDto(Paused: false, CommsOutage: false, SpeedMultiplier: 60,
                 WaitingForVpp: waiting)));
 
-        component.Markup.Contains("slowed so the VPP can keep up", StringComparison.Ordinal).ShouldBe(waiting);
+        component.Markup.Contains("Slowed: <b>VPP catching up</b>", StringComparison.Ordinal).ShouldBe(waiting);
     }
 
     [Fact]
@@ -86,7 +86,8 @@ public sealed class SimControlsTests : Bunit.BunitContext
             .Add(p => p.Status, new SimControlStatusDto(Paused: false, CommsOutage: false, SpeedMultiplier: 10,
                 HeatSpikeSupported: true, CompletedAtSeconds: 2400)));
 
-        component.Markup.ShouldContain("Complete at sim second 2400");
+        component.Find(".readouts").TextContent.ShouldContain("Status: Complete");
+        component.Find(".readouts").TextContent.ShouldContain("Ended at: sim second 2400");
         component.Markup.ShouldNotContain("Running");
         component.FindAll("button").ShouldAllBe(button => button.HasAttribute("disabled"));
     }

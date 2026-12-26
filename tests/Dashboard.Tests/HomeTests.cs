@@ -66,6 +66,7 @@ public sealed class HomeTests : Bunit.BunitContext
             ("Health", "System health"),
             ("Controls", "Controls"),
             ("Replay", "Replay"),
+            ("Settings", "Settings"),
         ];
 
         foreach ((string tab, string sectionAriaLabel) in tabs)

@@ -22,6 +22,11 @@ internal sealed class CityMonitor(BackendClient backend) : BackgroundService
     private static readonly Stage PollStage = StageTimings.Stage("refresh/read the services");
     private long _lastAdvance = Stopwatch.GetTimestamp();
     private int _earningsFor = -1;
+
+    // After an outage most devices are missing until their next report, so totals dip for a moment.
+    private const int RecoverySeconds = 120;
+    private bool _gap;
+    private long _recoveringSince = -1;
     private volatile CityState _state = CityState.Empty;
 
     public CityState State => _state;
@@ -68,10 +73,15 @@ internal sealed class CityMonitor(BackendClient backend) : BackgroundService
             Record(mix, control?.Sky?.AveragePercent);
         }
 
+        if (mix is null || control?.CommsOutage == true)
+        {
+            MarkGap();
+        }
+
         List<string> silent = [];
         if (mix is null || events is null)
         {
-            silent.Add("VPP service");
+            silent.Add(CityState.VppService);
         }
 
         if (settlement is null)
@@ -80,11 +90,22 @@ internal sealed class CityMonitor(BackendClient backend) : BackgroundService
         }
 
         // Circuit zero is the sum of every circuit.
-        float? available = forecast?.Series.FirstOrDefault(series => series.CircuitId == 0)?.Points
-            .Where(point => point.ActualKw.HasValue).MaxBy(point => point.SimTimeSeconds)?.ActualKw;
+        Dictionary<uint, float>? byCircuit = forecast?.Series
+            .Select(series => (series.CircuitId, Latest: series.Points.Where(point => point.ActualKw.HasValue).MaxBy(point => point.SimTimeSeconds)))
+            .Where(series => series.Latest is not null)
+            .ToDictionary(series => series.CircuitId, series => series.Latest!.ActualKw!.Value);
+        float? available = byCircuit is not null && byCircuit.TryGetValue(0, out float all) ? all : null;
         _state = new CityState(mix ?? _state.Mix, events ?? _state.Events, available ?? _state.AvailableKw,
             await EarningsAsync(settlement, mix ?? _state.Mix, timeout.Token).ConfigureAwait(false),
-            [.. _history], silent, Stopwatch.GetElapsedTime(_lastAdvance) > StallAfter);
+            [.. _history], silent, Stopwatch.GetElapsedTime(_lastAdvance) > StallAfter,
+            byCircuit ?? _state.AvailableByCircuit);
+    }
+
+    /// <summary>Readings are not arriving, so the next one recorded starts a new line on the chart.</summary>
+    internal void MarkGap()
+    {
+        _gap = _history.Count > 0;
+        _recoveringSince = -1;
     }
 
     /// <summary>The ledger grows with every event, so it is read only when another one has settled.</summary>
@@ -135,6 +156,7 @@ internal sealed class CityMonitor(BackendClient backend) : BackgroundService
             _history.Clear();
             _sampleSpacing = 0;
             _earningsFor = -1;
+            _gap = false;
             last = -1;
         }
 
@@ -144,12 +166,27 @@ internal sealed class CityMonitor(BackendClient backend) : BackgroundService
             return;
         }
 
-        _history.Add(PowerSample.From(mix, sunPercent));
+        if (_gap)
+        {
+            _recoveringSince = _recoveringSince < 0 ? mix.SimTimeSeconds : _recoveringSince;
+            if (CityStatus.ManyMissing(mix) && mix.SimTimeSeconds < _recoveringSince + RecoverySeconds)
+            {
+                return;
+            }
+        }
+
+        _history.Add(PowerSample.From(mix, sunPercent) with { AfterGap = _gap });
+        _gap = false;
         if (_history.Count > MaxSamples)
         {
             // Keep the whole run at half the detail rather than losing its start.
             for (int index = _history.Count - 2; index > 0; index -= 2)
             {
+                if (_history[index].AfterGap)
+                {
+                    _history[index + 1] = _history[index + 1] with { AfterGap = true };
+                }
+
                 _history.RemoveAt(index);
             }
 

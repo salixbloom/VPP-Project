@@ -7,7 +7,7 @@
     <h2>Replay</h2>
     @if (_range is not null)
     {
-        <p class="caption">Stored sim seconds @_range.FirstSimTimeSeconds to @_range.LastSimTimeSeconds</p>
+        <div class="readouts"><Readout Label="Stored sim seconds">@_range.FirstSimTimeSeconds–@_range.LastSimTimeSeconds</Readout></div>
     }
     <div class="controls-row">
         <label>
@@ -23,7 +23,7 @@
 
     @if (_loading)
     {
-        <p role="status">Loading stored readings…</p>
+        <p role="status">Loading…</p>
     }
     else if (_error is not null)
     {
@@ -31,16 +31,19 @@
     }
     else if (_loaded && _readings.Count == 0)
     {
-        <p class="empty">No readings stored for that window.</p>
+        <div class="readouts"><Readout Label="Readings in range">none</Readout></div>
     }
     else if (_readings.Count > 0)
     {
-        <p>@_readings.Count readings, sim time @_readings[0].SimTimeSeconds to @_readings[^1].SimTimeSeconds.</p>
+        <div class="readouts"><Readout Label="Readings in range">@_readings.Count</Readout><Readout Label="Sim seconds">@_readings[0].SimTimeSeconds–@_readings[^1].SimTimeSeconds</Readout></div>
         <input type="range" min="0" max="@(_readings.Count - 1)" @bind="_scrubIndex" @bind:event="oninput" />
-        <p>
-            Sim time @CurrentReading.SimTimeSeconds · device @CurrentReading.DeviceId on circuit @CurrentReading.CircuitId ·
-            @CurrentReading.PowerKw.ToString("F2") kW · SoC @((CurrentReading.StateOfChargeFraction * 100).ToString("F0"))%
-        </p>
+        <div class="readouts">
+            <Readout Label="Sim second">@CurrentReading.SimTimeSeconds</Readout>
+            <Readout Label="Device">@CurrentReading.DeviceId</Readout>
+            <Readout Label="Circuit">@CurrentReading.CircuitId</Readout>
+            <Readout Label="Power">@CurrentReading.PowerKw.ToString("F2") kW</Readout>
+            <Readout Label="Charge">@((CurrentReading.StateOfChargeFraction * 100).ToString("F0"))%</Readout>
+        </div>
     }
     <DashboardReplay OnFrameChanged="OnFrameChanged" />
 </section>
@@ -74,7 +77,7 @@
     {
         if (_from < 0 || _to <= _from)
         {
-            _error = "Choose an end time after the start time.";
+            _error = "End must be after start";
             return;
         }
 
@@ -84,7 +87,7 @@
         {
             IReadOnlyList<HistoricalReadingDto>? result = await Backend.GetHistoryAsync(_from, _to, _cancellation.Token);
             _readings = result ?? [];
-            _error = result is null ? "Could not load stored readings. Try again." : null;
+            _error = result is null ? "Loading failed. Try again." : null;
             _loaded = true;
             _scrubIndex = 0;
         }

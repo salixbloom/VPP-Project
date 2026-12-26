@@ -6,6 +6,9 @@ namespace Dashboard.Services;
 /// <summary>One plotted point: the average over a fixed slice of sim time.</summary>
 internal sealed record ChartPoint(double X, PowerSample Power);
 
+/// <summary>A stretch of time with no readings.</summary>
+internal sealed record ChartGap(double X, double Width);
+
 /// <summary>One shaded VPP call.</summary>
 internal sealed record ChartCall(double X, double Width, LiveEventDto Call);
 
@@ -27,6 +30,8 @@ internal sealed class DayChartModel
         StepKw = step;
         Points = points;
         Calls = calls;
+        Gaps = [.. points.Skip(1).Select((point, index) => (Before: points[index].X, Point: point)).Where(pair => pair.Point.Power.AfterGap)
+            .Select(pair => new ChartGap(pair.Before, pair.Point.X - pair.Before))];
     }
 
     public long Start { get; }
@@ -35,6 +40,7 @@ internal sealed class DayChartModel
     public double StepKw { get; }
     public IReadOnlyList<ChartPoint> Points { get; }
     public IReadOnlyList<ChartCall> Calls { get; }
+    public IReadOnlyList<ChartGap> Gaps { get; }
 
     public static DayChartModel? Build(IReadOnlyList<PowerSample> history, LiveEventFeedDto? feed)
     {
@@ -55,7 +61,7 @@ internal sealed class DayChartModel
             .Select(group => new ChartPoint(X(group.Average(sample => (double)sample.SimTimeSeconds)), new PowerSample(
                 (long)group.Average(sample => (double)sample.SimTimeSeconds), group.Average(sample => sample.UsedKw),
                 group.Average(sample => sample.SolarKw), group.Average(sample => sample.VppKw), group.Average(sample => sample.BatteryKw),
-                group.Average(sample => sample.SunPercent))))];
+                group.Average(sample => sample.SunPercent), group.Any(sample => sample.AfterGap))))];
         double peak = Math.Max(1, points.Max(point => Total(point.Power)));
         double step = NiceStep(peak / 4);
         return new DayChartModel(start, end, Math.Ceiling(peak / step) * step, step, points,
@@ -76,17 +82,34 @@ internal sealed class DayChartModel
     public string Band(Func<PowerSample, double> lower, Func<PowerSample, double> upper)
     {
         StringBuilder path = new();
-        foreach (ChartPoint point in Points)
+        for (int start = 0, end; start < Points.Count; start = end)
         {
-            Append(path, path.Length == 0 ? 'M' : 'L', point.X, YOf(upper(point.Power)));
+            end = NextGap(start);
+            for (int index = start; index < end; index++)
+            {
+                Append(path, index == start ? 'M' : 'L', Points[index].X, YOf(upper(Points[index].Power)));
+            }
+
+            for (int index = end - 1; index >= start; index--)
+            {
+                Append(path, 'L', Points[index].X, YOf(lower(Points[index].Power)));
+            }
+
+            path.Append('Z');
         }
 
-        foreach (ChartPoint point in Points.Reverse())
+        return path.ToString();
+    }
+
+    private int NextGap(int start)
+    {
+        int end = start + 1;
+        while (end < Points.Count && !Points[end].Power.AfterGap)
         {
-            Append(path, 'L', point.X, YOf(lower(point.Power)));
+            end++;
         }
 
-        return path.Append('Z').ToString();
+        return end;
     }
 
     public string Line(Func<PowerSample, double> value)
@@ -94,7 +117,7 @@ internal sealed class DayChartModel
         StringBuilder path = new();
         foreach (ChartPoint point in Points)
         {
-            Append(path, path.Length == 0 ? 'M' : 'L', point.X, YOf(value(point.Power)));
+            Append(path, path.Length == 0 || point.Power.AfterGap ? 'M' : 'L', point.X, YOf(value(point.Power)));
         }
 
         return path.ToString();

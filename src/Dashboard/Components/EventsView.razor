@@ -9,12 +9,12 @@
     }
     else if (Feed.Events.Count == 0)
     {
-        <p class="empty">No events scheduled. Launch AppHost with a dispatch schedule or live market program to exercise the fleet.</p>
+        <div class="readouts"><Readout Label="Scheduled calls">none</Readout><Readout Label="To add calls">start AppHost with a dispatch schedule or market program</Readout></div>
     }
     else
     {
         SimClock clock = Clock ?? SimClock.None;
-        <p class="caption">@Feed.Profile rules · as of @clock.At(Feed.SimTimeSeconds)</p>
+        <div class="readouts"><Readout Label="Rules">@Feed.Profile</Readout><Readout Label="Updated">@clock.At(Feed.SimTimeSeconds)</Readout></div>
         <div class="summary-grid">
             <div><span>Active</span><strong>@Feed.Events.Count(call => call.IsActive())</strong></div>
             <div><span>Upcoming</span><strong>@Feed.Events.Count(call => call.IsUpcoming())</strong></div>
@@ -35,7 +35,7 @@
                             <td>@entry.CircuitId</td>
                             <td>@entry.TargetKw.ToString("N0") kW</td>
                             <td>@(entry.MeasuredKw is { } kw ? $"{kw:N0} kW" : "—")</td>
-                            <td><span class="pill @entry.Tone()">@entry.Result()</span> @if (entry.RefusalReason is not null) { <span>(@entry.RefusalReason)</span> }</td>
+                            <td><span class="pill @entry.Tone(Short)">@entry.Result(Short)</span> @if (entry.RefusalReason is not null) { <span>(@entry.RefusalReason)</span> }</td>
                             <td><button type="button" class="row-link" aria-expanded="@(open ? "true" : "false")"
                                         @onclick="() => Toggle(key)">@(open ? "Less" : "Details")</button></td>
                         </tr>
@@ -47,9 +47,9 @@
                                         <div><dt>Product</dt><dd>@(entry.Market?.Product ?? "Scheduled capacity")</dd></div>
                                         <div><dt>Forecast</dt><dd>@(entry.Market is { } forecast ? $"{forecast.ForecastKw:F1} kW" : "—")</dd></div>
                                         <div><dt>Clearing price</dt><dd>@(entry.Market is { } terms ? $"${terms.ClearingPriceUsd:F2} {(terms.Product == "Capacity" ? "/MW-day" : terms.Product == "UtilityEvent" ? "/kWh" : "/MWh")}" : "—")</dd></div>
-                                        <div><dt>Asked of batteries</dt><dd>@(entry.AllocatedKw is { } allocated ? $"{allocated:F1} kW" : "—")</dd></div>
+                                        <div><dt>Requested</dt><dd>@(entry.AllocatedKw is { } allocated ? $"{allocated:F1} kW" : "—")</dd></div>
                                         <div><dt>Accepted</dt><dd>@(entry.AcceptedKw is { } accepted ? $"{accepted:F1} kW" : "—")</dd></div>
-                                        <div><dt>Batteries that answered</dt><dd>@entry.AcknowledgedCount / @entry.IssuedCount</dd></div>
+                                        <div><dt>Batteries responding</dt><dd>@entry.AcknowledgedCount / @entry.IssuedCount</dd></div>
                                         <div><dt>Homes metered</dt><dd>@(entry.ExpectedHomes == 0 ? "—" : $"{entry.MeteredHomes} / {entry.ExpectedHomes}")</dd></div>
                                         <div><dt>Delivered energy</dt><dd>@(entry.MeasuredKwh is { } kwh ? $"{kwh:F2} kWh" : "—")</dd></div>
                                     </dl>
@@ -60,7 +60,7 @@
                 </tbody>
             </table>
         </div>
-        <p class="caption">Delivered is the dispatched homes' measured reduction against their usual use. It appears once every home's meter readings for the call have arrived.</p>
+        <div class="readouts"><Readout Label="Delivered">cut below usual use, once all meters report</Readout></div>
     }
 </section>
 
@@ -68,6 +68,9 @@
     private readonly HashSet<(uint, long)> _open = [];
 
     [Parameter] public LiveEventFeedDto? Feed { get; set; }
+
+    /// <summary>The running calls together are below their target.</summary>
+    [Parameter] public bool Short { get; set; }
     [CascadingParameter] public SimClock? Clock { get; set; }
 
     private void Toggle((uint, long) call)

@@ -119,9 +119,9 @@ public sealed class ConfiguredCityTests(ConfiguredCityFixture city, BrowserFixtu
             await Expect(page.Locator("[data-bar=time]")).ToContainTextAsync(new Regex("[AP]M"), new() { Timeout = 60_000 });
             await Expect(page.Locator(".day-chart .band").First).ToBeAttachedAsync(new() { Timeout = 120_000 });
             await page.GetByRole(AriaRole.Tab, new() { Name = "Controls", Exact = true }).ClickAsync();
-            ILocator heat = page.GetByRole(AriaRole.Button, new() { Name = "Inject heat spike (+8 °C, 1 h)" });
+            ILocator heat = page.GetByRole(AriaRole.Button, new() { Name = "Heat spike: +8 °C, 1 h" });
             await heat.ClickAsync(new() { Timeout = 60_000 });
-            await Expect(page.Locator("section[aria-label=Controls]")).ToContainTextAsync("heat spike until",
+            await Expect(page.Locator("section[aria-label=Controls]")).ToContainTextAsync("Heat spike until:",
                 new() { Timeout = 60_000 });
             await page.WaitForFunctionAsync(
                 """
@@ -136,7 +136,7 @@ public sealed class ConfiguredCityTests(ConfiguredCityFixture city, BrowserFixtu
                 // Large-city acceptance also crosses a complete five-minute settlement
                 // interval and verifies measured net load reaches the map for every home.
                 await page.GetByRole(AriaRole.Button, new() { Name = "5x", Exact = true }).ClickAsync();
-                await Expect(page.Locator("section[aria-label=Controls]")).ToContainTextAsync("speed 5.0x");
+                await Expect(page.Locator("section[aria-label=Controls]")).ToContainTextAsync("Speed: 5.0x");
                 await page.WaitForFunctionAsync(
                     "count => window.__fleetMapMeasuredCountForTest() === count",
                     city.ExpectedHomes, new() { Timeout = 480_000 });
@@ -146,12 +146,12 @@ public sealed class ConfiguredCityTests(ConfiguredCityFixture city, BrowserFixtu
             await page.GetByLabel("Temperature change (°C)").FillAsync("-5");
             await page.GetByLabel("Sunlight (%)").FillAsync("25");
             await page.GetByLabel("Duration (sim minutes)").FillAsync("5");
-            await page.GetByRole(AriaRole.Button, new() { Name = "Apply weather adjustment" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Apply" }).ClickAsync();
             ILocator controls = page.Locator("section[aria-label=Controls]");
             await Expect(controls).ToContainTextAsync("-5.0 °C · 25% sun", new() { Timeout = 60_000 });
             await Expect(controls).ToContainTextAsync($"{city.OutdoorC - 5:F1} °C");
             await Expect(controls).ToContainTextAsync($"{city.SolarIrradiance * 0.25f:F0} W/m²");
-            await page.GetByRole(AriaRole.Button, new() { Name = "Clear weather adjustment" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Reset weather" }).ClickAsync();
             await Expect(controls).ToContainTextAsync("0.0 °C · 100% sun", new() { Timeout = 60_000 });
             await Expect(controls).ToContainTextAsync($"{city.OutdoorC:F1} °C");
 
@@ -215,15 +215,15 @@ public sealed class ConfiguredCityTests(ConfiguredCityFixture city, BrowserFixtu
             await page.GetByRole(AriaRole.Tab, new() { Name = "Replay", Exact = true }).ClickAsync();
             await Expect(page.Locator("section[aria-label=Replay]")).ToContainTextAsync("Stored sim seconds",
                 new() { Timeout = 60_000 });
-            await Expect(page.Locator("section[aria-label=Replay]")).ToContainTextAsync("Stored sim seconds 1 to");
+            await Expect(page.Locator("section[aria-label=Replay]")).ToContainTextAsync("Stored sim seconds: 1–");
             await page.GetByRole(AriaRole.Button, new() { Name = "Load", Exact = true }).ClickAsync();
             await Expect(page.Locator("section[aria-label=Replay]")).ToContainTextAsync(
-                "readings, sim time", new() { Timeout = 120_000 });
+                "Readings in range:", new() { Timeout = 120_000 });
             ILocator scrubber = page.Locator("input[type=range]");
             string lastReadingIndex = await scrubber.GetAttributeAsync("max") ?? throw new InvalidOperationException("Replay has no range.");
             await scrubber.PressAsync("End");
             await Expect(scrubber).ToHaveValueAsync(lastReadingIndex);
-            await Expect(page.Locator("section[aria-label=Replay]")).ToContainTextAsync("device");
+            await Expect(page.Locator("section[aria-label=Replay]")).ToContainTextAsync("Device:");
             await Expect(page.Locator("#fleet-map")).ToBeVisibleAsync();
         }
         finally

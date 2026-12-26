@@ -15,7 +15,7 @@ public sealed class MoneyViewTests : Bunit.BunitContext
         IRenderedComponent<MoneyView> component = Render<MoneyView>(parameters => parameters
             .Add(p => p.Entries, []));
 
-        component.Markup.ShouldContain("No settlement entries yet.");
+        component.Find(".readouts:last-child").TextContent.ShouldContain("Payments so far: none");
         component.FindAll("table").Count.ShouldBe(0);
     }
 

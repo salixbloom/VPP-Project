@@ -78,6 +78,48 @@ const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 let softwareRendering = false;
 function motionOff() { return reducedMotion.matches || softwareRendering; }
 
+// Ripples mean power is moving now. They hold still while the city is paused or not reporting.
+let still = false;
+function ripplesOff() { return motionOff() || still; }
+
+export function setStill(value) {
+  still = value;
+  if (canvas) canvas.dataset.still = value;
+  draw(performance.now());
+}
+
+// The map's half of the site's themes (decision 0092); app.css has the page's. Each ground and cloud is a
+// pair, night then noon. Everything the map draws, and its key, takes its color from here.
+const THEMES = {
+  night: {
+    clear: "#0b0f12", ground: ["#090d13", "#122624"], cloud: ["#171a24", "#2b333d"], relief: 0.35,
+    using: "#3399e6", usingMore: "#cc99e6", sending: "#339966", sendingMore: "#33e666", unknown: "#99999e",
+    called: "#f2a633", eligible: "#40bfa6", overloaded: "#e64040", withinLimits: "#40a6d9", selected: "#ffbf59",
+    ringOut: "#40e673", ringIn: "#59b3ff", pulse: "#1af2ff",
+  },
+  day: {
+    clear: "#d9dec3", ground: ["#ccd1c3", "#d9dec3"], cloud: ["#dfddd1", "#f4efe0"], relief: 0.1,
+    using: "#1f78b8", usingMore: "#7a4fa8", sending: "#4d7f00", sendingMore: "#366000", unknown: "#737876",
+    called: "#b05e00", eligible: "#1a7a6e", overloaded: "#c62f2b", withinLimits: "#1f78b8", selected: "#cb4b16",
+    ringOut: "#4d7f00", ringIn: "#1f78b8", pulse: "#00b4d8",
+  },
+};
+const rgb = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255);
+const blend = (from, to, share) => rgb(from).map((value, i) => value + (rgb(to)[i] - value) * share);
+const activeTheme = () => THEMES[document.documentElement.dataset.theme] ?? THEMES.night;
+let theme = activeTheme();
+
+function changeTheme() {
+  theme = activeTheme();
+  updateLegend();
+  if (latestSnapshot) redraw();
+  else draw(performance.now());
+}
+
+function setColor(target, name, color) {
+  gl.uniform3fv(gl.getUniformLocation(target, name), color);
+}
+
 const VIEW_TRANSFORM = `
   uniform vec2 u_center;
   uniform float u_zoom;
@@ -112,7 +154,7 @@ const FRAGMENT_SHADER = `#version 300 es
   }
 `;
 
-// The whole map as one rectangle: green ground with pale clouds over it, both dimming towards night.
+// The whole map as one rectangle: green ground with clouds over it, both dimming towards night.
 const GROUND_VERTEX_SHADER = `#version 300 es
   ${VIEW_TRANSFORM}
   out vec2 v_place;
@@ -170,6 +212,11 @@ const GROUND_FRAGMENT_SHADER = `#version 300 es
   uniform sampler2D u_after;
   uniform vec2 u_light;
   uniform float u_fade;
+  uniform vec3 u_groundNight;
+  uniform vec3 u_groundNoon;
+  uniform vec3 u_cloudNight;
+  uniform vec3 u_cloudNoon;
+  uniform float u_relief;
   in vec2 v_place;
   out vec4 outColor;
   void main() {
@@ -177,8 +224,8 @@ const GROUND_FRAGMENT_SHADER = `#version 300 es
     vec2 sky = mix(texture(u_before, v_place).rg, texture(u_after, v_place).rg, u_fade);
     float cloud = sky.r;
     float relief = sky.g * 2.0 - 1.0;
-    vec3 ground = mix(vec3(0.035, 0.05, 0.075), vec3(0.07, 0.15, 0.14), light);
-    vec3 top = mix(vec3(0.09, 0.10, 0.14), vec3(0.30, 0.34, 0.40), light) * (1.0 + 0.35 * relief);
+    vec3 ground = mix(u_groundNight, u_groundNoon, light);
+    vec3 top = mix(u_cloudNight, u_cloudNoon, light) * (1.0 + u_relief * relief);
     outColor = vec4(mix(ground, top, cloud * 0.9), 1.0);
   }
 `;
@@ -206,6 +253,9 @@ const RIPPLE_VERTEX_SHADER = `#version 300 es
 const RIPPLE_FRAGMENT_SHADER = `#version 300 es
   precision highp float;
   uniform float u_time;
+  uniform vec3 u_ringOut;
+  uniform vec3 u_ringIn;
+  uniform vec3 u_pulse;
   uniform bool u_vpp;
   in vec2 v_flow;
   in float v_size;
@@ -214,7 +264,7 @@ const RIPPLE_FRAGMENT_SHADER = `#version 300 es
     if (u_vpp) {
       // City homes sit too close for rings, so one the VPP has called pulses inside its own square.
       float pulse = 0.5 + 0.5 * cos(6.2832 * (u_time * 0.4 + v_flow.y));
-      outColor = vec4(0.1, 0.95, 1.0, 0.35 + 0.65 * pulse);
+      outColor = vec4(u_pulse, 0.35 + 0.65 * pulse);
       return;
     }
 
@@ -230,7 +280,7 @@ const RIPPLE_FRAGMENT_SHADER = `#version 300 es
       float fade = (1.0 - radius) * smoothstep(0.0, 0.2, radius);
       alpha += (1.0 - smoothstep(0.0, 4.0 / v_size, abs(d - radius))) * fade;
     }
-    vec3 color = sending ? vec3(0.25, 0.9, 0.45) : vec3(0.35, 0.7, 1.0);
+    vec3 color = sending ? u_ringOut : u_ringIn;
     outColor = vec4(color, clamp(alpha * (0.6 + 1.1 * abs(v_flow.x)), 0.0, 1.0));
   }
 `;
@@ -294,34 +344,33 @@ function initGl(canvasId) {
   flowBuffer = gl.createBuffer();
   spacingBuffer = gl.createBuffer();
   gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-  gl.clearColor(0.08, 0.08, 0.1, 1.0);
 }
 
 // Positive draws from the grid, negative exports (decision 0001).
 function colorFor(point) {
   if (colorMode === "stress") {
-    return point.circuitConstrained ? [0.9, 0.25, 0.25] : [0.25, 0.65, 0.85];
+    return rgb(point.circuitConstrained ? theme.overloaded : theme.withinLimits);
   }
 
   if (colorMode === "dispatch") {
     if (point.underDispatch) {
-      return [0.95, 0.65, 0.2];
+      return rgb(theme.called);
     }
 
-    return point.eligible ? [0.25, 0.75, 0.65] : [0.6, 0.6, 0.62];
+    return rgb(point.eligible ? theme.eligible : theme.unknown);
   }
 
   const kw = loadOf(point);
   if (kw == null) {
-    return [0.6, 0.6, 0.62];
+    return rgb(theme.unknown);
   }
 
   const load = Math.max(-10, Math.min(10, kw)) / 10; // normalize to [-1, 1]
   if (load >= 0) {
-    return [0.2 + (0.6 * load), 0.6, 0.9]; // drawing power: warmer as load increases
+    return blend(theme.using, theme.usingMore, load);
   }
 
-  return [0.2, 0.6 + (0.3 * -load), 0.4]; // exporting: greener as export increases
+  return blend(theme.sending, theme.sendingMore, -load);
 }
 
 function render(snapshot, refresh = true) {
@@ -349,7 +398,7 @@ function render(snapshot, refresh = true) {
   draw(performance.now());
   if (status) {
     status.dataset.simTime = snapshot.simTimeSeconds;
-    status.textContent = `${replayFrame === null ? "" : "Replay · "}${pointCount.toLocaleString()} homes · ${measuredPointCount.toLocaleString()} metered · ${(dataPointCount - measuredPointCount).toLocaleString()} estimated · ${timeLabel(snapshot.simTimeSeconds)}`;
+    status.textContent = `${replayFrame === null ? "" : "Replay · "}Homes: ${pointCount.toLocaleString()} · Metered: ${measuredPointCount.toLocaleString()} · Estimated: ${(dataPointCount - measuredPointCount).toLocaleString()} · ${timeLabel(snapshot.simTimeSeconds)}`;
   }
   updateSelectionLabel();
 }
@@ -424,6 +473,11 @@ function drawGround(now) {
   gl.uniform1i(gl.getUniformLocation(groundProgram, "u_after"), 1);
   gl.uniform2f(gl.getUniformLocation(groundProgram, "u_light"), skyLight[0], skyLight[1]);
   gl.uniform1f(gl.getUniformLocation(groundProgram, "u_fade"), fade);
+  gl.uniform1f(gl.getUniformLocation(groundProgram, "u_relief"), theme.relief);
+  setColor(groundProgram, "u_groundNight", rgb(theme.ground[0]));
+  setColor(groundProgram, "u_groundNoon", rgb(theme.ground[1]));
+  setColor(groundProgram, "u_cloudNight", rgb(theme.cloud[0]));
+  setColor(groundProgram, "u_cloudNoon", rgb(theme.cloud[1]));
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 
@@ -444,7 +498,7 @@ function upload(points) {
     colors.set(colorFor(point), i * 3);
     if (selectedHome != null && point.homeId === selectedHome) {
       highlighted = i;
-      colors.set([1, 0.75, 0.35], i * 3);
+      colors.set(rgb(theme.selected), i * 3);
     }
     if (pulses && point.underDispatch) {
       // The city view ripples only where the VPP is at work.
@@ -517,7 +571,10 @@ function drawRipples(now, size) {
   if (rippleCount === 0) return;
   useView(rippleProgram, size, RING_SHARE);
   gl.uniform1i(gl.getUniformLocation(rippleProgram, "u_vpp"), selectedCircuit == null ? 1 : 0);
-  gl.uniform1f(gl.getUniformLocation(rippleProgram, "u_time"), motionOff() ? 1 : (now / 1000) % 1000);
+  gl.uniform1f(gl.getUniformLocation(rippleProgram, "u_time"), ripplesOff() ? 1 : (now / 1000) % 1000);
+  setColor(rippleProgram, "u_ringOut", rgb(theme.ringOut));
+  setColor(rippleProgram, "u_ringIn", rgb(theme.ringIn));
+  setColor(rippleProgram, "u_pulse", rgb(theme.pulse));
   gl.enable(gl.BLEND);
   gl.drawArrays(gl.POINTS, 0, visibleCount);
   gl.disable(gl.BLEND);
@@ -529,6 +586,7 @@ function draw(now) {
   lastDraw = now;
   const width = gl.canvas.width;
   gl.viewport(0, 0, width, gl.canvas.height);
+  gl.clearColor(...rgb(theme.clear), 1);
   gl.clear(gl.COLOR_BUFFER_BIT);
   drawGround(now);
   if (selectedCircuit != null) drawRipples(now, MAX_RING_PX);
@@ -551,7 +609,7 @@ function draw(now) {
 
 // Runs only while something moves, so an idle city overview costs nothing between broadcasts.
 function animate() {
-  if (frame || !(tween || (skyFade !== null && replayFrame === null) || (rippleCount > 0 && !motionOff()))) return;
+  if (frame || !(tween || (skyFade !== null && replayFrame === null) || (rippleCount > 0 && !ripplesOff()))) return;
   frame = requestAnimationFrame(now => {
     frame = 0;
     // Ripples do not need more than 30 frames a second.
@@ -621,8 +679,8 @@ function updateSelectionLabel() {
   if (!label) return;
   const selection = selectedCircuit == null ? null : circuits.get(selectedCircuit);
   label.textContent = selection
-    ? `Circuit ${selectedCircuit} · ${selection.points.length.toLocaleString()} homes · ${zoom.toFixed(1)}×${selectedHome == null ? "" : ` · Home ${selectedHome}`}`
-    : `City overview · ${zoom.toFixed(1)}× · choose a circuit or click the map`;
+    ? `Circuit ${selectedCircuit} · Homes: ${selection.points.length.toLocaleString()} · Zoom: ${zoom.toFixed(1)}×${selectedHome == null ? "" : ` · Home ${selectedHome}`}`
+    : `City overview · Zoom: ${zoom.toFixed(1)}× · Click a home or pick a circuit`;
   if (canvas) {
     canvas.dataset.selectedHome = selectedHome ?? "";
     canvas.dataset.selectedCircuit = selectedCircuit ?? "";
@@ -770,6 +828,9 @@ export async function startFleetMap(canvasId, hubPath, selectionReceiver) {
   zoomOut = document.getElementById("fleet-map-zoom-out");
   reset = document.getElementById("fleet-map-reset");
   receiver = selectionReceiver;
+  theme = activeTheme();
+  updateLegend();
+  window.addEventListener("themechange", changeTheme);
   modeSelect?.addEventListener("change", changeMode);
   circuitSelect?.addEventListener("change", selectCircuit);
   zoomIn?.addEventListener("click", zoomMore);
@@ -779,7 +840,7 @@ export async function startFleetMap(canvasId, hubPath, selectionReceiver) {
   try {
     initGl(canvasId);
     if (!gl || !program) {
-      status.textContent = "WebGL2 is unavailable.";
+      status.textContent = "Map: WebGL2 unavailable";
       return;
     }
     canvas.addEventListener("wheel", wheel, { passive: false });
@@ -796,11 +857,11 @@ export async function startFleetMap(canvasId, hubPath, selectionReceiver) {
       lastLiveSnapshot = snapshot;
       if (replayFrame === null) render(snapshot);
     });
-    connection.onreconnecting(() => status.textContent = "Reconnecting to fleet data…");
-    connection.onclose(() => status.textContent = "Fleet data connection closed.");
+    connection.onreconnecting(() => status.textContent = "Map data: reconnecting…");
+    connection.onclose(() => status.textContent = "Map data: disconnected");
     await connection.start();
   } catch (error) {
-    status.textContent = "Fleet data connection failed.";
+    status.textContent = "Map data: connection failed";
     console.error("fleet-map: could not connect to the dashboard hub.", error);
   }
 }
@@ -808,13 +869,22 @@ export async function startFleetMap(canvasId, hubPath, selectionReceiver) {
 function updateLegend() {
   const legend = document.getElementById("fleet-map-legend");
   if (!legend) return;
-  const colors = colorMode === "dispatch"
-    ? "Under dispatch (amber) · Eligible (green) · Other (gray)"
+  const keys = colorMode === "dispatch"
+    ? [[theme.called, "On a VPP call"], [theme.eligible, "Eligible"], [theme.unknown, "Other"]]
     : colorMode === "stress"
-      ? "Constrained (red) · Unconstrained (blue)"
-      : "Draw (blue-purple) · Export (green) · Unknown (gray)";
-  legend.textContent = selectedCircuit == null ? `${colors} · Pulsing (cyan): battery called by the VPP`
-    : `${colors} · Ripples out (green): sending power · Ripples in (blue): drawing power, live`;
+      ? [[theme.overloaded, "Overloaded"], [theme.withinLimits, "Normal"]]
+      : [[`linear-gradient(90deg, ${theme.using}, ${theme.usingMore})`, "Using power (purple = high)"], [theme.sending, "Sending power"], [theme.unknown, "No reading"]];
+  keys.push(...(selectedCircuit == null
+    ? [[theme.pulse, "Pulsing = on a VPP call"]]
+    : [[theme.ringOut, "Ripples out = sending"], [theme.ringIn, "Ripples in = using"]]));
+  legend.replaceChildren(...keys.map(([color, name]) => {
+    const item = document.createElement("span");
+    const swatch = document.createElement("i");
+    swatch.className = "swatch";
+    swatch.style.background = color;
+    item.append(swatch, name);
+    return item;
+  }));
 }
 
 function changeMode() {
@@ -829,9 +899,11 @@ export async function stopFleetMap() {
   cancelAnimationFrame(frame);
   frame = 0;
   rippleCount = 0;
+  still = false;
   skyShown = false;
   skyFade = null;
   tween = null;
+  window.removeEventListener("themechange", changeTheme);
   modeSelect?.removeEventListener("change", changeMode);
   circuitSelect?.removeEventListener("change", selectCircuit);
   zoomIn?.removeEventListener("click", zoomMore);

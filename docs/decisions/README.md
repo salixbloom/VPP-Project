@@ -86,6 +86,10 @@ contributor would otherwise have to reverse-engineer from config files.
 | [0087](0087-stage-timings.md) | Time every stage, and profile the whole system with one command |
 | [0088](0088-store-changes-not-noise.md) | Store changes, not noise, and keep long runs small |
 | [0089](0089-faster-collect-and-send.md) | Find due readings on several cores, and send without waiting for the slowest |
+| [0090](0090-old-readings-look-old.md) | Show old readings as old, and warn before a call falls short |
+| [0091](0091-control-desk-look.md) | The dashboard looks like a utility control desk |
+| [0092](0092-day-theme.md) | A day theme, chosen in Settings |
+| [0093](0093-label-and-value.md) | Status text is a label and a value, not a sentence |
 
 ## Adding a record
 

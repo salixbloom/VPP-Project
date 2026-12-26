@@ -17,9 +17,9 @@ public sealed class FleetViewTests : Bunit.BunitContext
         IRenderedComponent<FleetView> component = Render<FleetView>(parameters => parameters
             .Add(p => p.Devices, devices).Add(p => p.Pools, []).Add(p => p.Eligibility, []).Add(p => p.Utility, utility));
 
-        component.Markup.ShouldContain("Utility event capacity");
+        component.Find(".readouts").TextContent.ShouldContain("Program: utility events");
         component.Markup.ShouldContain("4.5");
-        component.Markup.ShouldContain("2 devices · 1 eligible");
+        component.FindAll(".readouts")[^1].TextContent.ShouldBe("Devices: 2Eligible: 1");
         component.FindAll("tr.stale").Count.ShouldBe(1);
     }
 
@@ -31,8 +31,8 @@ public sealed class FleetViewTests : Bunit.BunitContext
             .Add(p => p.Pools, [])
             .Add(p => p.Eligibility, []));
 
-        component.Markup.ShouldContain("No circuits reporting yet.");
-        component.Markup.ShouldContain("No devices reporting yet.");
+        component.Find(".readouts").TextContent.ShouldBe("Pooled circuits: none");
+        component.FindAll(".readouts")[^1].TextContent.ShouldBe("Devices: none yet");
         component.FindAll("table").Count.ShouldBe(0);
     }
 

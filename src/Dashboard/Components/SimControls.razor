@@ -4,31 +4,38 @@
 
 <section class="view" aria-label="Controls">
     <h2>Controls</h2>
-    <p>
-        Status:
+    <div class="readouts">
         @if (Status is null)
         {
-            <span>unknown</span>
+            <Readout Label="Status">unknown</Readout>
         }
         else if (Status.Completed)
         {
-            <span>Complete at sim second @Status.CompletedAtSeconds</span>
+            <Readout Label="Status">Complete</Readout>
+            <Readout Label="Ended at">sim second @Status.CompletedAtSeconds</Readout>
         }
         else
         {
-            <span>@(Status.Paused ? "Paused" : "Running") · speed @(Status.SpeedMultiplier == 0 ? "unpaced" : $"{Status.SpeedMultiplier:F1}x")
-                @(Status.WaitingForVpp ? "· slowed so the VPP can keep up" : "")
-                @(Status.CommsOutage ? "· comms outage" : "")</span>
+            <Readout Label="Status">@(Status.Paused ? "Paused" : "Running")</Readout>
+            <Readout Label="Speed">@(Status.SpeedMultiplier == 0 ? "max" : $"{Status.SpeedMultiplier:F1}x")</Readout>
+            @if (Status.WaitingForVpp)
+            {
+                <Readout Label="Slowed">VPP catching up</Readout>
+            }
+            @if (Status.CommsOutage)
+            {
+                <Readout Label="Comms">outage</Readout>
+            }
             @if (Status.HeatSpikePending)
             {
-                <span> · weather adjustment queued</span>
+                <Readout Label="Weather change">queued</Readout>
             }
             else if (Status.HeatSpikeEndSeconds >= 0)
             {
-                <span> · @(Status.Weather is { DeltaC: 8, SolarMultiplier: 1 } ? "heat spike" : "weather adjustment") until @((Clock ?? SimClock.None).At(Status.HeatSpikeEndSeconds))</span>
+                <Readout Label="@(Status.Weather is { DeltaC: 8, SolarMultiplier: 1 } ? "Heat spike until" : "Weather change until")">@((Clock ?? SimClock.None).At(Status.HeatSpikeEndSeconds))</Readout>
             }
         }
-    </p>
+    </div>
     <div class="controls-row">
         <button type="button" @onclick="PauseAsync" disabled="@(Status?.Paused == true || Locked)">Pause</button>
         <button type="button" @onclick="ResumeAsync" disabled="@(Status?.Paused == false || Locked)">Resume</button>
@@ -38,26 +45,26 @@
         <label for="custom-speed">Custom speed</label>
         <input id="custom-speed" type="number" min="0.1" max="100" step="0.1" @bind="_customSpeed" />
         <button type="button" @onclick="() => SetSpeedAsync(_customSpeed)" disabled="@Locked">Set speed</button>
-        <button type="button" @onclick="UnpacedAsync" disabled="@(Status?.HeatSpikeSupported != true || Locked)">Unpaced</button>
+        <button type="button" @onclick="UnpacedAsync" disabled="@(Status?.HeatSpikeSupported != true || Locked)">Max speed</button>
     </div>
     <h3>Communications</h3>
     <div class="controls-row">
-        <button type="button" @onclick="StartCommsOutageAsync" disabled="@(Status?.CommsOutage == true || Locked)">Inject comms outage</button>
-        <button type="button" @onclick="EndCommsOutageAsync" disabled="@(Status?.CommsOutage == false || Locked)">End comms outage</button>
+        <button type="button" @onclick="StartCommsOutageAsync" disabled="@(Status?.CommsOutage == true || Locked)">Start outage</button>
+        <button type="button" @onclick="EndCommsOutageAsync" disabled="@(Status?.CommsOutage == false || Locked)">End outage</button>
     </div>
     <h3>Weather</h3>
     @if (Status?.Weather is { } weather && Status.HeatSpikeSupported)
     {
         <div class="summary-grid">
-            <div><span>Outdoor temperature</span><strong>@(weather.OutdoorC?.ToString("F1") ?? "—") °C</strong></div>
-            <div><span>Solar irradiance</span><strong>@((weather.IrradianceWPerM2 * (Status.Sky?.AveragePercent ?? 100) / 100)?.ToString("F0") ?? "—") W/m²</strong></div>
+            <div><span>Outdoors</span><strong>@(weather.OutdoorC?.ToString("F1") ?? "—") °C</strong></div>
+            <div><span>Sunlight</span><strong>@((weather.IrradianceWPerM2 * (Status.Sky?.AveragePercent ?? 100) / 100)?.ToString("F0") ?? "—") W/m²</strong></div>
             <div><span>Time</span><strong>@((Clock ?? SimClock.None).At(weather.SimTimeSeconds))</strong></div>
-            <div><span>Active adjustment</span><strong>@weather.DeltaC.ToString("+0.0;-0.0;0.0") °C · @((weather.SolarMultiplier * 100).ToString("F0"))% sun</strong></div>
+            <div><span>Adjustment</span><strong>@weather.DeltaC.ToString("+0.0;-0.0;0.0") °C · @((weather.SolarMultiplier * 100).ToString("F0"))% sun</strong></div>
         </div>
     }
     @if (Status?.HeatSpikeSupported != true)
     {
-        <p class="caption">Weather controls require a configured city.</p>
+        <div class="readouts"><Readout Label="Weather controls">configured city only</Readout></div>
     }
     @if (Status?.Sky is { } sky)
     {
@@ -68,14 +75,15 @@
                         @onclick="() => SkyAsync(kind)">@name <small>@range</small></button>
             }
         </div>
-        <p class="caption">
-            Homes are getting @(sky.LowPercent == sky.HighPercent ? $"{sky.LowPercent}%" : $"{sky.LowPercent}–{sky.HighPercent}%, {sky.AveragePercent}% on average,")
-            of the sunlight for the season and time of day. A new sky moves in over 5 sim minutes and stays until the scenario's next change.
-        </p>
+        <div class="readouts">
+            <Readout Label="Sunlight reaching homes">@(sky.LowPercent == sky.HighPercent ? $"{sky.LowPercent}%" : $"{sky.LowPercent}–{sky.HighPercent}% (average {sky.AveragePercent}%)")</Readout>
+            <Readout Label="Change takes">5 sim min</Readout>
+            <Readout Label="Lasts until">next scheduled sky</Readout>
+        </div>
     }
     else if (Status?.HeatSpikeSupported == true)
     {
-        <p class="caption">This run uses measured sunlight, which already includes its clouds.</p>
+        <div class="readouts"><Readout Label="Sky">measured sunlight, clouds included</Readout></div>
     }
     <div class="controls-row weather-inputs">
         <label for="temperature-delta">Temperature change (°C)</label>
@@ -84,9 +92,9 @@
         <input id="sunlight-factor" type="number" min="0" max="100" step="5" @bind="_sunlightPercent" />
         <label for="weather-duration">Duration (sim minutes)</label>
         <input id="weather-duration" type="number" min="1" max="1440" @bind="_durationMinutes" />
-        <button type="button" @onclick="ApplyWeatherAsync" disabled="@(Status?.HeatSpikeSupported != true || Locked)">Apply weather adjustment</button>
-        <button type="button" @onclick="HeatSpikeAsync" disabled="@(Status?.HeatSpikeSupported != true || Locked)">Inject heat spike (+8 °C, 1 h)</button>
-        <button type="button" @onclick="ClearWeatherAsync" disabled="@(Status?.HeatSpikeSupported != true || Locked)">Clear weather adjustment</button>
+        <button type="button" @onclick="ApplyWeatherAsync" disabled="@(Status?.HeatSpikeSupported != true || Locked)">Apply</button>
+        <button type="button" @onclick="HeatSpikeAsync" disabled="@(Status?.HeatSpikeSupported != true || Locked)">Heat spike: +8 °C, 1 h</button>
+        <button type="button" @onclick="ClearWeatherAsync" disabled="@(Status?.HeatSpikeSupported != true || Locked)">Reset weather</button>
     </div>
     @if (_feedback is not null)
     {
@@ -134,7 +142,7 @@
             || !float.IsFinite(_sunlightPercent) || _sunlightPercent is < 0 or > 100
             || _durationMinutes is < 1 or > 1440)
         {
-            _feedback = "Enter a temperature change from -30 to +30 °C, sunlight from 0 to 100%, and a duration from 1 to 1440 minutes.";
+            _feedback = "Allowed: temperature -30 to +30 °C, sunlight 0–100%, duration 1–1440 min";
             return;
         }
 
@@ -156,7 +164,7 @@
         try
         {
             bool accepted = await Backend.PostControlAsync(path, CancellationToken.None);
-            _feedback = accepted ? "Command accepted." : "Command failed. Check whether Sim.Host is reachable.";
+            _feedback = accepted ? "Command accepted" : "Command failed: check Sim.Host";
             await OnChanged.InvokeAsync();
         }
         finally

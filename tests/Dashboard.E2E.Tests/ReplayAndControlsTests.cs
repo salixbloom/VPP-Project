@@ -79,12 +79,29 @@ public sealed class ReplayAndControlsTests
             await page.WaitForFunctionAsync(
                 "() => typeof window.__fleetMapPointCountForTest === 'function' && window.__fleetMapPointCountForTest() === 2",
                 null, new() { Timeout = 30_000 });
-            await Expect(page.Locator("section[aria-label=Fleet]")).ToContainTextAsync("2 devices", GenerousTimeout);
+            await Expect(page.Locator("section[aria-label=Fleet]")).ToContainTextAsync("Devices: 2", GenerousTimeout);
             await page.GetByRole(AriaRole.Tab, new() { Name = "Controls", Exact = true }).ClickAsync();
             await Expect(page.Locator("section[aria-label=Controls]")).ToBeVisibleAsync();
             await Expect(page.Locator("#fleet-map")).ToBeVisibleAsync();
+            await Expect(page.Locator("#fleet-map-legend")).ToContainTextAsync("Sending power");
             await page.Locator("#fleet-map-mode").SelectOptionAsync("dispatch");
-            await Expect(page.Locator("#fleet-map-status")).ToContainTextAsync("2 homes", GenerousTimeout);
+            await Expect(page.Locator("#fleet-map-legend")).ToContainTextAsync("On a VPP call");
+            await Expect(page.Locator("#fleet-map-status")).ToContainTextAsync("Homes: 2", GenerousTimeout);
+
+            // The theme reaches the page and the map's key at once, and this browser remembers it.
+            ILocator site = page.Locator("html");
+            ILocator swatch = page.Locator("#fleet-map-legend .swatch").First;
+            await Expect(site).ToHaveAttributeAsync("data-theme", "night");
+            await Expect(swatch).ToHaveCSSAsync("background-color", "rgb(242, 166, 51)");
+            await page.GetByRole(AriaRole.Tab, new() { Name = "Settings", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Day", Exact = true }).ClickAsync();
+            await Expect(site).ToHaveAttributeAsync("data-theme", "day");
+            await Expect(swatch).ToHaveCSSAsync("background-color", "rgb(176, 94, 0)");
+            await page.ReloadAsync();
+            await page.Locator("nav[data-interactive=true]").WaitForAsync(new() { Timeout = 30_000 });
+            await Expect(site).ToHaveAttributeAsync("data-theme", "day");
+            await page.GetByRole(AriaRole.Tab, new() { Name = "Settings", Exact = true }).ClickAsync();
+            await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Day", Exact = true })).ToHaveAttributeAsync("aria-pressed", "true");
         }
         finally
         {
@@ -100,7 +117,7 @@ public sealed class ReplayAndControlsTests
         {
             await page.GetByRole(AriaRole.Button, new() { Name = "Pause", Exact = true }).ClickAsync();
             await Expect(page.Locator("body")).ToContainTextAsync("Paused", GenerousTimeout);
-            await Expect(page.Locator("section[aria-label=Controls]")).ToContainTextAsync("Command accepted.", GenerousTimeout);
+            await Expect(page.Locator("section[aria-label=Controls]")).ToContainTextAsync("Command accepted", GenerousTimeout);
 
             await page.GetByRole(AriaRole.Button, new() { Name = "Resume", Exact = true }).ClickAsync();
             await Expect(page.Locator("body")).ToContainTextAsync("Running", GenerousTimeout);
@@ -119,13 +136,15 @@ public sealed class ReplayAndControlsTests
         {
             // "comms outage" alone would match trivially: the button labels "Inject comms
             // outage"/"End comms outage" contain that substring regardless of real status, so the
-            // dynamic status span's own "· comms outage" text (SimControls.razor) is what actually
+            // dynamic status span's own "Comms: outage" text (SimControls.razor) is what actually
             // proves the round trip, not just that the page rendered its static buttons.
-            await page.GetByRole(AriaRole.Button, new() { Name = "Inject comms outage" }).ClickAsync();
-            await Expect(page.Locator("body")).ToContainTextAsync("· comms outage", GenerousTimeout);
+            await page.GetByRole(AriaRole.Button, new() { Name = "Start outage" }).ClickAsync();
+            await Expect(page.Locator("body")).ToContainTextAsync("Comms: outage", GenerousTimeout);
+            await Expect(page.Locator("#stale-data")).ToContainTextAsync("No current readings", new() { Timeout = 30_000 });
 
-            await page.GetByRole(AriaRole.Button, new() { Name = "End comms outage" }).ClickAsync();
-            await Expect(page.Locator("body")).Not.ToContainTextAsync("· comms outage", GenerousTimeout);
+            await page.GetByRole(AriaRole.Button, new() { Name = "End outage" }).ClickAsync();
+            await Expect(page.Locator("body")).Not.ToContainTextAsync("Comms: outage", GenerousTimeout);
+            await Expect(page.Locator("#stale-data")).ToHaveCountAsync(0, new() { Timeout = 30_000 });
         }
         finally
         {
@@ -147,7 +166,7 @@ public sealed class ReplayAndControlsTests
         {
             await page.GetByRole(AriaRole.Button, new() { Name = "Load", Exact = true }).ClickAsync();
 
-            await Expect(page.Locator("body")).ToContainTextAsync("readings, sim time", GenerousTimeout);
+            await Expect(page.Locator("body")).ToContainTextAsync("Readings in range:", GenerousTimeout);
             await Expect(page.Locator("input[type=range]")).ToHaveCountAsync(1);
         }
         finally
