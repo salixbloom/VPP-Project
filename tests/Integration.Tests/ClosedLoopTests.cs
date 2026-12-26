@@ -161,35 +161,6 @@ public sealed class ClosedLoopTests
             new MqttApplicationMessageBuilder().WithTopic(topic).WithPayload(payload).Build(), ct);
     }
 
-    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
-    {
-        using CancellationTokenSource deadline = new(timeout);
-        while (!condition())
-        {
-            if (deadline.IsCancellationRequested)
-            {
-                throw new TimeoutException($"Condition not met within {timeout}.");
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(100), CancellationToken.None);
-        }
-    }
-
-    private static async Task PublishUntilAsync(Func<Task> publish, Func<bool> condition, TimeSpan timeout)
-    {
-        using CancellationTokenSource deadline = new(timeout);
-        while (!condition())
-        {
-            if (deadline.IsCancellationRequested)
-            {
-                throw new TimeoutException($"Condition not met within {timeout}.");
-            }
-
-            await publish();
-            await Task.Delay(TimeSpan.FromMilliseconds(200), CancellationToken.None);
-        }
-    }
-
     /// <summary>Registers one enrolled battery on <see cref="CircuitId"/> and waits for both the
     /// registry and a fresh telemetry reading to actually land - the startup race every subscriber
     /// test in this solution has to account for (see CONTINUITY.md's dated entry on it).</summary>
@@ -212,10 +183,9 @@ public sealed class ClosedLoopTests
             },
         };
 
-        await PublishUntilAsync(
+        await Eventually.PublishUntilAsync(
             () => PublishAsync(publisher, Topics.Registry, registry, ct),
-            () => pipeline.Registry.Find(DeviceId) is not null,
-            TimeSpan.FromSeconds(30));
+            () => pipeline.Registry.Find(DeviceId) is not null);
 
         TelemetryBatch batch = new()
         {
@@ -225,10 +195,9 @@ public sealed class ClosedLoopTests
             Readings = { new DeviceReading { DeviceId = DeviceId, SimTimeSeconds = 0, StateOfChargeFraction = 0.8f } },
         };
 
-        await PublishUntilAsync(
+        await Eventually.PublishUntilAsync(
             () => PublishAsync(publisher, Topics.Telemetry(CircuitId), batch, ct),
-            () => pipeline.Fleet.Snapshot(DeviceId, 0) is not null,
-            TimeSpan.FromSeconds(30));
+            () => pipeline.Fleet.Snapshot(DeviceId, 0) is not null);
     }
 
     /// <summary>Fixed-seed scenario: a normal day - one enrolled battery, no faults, the scheduled
@@ -244,10 +213,9 @@ public sealed class ClosedLoopTests
 
         await SeedFleetAsync(pipeline, publisher, ct);
 
-        await PublishUntilAsync(
+        await Eventually.PublishUntilAsync(
             () => PublishAsync(publisher, Topics.Clock, new ClockState { SimTimeSeconds = 60, Mode = ClockMode.AsFastAsPossible }, ct),
-            () => pipeline.Driver.History.Count >= 1,
-            TimeSpan.FromSeconds(30));
+            () => pipeline.Driver.History.Count >= 1);
 
         ClosedLoopFiring firing = pipeline.Driver.History.Single();
         firing.Entry.CircuitId.ShouldBe(CircuitId);
@@ -269,17 +237,15 @@ public sealed class ClosedLoopTests
 
         await SeedFleetAsync(pipeline, publisher, ct);
 
-        await PublishUntilAsync(
+        await Eventually.PublishUntilAsync(
             () => PublishAsync(
                 publisher, Topics.Constraints(CircuitId),
                 new GridConstraint { CircuitId = CircuitId, Constrained = true, LoadingFraction = 1.1f }, ct),
-            () => pipeline.Constraints.IsConstrained(CircuitId),
-            TimeSpan.FromSeconds(30));
+            () => pipeline.Constraints.IsConstrained(CircuitId));
 
-        await PublishUntilAsync(
+        await Eventually.PublishUntilAsync(
             () => PublishAsync(publisher, Topics.Clock, new ClockState { SimTimeSeconds = 60, Mode = ClockMode.AsFastAsPossible }, ct),
-            () => pipeline.Driver.History.Count >= 1,
-            TimeSpan.FromSeconds(30));
+            () => pipeline.Driver.History.Count >= 1);
 
         ClosedLoopFiring firing = pipeline.Driver.History.Single();
         firing.Attempt.Attempted.ShouldBeFalse();
@@ -308,10 +274,9 @@ public sealed class ClosedLoopTests
 
         // No broadcast at 60 or anywhere in between - the outage. The first tick the subscriber
         // ever sees is already past both trigger times.
-        await PublishUntilAsync(
+        await Eventually.PublishUntilAsync(
             () => PublishAsync(publisher, Topics.Clock, new ClockState { SimTimeSeconds = 200, Mode = ClockMode.AsFastAsPossible }, ct),
-            () => pipeline.Driver.History.Count >= 2,
-            TimeSpan.FromSeconds(30));
+            () => pipeline.Driver.History.Count >= 2);
 
         IReadOnlyList<ClosedLoopFiring> history = pipeline.Driver.History;
         history.Count.ShouldBe(2);

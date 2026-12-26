@@ -37,17 +37,11 @@ public sealed class MqttRoundTripTests
     /// <summary>
     /// How long a drain loop may go <b>without receiving anything</b> before it is declared hung.
     /// <para>
-    /// <b>An idle budget, not a total one, and that distinction is the whole point.</b> These loops
-    /// previously shared one <c>CancelAfter</c> covering an entire drain - 45 s for 10,000
-    /// acknowledgements. That is a wall-clock throughput assertion wearing a liveness guard's
-    /// clothing, and it bit: the dispatch-burst test passed alone in 27 s and failed at 45 s
-    /// whenever the Aspire <c>EndToEnd</c> suite ran in the same invocation and competed for
-    /// Docker, which is exactly the combination CI's <c>docker-tests</c> job runs. Nothing about
-    /// the behaviour under test had changed - only the machine's load - which is precisely what
-    /// <c>AGENTS.md</c>'s "no wall-clock time in tests" rule exists to prevent.
+    /// An idle budget, not a total one: a limit on the whole drain would measure how busy the machine
+    /// is, not whether messages arrive.
     /// </para>
     /// <para>
-    /// Re-arming after every message instead means a drain may take as long as the host needs,
+    /// Re-arming after every message means a drain may take as long as the host needs,
     /// while a genuine stall - a message that never arrives, a deadlocked publisher - still fails
     /// within one budget rather than hanging the suite. The assertions that carry the test's
     /// meaning are unchanged: every acknowledgement arrives, in order, with the right contents,
@@ -372,10 +366,10 @@ public sealed class MqttRoundTripTests
             await Publish("live retained", retain: true);
             await Publish("live ordinary", retain: false);
 
-            MqttApplicationMessage first = await messages.Reader.ReadAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
+            MqttApplicationMessage first = await messages.Reader.ReadAsync(ct).AsTask().WaitAsync(Eventually.Limit, ct);
             Encoding.UTF8.GetString(first.Payload.ToArray()).ShouldBe("live retained");
             first.Retain.ShouldBeTrue();
-            MqttApplicationMessage second = await messages.Reader.ReadAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
+            MqttApplicationMessage second = await messages.Reader.ReadAsync(ct).AsTask().WaitAsync(Eventually.Limit, ct);
             Encoding.UTF8.GetString(second.Payload.ToArray()).ShouldBe("live ordinary");
             second.Retain.ShouldBeFalse();
         }

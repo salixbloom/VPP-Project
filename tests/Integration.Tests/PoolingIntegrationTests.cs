@@ -66,50 +66,15 @@ public sealed class PoolingIntegrationTests
                     ct);
             }
 
-            // PublishUntilAsync, not a single publish then wait: BackgroundService.StartAsync
-            // returns once ExecuteAsync is launched, not once its connect-and-subscribe
-            // handshake has actually completed, and sim/{circuit}/constraints is not retained -
-            // see the dated CONTINUITY.md entry on FleetStateIntegrationTests for the full story
-            // behind why this test is written this way from the start rather than discovering
-            // the same race again.
-            await PublishUntilAsync(
-                () => PublishConstraint(constrained: true), () => constraints.IsConstrained(7), TimeSpan.FromSeconds(30));
+            await Eventually.PublishUntilAsync(
+                () => PublishConstraint(constrained: true), () => constraints.IsConstrained(7));
 
             await PublishConstraint(constrained: false);
-            await WaitUntilAsync(() => !constraints.IsConstrained(7), TimeSpan.FromSeconds(30));
+            await Eventually.UntilAsync(() => !constraints.IsConstrained(7));
         }
         finally
         {
             await subscriber.StopAsync(CancellationToken.None);
-        }
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
-    {
-        using CancellationTokenSource deadline = new(timeout);
-        while (!condition())
-        {
-            if (deadline.IsCancellationRequested)
-            {
-                throw new TimeoutException($"Condition not met within {timeout}.");
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(100), CancellationToken.None);
-        }
-    }
-
-    private static async Task PublishUntilAsync(Func<Task> publish, Func<bool> condition, TimeSpan timeout)
-    {
-        using CancellationTokenSource deadline = new(timeout);
-        while (!condition())
-        {
-            if (deadline.IsCancellationRequested)
-            {
-                throw new TimeoutException($"Condition not met within {timeout}.");
-            }
-
-            await publish();
-            await Task.Delay(TimeSpan.FromMilliseconds(200), CancellationToken.None);
         }
     }
 }

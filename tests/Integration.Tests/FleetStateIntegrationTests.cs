@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Contracts;
 using Contracts.V1;
 using Microsoft.Extensions.Configuration;
@@ -75,18 +76,10 @@ public sealed class FleetStateIntegrationTests
                 payload = pooled.Span.ToArray();
             }
 
-            // PublishUntilAsync, not a single publish then wait: BackgroundService.StartAsync
-            // returns once ExecuteAsync has been launched, not once its connect-and-subscribe
-            // handshake has actually completed. A publish sent before the subscription is live
-            // is simply lost (this topic is not retained) - a race this test can lose on an
-            // environment slow or fast enough to tip it, observed consistently failing in CI
-            // (GitHub Actions) while passing locally. Retrying the publish until the condition
-            // is observed removes the race without weakening what the test actually checks.
-            await PublishUntilAsync(
+            await Eventually.PublishUntilAsync(
                 () => publisher.PublishAsync(
                     new MqttApplicationMessageBuilder().WithTopic(Topics.Registry).WithPayload(payload).Build(), ct),
-                () => registry.Find(11) is not null,
-                TimeSpan.FromSeconds(30));
+                () => registry.Find(11) is not null);
 
             registry.RunId.ShouldBe(3u);
             registry.Find(11)!.Kind.ShouldBe(DeviceKind.Battery);
@@ -103,6 +96,8 @@ public sealed class FleetStateIntegrationTests
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         ClockTracker clock = new();
+        ConcurrentQueue<long> advances = new();
+        clock.Advanced += advances.Enqueue;
         using ClockSubscriber subscriber = new(NullLogger<ClockSubscriber>.Instance, BrokerConfig(), clock);
 
         await subscriber.StartAsync(ct);
@@ -131,22 +126,16 @@ public sealed class FleetStateIntegrationTests
                     new MqttApplicationMessageBuilder().WithTopic(Topics.Clock).WithPayload(payload).Build(), ct);
             }
 
-            // PublishUntilAsync for this first publish only: BackgroundService.StartAsync
-            // returns once ExecuteAsync has been launched, not once its connect-and-subscribe
-            // handshake has actually completed, so a publish sent immediately after StartAsync
-            // can race ahead of the subscription (sim/clock is not a retained topic, so a lost
-            // message never arrives). Later publishes in this test are safe as plain
-            // publish-then-wait: by then the subscription is long since established.
-            await PublishUntilAsync(
-                () => PublishClock(100), () => clock.SimTimeSeconds == 100, TimeSpan.FromSeconds(30));
+            // Only the first publish can race the subscription: see PublishUntilAsync.
+            await Eventually.PublishUntilAsync(
+                () => PublishClock(100), () => clock.SimTimeSeconds == 100);
 
-            // An out-of-order, older broadcast must not move reported progress backwards.
+            // An older broadcast must not move the clock back. The broker keeps one publisher's messages
+            // in order, so once 300 has arrived, 50 has been handled.
             await PublishClock(50);
-            await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
-            clock.SimTimeSeconds.ShouldBe(100);
-
             await PublishClock(300);
-            await WaitUntilAsync(() => clock.SimTimeSeconds == 300, TimeSpan.FromSeconds(30));
+            await Eventually.UntilAsync(() => clock.SimTimeSeconds == 300);
+            advances.ShouldBe([100L, 300L]);
         }
         finally
         {
@@ -185,41 +174,5 @@ public sealed class FleetStateIntegrationTests
         device2.LastPowerKw.ShouldBe(9f);
 
         fleetState.Snapshot(3, 0).ShouldBeNull("no row was ever written for device 3");
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
-    {
-        using CancellationTokenSource deadline = new(timeout);
-        while (!condition())
-        {
-            if (deadline.IsCancellationRequested)
-            {
-                throw new TimeoutException($"Condition not met within {timeout}.");
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(100), CancellationToken.None);
-        }
-    }
-
-    /// <summary>
-    /// Republishes until <paramref name="condition"/> is observed or <paramref name="timeout"/>
-    /// elapses. For a publish that can race a subscriber's still-in-flight subscribe handshake
-    /// (see call sites): a single lost, non-retained message would otherwise fail the test even
-    /// though the subscriber is perfectly correct and the message would have arrived on any
-    /// later broadcast.
-    /// </summary>
-    private static async Task PublishUntilAsync(Func<Task> publish, Func<bool> condition, TimeSpan timeout)
-    {
-        using CancellationTokenSource deadline = new(timeout);
-        while (!condition())
-        {
-            if (deadline.IsCancellationRequested)
-            {
-                throw new TimeoutException($"Condition not met within {timeout}.");
-            }
-
-            await publish();
-            await Task.Delay(TimeSpan.FromMilliseconds(200), CancellationToken.None);
-        }
     }
 }

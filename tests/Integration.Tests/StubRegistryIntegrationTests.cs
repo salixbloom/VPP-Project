@@ -61,11 +61,11 @@ public sealed class StubRegistryIntegrationTests : IClassFixture<MosquittoContai
         {
             // StartAsync does not wait for the background MQTT connection. Observe a telemetry
             // publish first, so the later subscriber can only obtain the retained registry.
-            await WaitUntilAsync(() => log.Snapshot().Batches > 0, TimeSpan.FromSeconds(10), ct);
+            await Eventually.UntilAsync(() => log.Snapshot().Batches > 0);
             await subscriber.StartAsync(ct);
             try
             {
-                await WaitUntilAsync(() => registry.Find(1) is not null, TimeSpan.FromSeconds(10), ct);
+                await Eventually.UntilAsync(() => registry.Find(1) is not null);
 
                 DeviceInfo? battery = registry.Find(1);
                 battery.ShouldNotBeNull();
@@ -120,11 +120,11 @@ public sealed class StubRegistryIntegrationTests : IClassFixture<MosquittoContai
             await publisher.StartAsync(ct);
             try
             {
-                await WaitUntilAsync(() => log.Snapshot().Batches == 2, TimeSpan.FromSeconds(10), ct);
+                await Eventually.UntilAsync(() => log.Snapshot().Batches == 2);
                 await subscriber.StartAsync(ct);
                 try
                 {
-                    await WaitUntilAsync(() => registry.RunId == 73, TimeSpan.FromSeconds(10), ct);
+                    await Eventually.UntilAsync(() => registry.RunId == 73);
                     RegistrySnapshot snapshot = registry.Snapshot();
                     snapshot.Homes.Count.ShouldBe(4);
                     snapshot.Homes.Values.Select(home => home.CircuitId).Distinct().Order().ShouldBe([1u, 2u]);
@@ -146,16 +146,6 @@ public sealed class StubRegistryIntegrationTests : IClassFixture<MosquittoContai
         finally
         {
             File.Delete(scenarioPath);
-        }
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout, CancellationToken ct)
-    {
-        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(timeout);
-        while (!condition())
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(100), deadline.Token);
         }
     }
 

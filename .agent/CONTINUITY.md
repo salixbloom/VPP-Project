@@ -3,7 +3,12 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Latest handoff — 2026-12-26T08:42Z [TOOL]:** PR #67 (0095 plus the map fix) is merged (`develop` 9deca50). 0096 is on `feature/worst-case-grid` in `C:\Code\VPP-Project-worst-case`, uncommitted.
+**Latest handoff — 2026-12-26T19:50Z [TOOL]:** PR #68 (0096, 2.5 kW) is merged (`develop` ef530c0), all checks passed. Test log cleanup is on `feature/quiet-test-logs` in `C:\Code\VPP-Project-worst-case`; the user approved commit, push, PR and squash merge.
+- [USER] 2026-12-26T19:50Z Hide test startup and shutdown noise unless something fails, and tidy the integration tests.
+- [CODE] 2026-12-26T19:50Z `HostLog` holds what the AppHost logs. A failed test shows what came after the stack was healthy; a stack that cannot start shows everything. Shared waits are in `Eventually` (30 s limit), schemas in `IsolatedSchema`.
+- [DISCOVERIES] 2026-12-26T19:50Z [TOOL] The old noise (255 `fail:` entries in the browser and load step of the #68 run on `develop`) was health checks before start and during shutdown, plus Postgres stderr that Aspire logs as errors.
+
+**Earlier handoff — 2026-12-26T08:42Z [TOOL]:** PR #67 (0095 plus the map fix) is merged (`develop` 9deca50). 0096 is on `feature/worst-case-grid` in `C:\Code\VPP-Project-worst-case`, uncommitted.
 - [USER] 2026-12-26T08:42Z Worst case is now 15,000 homes and 3 kW of grid per home (emergency power plant maintenance). Charge batteries aggressively when the forecast expects a need. Fixed access fee, steeper penalties. Commit, PR and merge not yet approved.
 - [CODE] 2026-12-26T08:42Z Built in 0096: utility notice, day plan (charge, hold, call), automatic backup calls, emergency energy measured at the battery, VPP-only penalties, power cuts in both engines.
 - [DISCOVERIES] 2026-12-26T18:10Z [TOOL] 15,000-home days: at 3 kW nobody loses power with or without the VPP (peak 44.1 MW against 45 without it); all calls met, owners earn $72,535. At 2.5 kW, most homes out at once: 4,140 without the VPP, 1,338 with it. Flat multi-hour calls cannot be raised for a peak; hourly targets would help.

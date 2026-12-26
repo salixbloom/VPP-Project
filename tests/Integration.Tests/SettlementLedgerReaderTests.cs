@@ -15,32 +15,11 @@ public sealed class SettlementLedgerReaderTests
 
     public SettlementLedgerReaderTests(TimescaleContainer db) => _db = db;
 
-    private async Task<NpgsqlDataSource> CreateIsolatedSchemaAsync(string schemaName, CancellationToken ct)
-    {
-        NpgsqlDataSourceBuilder builder = new(_db.ConnectionString)
-        {
-            ConnectionStringBuilder = { SearchPath = $"{schemaName},public" },
-        };
-        NpgsqlDataSource dataSource = builder.Build();
-
-        await using NpgsqlConnection admin = new(_db.ConnectionString);
-        await admin.OpenAsync(ct);
-
-#pragma warning disable CA2100 // schemaName is always a fixed literal below, never external input.
-        await using (NpgsqlCommand create = new($"CREATE SCHEMA IF NOT EXISTS \"{schemaName}\";", admin))
-#pragma warning restore CA2100
-        {
-            await create.ExecuteNonQueryAsync(ct);
-        }
-
-        return dataSource;
-    }
-
     [Fact]
     public async Task Reads_back_only_entries_within_the_requested_window()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
-        await using NpgsqlDataSource dataSource = await CreateIsolatedSchemaAsync("ledger_reader_window", ct);
+        await using NpgsqlDataSource dataSource = await IsolatedSchema.CreateAsync(_db, "ledger_reader_window", ct);
         await LedgerSchema.EnsureCreatedAsync(dataSource, ct);
         TimescaleSettlementLedger ledger = new(dataSource);
 
@@ -61,7 +40,7 @@ public sealed class SettlementLedgerReaderTests
     public async Task An_empty_ledger_returns_no_entries_rather_than_erroring()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
-        await using NpgsqlDataSource dataSource = await CreateIsolatedSchemaAsync("ledger_reader_empty", ct);
+        await using NpgsqlDataSource dataSource = await IsolatedSchema.CreateAsync(_db, "ledger_reader_empty", ct);
         await LedgerSchema.EnsureCreatedAsync(dataSource, ct);
 
         TimescaleSettlementLedgerReader reader = new(dataSource);

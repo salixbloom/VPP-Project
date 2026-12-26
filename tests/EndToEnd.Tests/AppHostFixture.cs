@@ -33,9 +33,7 @@ public sealed class AppHostFixture : IAsyncLifetime
     /// Every resource that must be healthy before any test runs - the infrastructure included.
     /// <para>
     /// PLAN.md's Phase 0 exit criterion is that the AppHost "brings everything up healthy", so
-    /// waiting only on the services would let a broken container pass unnoticed: an earlier run
-    /// did exactly that, going green while Postgres logged
-    /// 'database "telemetry" does not exist' throughout.
+    /// waiting only on the services would let a broken container pass unnoticed.
     /// </para>
     /// </summary>
     public static readonly string[] ResourceNames =
@@ -51,11 +49,31 @@ public sealed class AppHostFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync(string[] args)
     {
+        HostLog log = new();
+        HostLog.Current = log;
+        try
+        {
+            await StartAsync(args, log);
+
+            // Everything is healthy, so what was logged on the way here explains no later failure.
+            log.Take();
+        }
+        catch
+        {
+            // No test has begun, so there is no test output to add this to.
+            await Console.Out.WriteLineAsync($"The stack did not start. AppHost log:{Environment.NewLine}{log.Take()}");
+            throw;
+        }
+    }
+
+    private async Task StartAsync(string[] args, HostLog log)
+    {
         IDistributedApplicationTestingBuilder builder =
             await DistributedApplicationTestingBuilder.CreateAsync<Projects.AppHost>(
                 args, TestContext.Current.CancellationToken);
 
-        builder.Services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Warning));
+        builder.Services.AddLogging(logging => logging.ClearProviders()
+            .AddProvider(log).SetMinimumLevel(LogLevel.Warning));
 
         _app = await builder.BuildAsync(TestContext.Current.CancellationToken);
         await _app.StartAsync(TestContext.Current.CancellationToken);

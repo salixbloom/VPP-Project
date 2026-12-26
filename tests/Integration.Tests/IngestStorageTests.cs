@@ -19,44 +19,12 @@ public sealed class IngestStorageTests
 
     public IngestStorageTests(TimescaleContainer db) => _db = db;
 
-    /// <summary>
-    /// Each test gets its own schema so the shared container (one per collection - starting a
-    /// database costs seconds) does not leak rows or re-run <c>CREATE TABLE</c> between tests.
-    /// </summary>
-    private async Task<NpgsqlDataSource> CreateIsolatedSchemaAsync(string schemaName, CancellationToken ct)
-    {
-        // "public" must stay on the path alongside the test's own schema: TimescaleDB's own
-        // functions (create_hypertable, by_range) live there, and a search_path that omits it
-        // makes Postgres unable to resolve them at all ("function by_range(...) does not exist"
-        // - found by running this against a real container and getting exactly that error before
-        // this fix, not by reasoning about it).
-        NpgsqlDataSourceBuilder builder = new(_db.ConnectionString)
-        {
-            ConnectionStringBuilder = { SearchPath = $"{schemaName},public" },
-        };
-        NpgsqlDataSource dataSource = builder.Build();
-
-        await using NpgsqlConnection admin = new(_db.ConnectionString);
-        await admin.OpenAsync(ct);
-
-        // schemaName is always a fixed literal passed by a test method in this file below, never
-        // external input.
-#pragma warning disable CA2100
-        await using (NpgsqlCommand create = new($"CREATE SCHEMA IF NOT EXISTS \"{schemaName}\";", admin))
-#pragma warning restore CA2100
-        {
-            await create.ExecuteNonQueryAsync(ct);
-        }
-
-        return dataSource;
-    }
-
     [Fact]
     public async Task EnsureCreatedAsync_creates_both_hypertables_and_is_idempotent()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         await using NpgsqlDataSource dataSource =
-            await CreateIsolatedSchemaAsync("schema_creation", ct);
+            await IsolatedSchema.CreateAsync(_db, "schema_creation", ct);
 
         await TimescaleSchema.EnsureCreatedAsync(dataSource, ct);
 
@@ -84,7 +52,7 @@ public sealed class IngestStorageTests
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         await using NpgsqlDataSource dataSource =
-            await CreateIsolatedSchemaAsync("telemetry_store_writes", ct);
+            await IsolatedSchema.CreateAsync(_db, "telemetry_store_writes", ct);
         await TimescaleSchema.EnsureCreatedAsync(dataSource, ct);
         TimescaleTelemetryStore store = new(dataSource);
 
@@ -125,7 +93,7 @@ public sealed class IngestStorageTests
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         await using NpgsqlDataSource dataSource =
-            await CreateIsolatedSchemaAsync("meter_store_writes", ct);
+            await IsolatedSchema.CreateAsync(_db, "meter_store_writes", ct);
         await TimescaleSchema.EnsureCreatedAsync(dataSource, ct);
         TimescaleMeterStore store = new(dataSource);
 
@@ -159,7 +127,7 @@ public sealed class IngestStorageTests
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         await using NpgsqlDataSource dataSource =
-            await CreateIsolatedSchemaAsync("telemetry_store_overlap", ct);
+            await IsolatedSchema.CreateAsync(_db, "telemetry_store_overlap", ct);
         await TimescaleSchema.EnsureCreatedAsync(dataSource, ct);
         TimescaleTelemetryStore store = new(dataSource);
 
@@ -185,7 +153,7 @@ public sealed class IngestStorageTests
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         await using NpgsqlDataSource dataSource =
-            await CreateIsolatedSchemaAsync("telemetry_store_batch", ct);
+            await IsolatedSchema.CreateAsync(_db, "telemetry_store_batch", ct);
         await TimescaleSchema.EnsureCreatedAsync(dataSource, ct);
         TimescaleTelemetryStore store = new(dataSource);
 
