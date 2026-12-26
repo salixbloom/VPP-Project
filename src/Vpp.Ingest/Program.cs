@@ -90,6 +90,15 @@ builder.Services.AddSingleton(string.IsNullOrWhiteSpace(dispatchSchedulePath)
     ? new DispatchSchedule([]) : DispatchSchedule.Load(dispatchSchedulePath));
 builder.Services.AddSingleton<ClosedLoopDriver>();
 
+// Decision 0096: a utility's warning of a tight day, which the VPP charges and plans calls for. Opt-in as above.
+builder.Services.AddSingleton<BatteryCallMeter>();
+if (builder.Configuration["GRID_NOTICE_PATH"] is { Length: > 0 } noticePath)
+{
+    builder.Services.AddSingleton(GridNotice.Load(noticePath));
+    builder.Services.AddSingleton<GridReliefService>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<GridReliefService>());
+}
+
 builder.Services.AddSingleton(_ => new IngestProgressTracker());
 builder.Services.AddHostedService<TelemetrySubscriber>();
 builder.Services.AddHostedService<MeterSubscriber>();

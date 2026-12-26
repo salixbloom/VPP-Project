@@ -19,6 +19,7 @@ internal sealed class SimControlState
     private double _speedMultiplier = 1.0;
     private volatile bool _heatSpikeSupported;
     private volatile bool _waitingForVpp;
+    private volatile int _homesWithoutPower;
     private WeatherAdjustment? _weatherRequest;
     private long _completedAtSeconds = -1;
     private volatile Sky? _sky;
@@ -40,6 +41,7 @@ internal sealed class SimControlState
 
     /// <summary>True while the run is slower than asked so the VPP can keep up (decision 0083).</summary>
     public bool WaitingForVpp => _waitingForVpp;
+    public int HomesWithoutPower => _homesWithoutPower;
     public bool HeatSpikeSupported => _heatSpikeSupported;
     public bool HeatSpikePending => Volatile.Read(ref _weatherRequest) is not null;
     public long HeatSpikeEndSeconds => _weather.EndSeconds;
@@ -75,6 +77,7 @@ internal sealed class SimControlState
     internal void EnableHeatSpike() => _heatSpikeSupported = true;
     internal WeatherAdjustment? TakeWeatherRequest() => Interlocked.Exchange(ref _weatherRequest, null);
     internal void ReportWaitingForVpp(bool waiting) => _waitingForVpp = waiting;
+    internal void ReportHomesWithoutPower(int homes) => _homesWithoutPower = homes;
     internal void ReportWeather(LiveWeatherStatus weather) => _weather = weather;
 
     public bool RequestHeatSpike() => RequestWeather(WeatherAdjustment.HeatSpike);

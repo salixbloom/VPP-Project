@@ -6,14 +6,17 @@
     @if (Status is { Enabled: true } settings)
     {
         <div class="readouts">
-            <Readout Label="Simulated program">@(settings.Product ?? "Capacity")</Readout>
+            <Readout Label="Simulated program">@(settings.AccessFees > 0 ? "Emergency" : settings.Product ?? "Capacity")</Readout>
             @if (settings.Product is null or "Capacity")
             {
                 <Readout Label="Price">$@settings.PriceUsdPerMwDay.ToString("F2")/MW-day</Readout>
-                <Readout Label="Shortfall penalty">$@settings.ShortfallUsdPerKw.ToString("F2")/kW</Readout>
+                <Readout Label="Shortfall penalty">@(settings.AccessFees > 0 ? $"${settings.EmergencyShortfallUsdPerKwh:F2}/kWh, paid by VPP" : $"${settings.ShortfallUsdPerKw:F2}/kW")</Readout>
             }
-            <Readout Label="Customer share">@(settings.Product == "UtilityEvent" ? "100" : settings.CustomerSharePercent.ToString("F0"))%</Readout>
-            <Readout Label="Calls paid">@settings.SettledEvents</Readout>
+            @if (settings.AccessFees == 0)
+            {
+                <Readout Label="Customer share">@(settings.Product == "UtilityEvent" ? "100" : settings.CustomerSharePercent.ToString("F0"))%</Readout>
+            }
+            <Readout Label="Calls paid">@settings.CallsPaid</Readout>
         </div>
     }
     else if (Status is { Enabled: false })
@@ -35,23 +38,31 @@
             .OrderByDescending(e => e.IntervalStartSeconds).ThenBy(e => e.DeviceId).ThenBy(e => e.Service)];
         int start = Math.Min(_page * PageSize, Math.Max(0, (matching.Length - 1) / PageSize * PageSize));
         <div class="summary-grid">
-            <div><span>Revenue</span><strong>$@((net + penalties).ToString("F2"))</strong></div>
-            <div><span>Penalties</span><strong>$@penalties.ToString("F2")</strong></div>
-            <div><span>Net</span><strong>$@net.ToString("F2")</strong></div>
-            <div><span>Paid to customers</span><strong>$@Entries.Sum(e => e.CustomerShareUsd).ToString("F2")</strong></div>
-            <div><span>Kept by VPP</span><strong>$@Entries.Sum(e => e.VppShareUsd).ToString("F2")</strong></div>
+            <div><span>Revenue</span><strong>$@((net + penalties).ToString("N2"))</strong></div>
+            <div><span>Penalties</span><strong>$@penalties.ToString("N2")</strong></div>
+            <div><span>Net</span><strong>$@net.ToString("N2")</strong></div>
+            <div><span>Paid to customers</span><strong>$@Entries.Sum(e => e.CustomerShareUsd).ToString("N2")</strong></div>
+            <div><span>Kept by VPP</span><strong>$@Entries.Sum(e => e.VppShareUsd).ToString("N2")</strong></div>
         </div>
+        @if (Entries.Any(e => e.Service is "Access" or "Emergency"))
+        {
+            <div class="readouts">
+                <Readout Label="Battery access fees">$@Entries.Where(e => e.Service == "Access").Sum(e => e.CustomerShareUsd).ToString("N2")</Readout>
+                <Readout Label="Energy in calls">$@Entries.Where(e => e.Service == "Emergency").Sum(e => e.CustomerShareUsd).ToString("N2")</Readout>
+                <Readout Label="Batteries paid">@Entries.Where(e => e.CustomerShareUsd > 0).Select(e => e.DeviceId).Distinct().Count().ToString("N0")</Readout>
+            </div>
+        }
         <h3>Paid calls</h3>
         <div class="table-scroll">
         <table>
             <thead><tr><th>Call</th><th>Devices</th><th>Revenue</th><th>Penalties</th><th>Net</th></tr></thead>
             <tbody>
-                @foreach (var group in Entries.GroupBy(e => e.IntervalStartSeconds).OrderByDescending(g => g.Key))
+                @foreach (var group in Entries.Where(e => e.Service != "Access").GroupBy(e => e.IntervalStartSeconds).OrderByDescending(g => g.Key))
                 {
                     <tr><td>@At(group.Key)</td><td>@group.Select(e => e.DeviceId).Distinct().Count()</td>
-                        <td>$@group.Where(e => !e.Service.StartsWith("CapacityPenalty", StringComparison.Ordinal)).Sum(e => e.TotalUsd).ToString("F2")</td>
-                        <td>$@((-group.Where(e => e.Service.StartsWith("CapacityPenalty", StringComparison.Ordinal)).Sum(e => e.TotalUsd)).ToString("F2"))</td>
-                        <td>$@group.Sum(e => e.TotalUsd).ToString("F2")</td></tr>
+                        <td>$@group.Where(e => !e.Service.StartsWith("CapacityPenalty", StringComparison.Ordinal)).Sum(e => e.TotalUsd).ToString("N2")</td>
+                        <td>$@((-group.Where(e => e.Service.StartsWith("CapacityPenalty", StringComparison.Ordinal)).Sum(e => e.TotalUsd)).ToString("N2"))</td>
+                        <td>$@group.Sum(e => e.TotalUsd).ToString("N2")</td></tr>
                 }
             </tbody>
         </table>
@@ -60,7 +71,7 @@
         <div class="controls-row">
             <label for="ledger-interval">Call</label>
             <select id="ledger-interval" @bind="_interval" @bind:after="ResetPage">
-                <option value="">All calls</option>
+                <option value="">All payments</option>
                 @foreach (long interval in Entries.Select(e => e.IntervalStartSeconds).Distinct().OrderByDescending(t => t))
                 {
                     <option value="@interval">@At(interval)</option>
@@ -88,7 +99,7 @@
             <tfoot>
                 <tr>
                     <td colspan="5">Total</td>
-                    <td>$@matching.Sum(e => e.TotalUsd).ToString("F2")</td>
+                    <td>$@matching.Sum(e => e.TotalUsd).ToString("N2")</td>
                 </tr>
             </tfoot>
         </table>

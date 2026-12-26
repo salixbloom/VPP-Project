@@ -46,7 +46,7 @@
                                     <dl>
                                         <div><dt>Product</dt><dd>@(entry.Market?.Product ?? "Scheduled capacity")</dd></div>
                                         <div><dt>Forecast</dt><dd>@(entry.Market is { } forecast ? $"{forecast.ForecastKw:F1} kW" : "—")</dd></div>
-                                        <div><dt>Clearing price</dt><dd>@(entry.Market is { } terms ? $"${terms.ClearingPriceUsd:F2} {(terms.Product == "Capacity" ? "/MW-day" : terms.Product == "UtilityEvent" ? "/kWh" : "/MWh")}" : "—")</dd></div>
+                                        <div><dt>Clearing price</dt><dd>@(entry.Market is { } terms ? $"${terms.ClearingPriceUsd:F2} {(terms.Product == "Capacity" ? "/MW-day" : terms.Product is "UtilityEvent" or "Emergency" ? "/kWh" : "/MWh")}" : "—")</dd></div>
                                         <div><dt>Requested</dt><dd>@(entry.AllocatedKw is { } allocated ? $"{allocated:F1} kW" : "—")</dd></div>
                                         <div><dt>Accepted</dt><dd>@(entry.AcceptedKw is { } accepted ? $"{accepted:F1} kW" : "—")</dd></div>
                                         <div><dt>Batteries responding</dt><dd>@entry.AcknowledgedCount / @entry.IssuedCount</dd></div>
@@ -60,7 +60,7 @@
                 </tbody>
             </table>
         </div>
-        <div class="readouts"><Readout Label="Delivered">cut below usual use, once all meters report</Readout></div>
+        <div class="readouts"><Readout Label="Delivered">@(Feed.Events.Any(call => call.Market?.Product == "Emergency") ? "measured at each battery" : "cut below usual use, once all meters report")</Readout></div>
     }
 </section>
 

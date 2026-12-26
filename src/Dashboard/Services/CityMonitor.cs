@@ -139,7 +139,7 @@ internal sealed class CityMonitor(BackendClient backend) : BackgroundService
         }
 
         _earningsFor = settlement.SettledEvents;
-        return new EarningsDto(ledger.Sum(entry => entry.TotalUsd), ledger.Sum(entry => entry.CustomerShareUsd), settlement.SettledEvents);
+        return new EarningsDto(ledger.Sum(entry => entry.TotalUsd), ledger.Sum(entry => entry.CustomerShareUsd), settlement.CallsPaid);
     }
 
     internal void Record(PowerMixDto mix, double? sunPercent = null)

@@ -20,6 +20,23 @@ public sealed class MoneyViewTests : Bunit.BunitContext
     }
 
     [Fact]
+    public void Access_fees_are_paid_but_are_not_calls()
+    {
+        LedgerEntryDto[] entries = [new(1, "Access", 0, 86_400, 1.5m, 0.125m), new(2, "Access", 0, 86_400, 1.5m, 0.125m),
+            new(1, "Emergency", 3600, 3600, 2000m, 0m)];
+        IRenderedComponent<MoneyView> component = Render<MoneyView>(parameters => parameters.Add(p => p.Entries, entries)
+            .Add(p => p.Status, new CapacitySettlementStatusDto(true, 325m, 0.01m, 80m, 2, AccessFees: 1, EmergencyShortfallUsdPerKwh: 3.954m)));
+
+        string text = component.Markup;
+        component.FindAll("table")[0].QuerySelectorAll("tbody tr").Length.ShouldBe(1);
+        component.Find("section").TextContent.ShouldContain("Calls paid: 1");
+        component.Find("section").TextContent.ShouldContain("Shortfall penalty: $3.95/kWh, paid by VPP");
+        component.Find("section").TextContent.ShouldContain("Battery access fees: $3.00");
+        component.Find("section").TextContent.ShouldContain("Batteries paid: 2");
+        text.ShouldContain("$2,003.25");
+    }
+
+    [Fact]
     public void Footer_sums_every_entrys_total()
     {
         LedgerEntryDto[] entries =

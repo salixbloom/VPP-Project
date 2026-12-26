@@ -27,7 +27,7 @@ internal sealed class RatedGridRun(ReferenceEngine engine, GridMonitor grid)
         while (_nextTransition < grid.Transitions.Length)
         {
             GridTransition change = grid.Transitions[_nextTransition];
-            await publish(BuildMessage(change), cancellationToken).ConfigureAwait(false);
+            await publish(BuildMessage(change, engine.State.CircuitNetKw[(int)change.CircuitId - 1]), cancellationToken).ConfigureAwait(false);
             _nextTransition++;
         }
     }
@@ -42,9 +42,9 @@ internal sealed class RatedGridRun(ReferenceEngine engine, GridMonitor grid)
         }
     }
 
-    private static MqttApplicationMessage BuildMessage(GridTransition change)
+    private static MqttApplicationMessage BuildMessage(GridTransition change, double netKw)
     {
-        using PooledMessage payload = MessageSerializer.Serialize(CreateConstraint(change));
+        using PooledMessage payload = MessageSerializer.Serialize(CreateConstraint(change, netKw));
         return new MqttApplicationMessageBuilder()
             .WithTopic(Topics.Constraints(change.CircuitId))
             .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)
@@ -52,12 +52,13 @@ internal sealed class RatedGridRun(ReferenceEngine engine, GridMonitor grid)
             .Build();
     }
 
-    internal static GridConstraint CreateConstraint(GridTransition change) => new()
+    internal static GridConstraint CreateConstraint(GridTransition change, double netKw) => new()
     {
         CircuitId = change.CircuitId,
         SimTimeSeconds = change.SimTimeSeconds,
         Constrained = change.Loading.Overloaded,
         LoadingFraction = change.Loading.LoadingFraction,
         OverloadMinutes = change.Loading.OverloadMinutes,
+        RelievedByDischarge = change.Loading.Overloaded && netKw > 0,
     };
 }

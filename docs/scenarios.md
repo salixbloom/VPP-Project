@@ -30,10 +30,12 @@ through their daily cycles. Start one with `./scripts/run-dashboard-test.ps1 -Da
 if the machine and the VPP can keep up ([decision 0083](decisions/0083-pacing-and-backlog.md)).
 
 `scenarios/worst-case.json` is Spokane's record hot day, from midnight to midnight: 77 °F (25 °C) at the start,
-100 °F at noon, 111 °F (43.9 °C) at 16:00 and 87 °F at the end, under a clear sky with up to 900 W/m². The grid
-can supply 5 kW per home, and solar panels heat up and lose up to 28% of their output
-([decision 0095](decisions/0095-panel-heat-and-the-worst-case-day.md)). Start it with
-`./scripts/run-dashboard-test.ps1 -Day WorstCase`. The VPP makes hour-long calls from 16:00 to 22:00.
+100 °F at noon, 111 °F (43.9 °C) at 16:00 and 87 °F at the end, under a clear sky with up to 900 W/m². The city
+has 15,000 homes, and emergency maintenance at a power plant leaves 2.5 kW per home. Solar panels heat up and lose
+up to 28% of their output ([decision 0095](decisions/0095-panel-heat-and-the-worst-case-day.md)). Start it with
+`./scripts/run-dashboard-test.ps1 -Day WorstCase`. The VPP reads
+`scenarios/worst-case-notice.json`, charges its batteries overnight and plans its own calls. Homes lose power if a
+circuit stays over its limit ([decision 0096](decisions/0096-prepare-for-a-tight-day.md)).
 
 Use UTF-8 JSON with the field names shown below. Relative paths are relative to the scenario file.
 This example creates a synthetic city with an enrolled battery at every home.
@@ -100,6 +102,8 @@ This example creates a synthetic city with an enrolled battery at every home.
   [{"hour":0,"outdoorC":25},{"hour":16,"outdoorC":44},{"hour":24,"outdoorC":30}].
 - Set solarPanelsHeat to true to have solar panels heat up in the sun and lose output. It is off by default.
 - Set syntheticCity.gridKwPerHome to limit the grid to that many kW per home. It cannot be combined with gridPath.
+- Set powerCuts to true to cut power to some homes for an hour when a circuit stays over its limit for five
+  minutes. It needs a grid limit and is off by default.
 - To add clouds, use weather.sky, for example
   [{"atSeconds":0,"kind":"clear"},{"atSeconds":21600,"kind":"brokenCloud"}]. Kinds, as a share of the
   irradiance above: clear (100%), thinCloud (85-95%, steady), brokenCloud (0-100%, differing from home

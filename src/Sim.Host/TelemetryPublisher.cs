@@ -213,6 +213,7 @@ internal sealed partial class TelemetryPublisher : BackgroundService
                     await city.StepAndPublishAsync(Send, RecordPublished, Activity, stoppingToken,
                         _control.CommsOutage, _control.SpeedMultiplier).ConfigureAwait(false);
                     _control.ReportWeather(city.WeatherStatus());
+                    _control.ReportHomesWithoutPower(city.HomesOut);
                 }
                 catch (Exception exception) when (exception is IOException or MqttCommunicationException)
                 {

@@ -48,15 +48,16 @@ public sealed class EventDrivenEngine
         DayOfWeek epochDayUtc = DayOfWeek.Monday,
         GridBroadcasts? broadcasts = null,
         bool relaxHeatingInWarmWeather = false,
-        bool solarPanelsHeat = false)
+        bool solarPanelsHeat = false,
+        PowerCuts? powerCuts = null)
     {
         _kernel = new ReferenceEngine(state, partition, maxDegreeOfParallelism, seed, utcOffsetSeconds,
-            communications, gridObserver, weather, epochDayUtc, broadcasts, relaxHeatingInWarmWeather, solarPanelsHeat);
+            communications, gridObserver, weather, epochDayUtc, broadcasts, relaxHeatingInWarmWeather, solarPanelsHeat, powerCuts);
         _broadcasts = broadcasts;
         _seed = seed;
         _utcOffsetSeconds = utcOffsetSeconds;
         _eventWeather = weather as IEventWeatherSource;
-        _observeEverySecond = gridObserver is not null;
+        _observeEverySecond = gridObserver is not null || powerCuts is not null;
         _parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = maxDegreeOfParallelism };
         _advanceRegion = AdvanceRegion;
 
@@ -192,6 +193,10 @@ public sealed class EventDrivenEngine
             }
 
             _kernel.CompleteStep(now + 1);
+            if (_kernel.PowerCutsChanged)
+            {
+                WakeAll(now + 1);
+            }
         }
 
         for (int home = 0; home < _coasting.Length; home++)

@@ -54,7 +54,7 @@ public sealed class UtilityConstraintOracleTests
 
         // The same conversion the real publisher (RatedGridRun.StepAndPublishAsync) uses, not a
         // hand-built GridConstraint that only coincidentally matches its shape.
-        GridConstraint constraint = RatedGridRun.CreateConstraint(transition);
+        GridConstraint constraint = RatedGridRun.CreateConstraint(transition, netKw: 75);
         constraint.Constrained.ShouldBeTrue();
 
         CircuitConstraintTracker tracker = new();
@@ -63,10 +63,15 @@ public sealed class UtilityConstraintOracleTests
         (DeviceRegistry registry, FleetState fleet) = BuildFleetOnCircuit(constraint.CircuitId);
         Dispatcher dispatcher = new(registry, fleet, new EventHistory(), tracker);
 
-        DispatchOutcome outcome = dispatcher.Dispatch([1], -2f, 0, 60)[0];
+        // Charging would add to the overload. Discharging takes from it (decision 0096).
+        DispatchOutcome charge = dispatcher.Dispatch([1], 2f, 0, 60)[0];
+        charge.Denial.ShouldBe(DenialReason.CircuitConstrained);
+        charge.Command.ShouldBeNull();
+        dispatcher.Dispatch([1], -2f, 0, 60)[0].Denial.ShouldBe(DenialReason.None);
 
-        outcome.Denial.ShouldBe(DenialReason.CircuitConstrained);
-        outcome.Command.ShouldBeNull();
+        // The same circuit overloaded by exports is the other way round: more discharge would worsen it.
+        tracker.Record(RatedGridRun.CreateConstraint(transition, netKw: -75));
+        dispatcher.Dispatch([1], -2f, 0, 60)[0].Denial.ShouldBe(DenialReason.CircuitConstrained);
     }
 
     [Fact]

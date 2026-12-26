@@ -28,7 +28,7 @@ internal sealed class MarketCandidates(DeviceRegistry registry, FleetState fleet
         List<MarketCircuitCandidate> candidates = [];
         foreach ((uint circuit, IReadOnlyList<uint> deviceIds) in groups.OrderBy(pair => pair.Key))
         {
-            if (constraints.IsConstrained(circuit))
+            if (constraints.Blocks(circuit, setpointKw: -1f))
             {
                 continue;
             }

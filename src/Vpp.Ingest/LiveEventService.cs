@@ -15,11 +15,12 @@ internal sealed record LiveEventResponse(uint CircuitId, long TriggerSimTimeSeco
 internal sealed record SettlementEvent(uint CircuitId, long TriggerSimTimeSeconds, uint DurationSeconds,
     IReadOnlyList<EventDeviceDelivery> Devices, MarketCallTerms? Market = null, float TargetKw = 0);
 
-internal sealed record LiveEventFeed(string Profile, long SimTimeSeconds, IReadOnlyList<LiveEventResponse> Events);
+internal sealed record LiveEventFeed(string Profile, long SimTimeSeconds, IReadOnlyList<LiveEventResponse> Events,
+    string? GridAlert = null);
 internal sealed record SettlementEventFeed(string Profile, IReadOnlyList<SettlementEvent> Events);
 
 internal sealed class LiveEventService(IServiceProvider services, DeviceRegistry registry,
-    ClockTracker clock, EventHistory history, IEventMeterReader meters, RulesProfile profile)
+    ClockTracker clock, EventHistory history, IEventMeterReader meters, RulesProfile profile, BatteryCallMeter callMeter)
 {
     private readonly ConcurrentDictionary<(uint Circuit, long Start), EventDeliveryResult> _completed = new();
 
@@ -45,14 +46,14 @@ internal sealed class LiveEventService(IServiceProvider services, DeviceRegistry
             }
 
             ClosedLoopFiringResponse dispatch = ClosedLoopFiringResponse.From(firing, history);
-            bool overlaps = EventDelivery.HasOverlap(entry, driver.Entries);
+            bool overlaps = !IsEmergency(entry) && EventDelivery.HasOverlap(entry, driver.Entries);
             EventDeliveryResult? delivery = overlaps ? null : await ReadDeliveryAsync(firing, fired, now, ct).ConfigureAwait(false);
             string status = dispatch.RefusalReason == "DispatchFailed" ? "Failed"
                 : !dispatch.Attempted ? "Refused"
                 : dispatch.IssuedCount == 0 ? "No devices dispatched"
                 : now < entry.TriggerSimTimeSeconds + entry.DurationSeconds ? "Active"
                 : overlaps ? "Overlapping event"
-                : !EventDelivery.IsMeterAligned(entry) ? "No aligned baseline"
+                : !IsEmergency(entry) && !EventDelivery.IsMeterAligned(entry) ? "No aligned baseline"
                 : delivery?.MeasuredKwh is not null ? "Measured" : "Awaiting meter coverage";
             rows.Add(new(entry.CircuitId, entry.TriggerSimTimeSeconds, entry.TargetKw, entry.DurationSeconds,
                 status, dispatch.RefusalReason, dispatch.AchievedKw, dispatch.AcceptedKw, dispatch.IssuedCount,
@@ -60,7 +61,7 @@ internal sealed class LiveEventService(IServiceProvider services, DeviceRegistry
                 delivery?.MeasuredKwh, delivery?.MeasuredKwh * 3600m / entry.DurationSeconds, entry.Market));
         }
 
-        return new(profile.Name, now, rows);
+        return new(profile.Name, now, rows, services.GetService<GridReliefService>()?.Notice.Reason);
     }
 
     internal async Task<SettlementEventFeed> ReadSettlementAsync(CancellationToken ct)
@@ -71,15 +72,16 @@ internal sealed class LiveEventService(IServiceProvider services, DeviceRegistry
         }
 
         IReadOnlyList<ClosedLoopFiring> fired = driver.History;
-        List<SettlementEvent> result = [];
+        List<SettlementEvent> result = [.. services.GetService<GridReliefService>()?.AccessFees ?? []];
         foreach (ClosedLoopFiring firing in fired)
         {
-            if (!profile.WholesaleMarketAccess && firing.Entry.Market?.Product != "UtilityEvent")
+            if (!profile.WholesaleMarketAccess && firing.Entry.Market?.Product != "UtilityEvent"
+                && !IsEmergency(firing.Entry))
             {
                 continue;
             }
 
-            if (EventDelivery.HasOverlap(firing.Entry, driver.Entries))
+            if (!IsEmergency(firing.Entry) && EventDelivery.HasOverlap(firing.Entry, driver.Entries))
             {
                 continue;
             }
@@ -102,11 +104,30 @@ internal sealed class LiveEventService(IServiceProvider services, DeviceRegistry
         return new(profile.Name, result);
     }
 
+    private static bool IsEmergency(DispatchScheduleEntry entry) => entry.Market?.Product == GridReliefService.Emergency;
+
+    /// <summary>Waits a little for late readings, then settles on what each battery reported.</summary>
+    private EventDeliveryResult MeasureAtBatteries(DispatchScheduleEntry entry, List<EventCommitment> commitments, long now)
+    {
+        List<EventDeviceDelivery> devices = [];
+        int complete = 0;
+        foreach (EventCommitment battery in commitments)
+        {
+            (double kwh, bool done) = callMeter.Read(battery.DeviceId, entry.TriggerSimTimeSeconds);
+            complete += done ? 1 : 0;
+            devices.Add(new(battery.DeviceId, battery.HomeId, battery.CommittedKw, (decimal)kwh, battery.NetMetered));
+        }
+
+        bool settled = complete == devices.Count
+            || now >= entry.TriggerSimTimeSeconds + entry.DurationSeconds + BatteryCallMeter.MaximumGapSeconds;
+        return new(devices.Count, complete, settled ? devices.Sum(device => device.MeasuredKwh) : null, settled ? devices : []);
+    }
+
     private async Task<EventDeliveryResult?> ReadDeliveryAsync(ClosedLoopFiring firing,
         IReadOnlyList<ClosedLoopFiring> fired, long now, CancellationToken ct)
     {
         DispatchScheduleEntry entry = firing.Entry;
-        if (!EventDelivery.IsMeterAligned(entry) || now < entry.TriggerSimTimeSeconds + entry.DurationSeconds
+        if (!(IsEmergency(entry) || EventDelivery.IsMeterAligned(entry)) || now < entry.TriggerSimTimeSeconds + entry.DurationSeconds
             || firing.Attempt.Result is not { } dispatch)
         {
             return null;
@@ -133,6 +154,17 @@ internal sealed class LiveEventService(IServiceProvider services, DeviceRegistry
         if (commitments.Count != dispatch.Outcomes.Count(outcome => outcome.Command is not null) || commitments.Count == 0)
         {
             return null;
+        }
+
+        if (IsEmergency(entry))
+        {
+            EventDeliveryResult delivered = MeasureAtBatteries(entry, commitments, now);
+            if (delivered.MeasuredKwh.HasValue)
+            {
+                _completed.TryAdd(key, delivered);
+            }
+
+            return delivered;
         }
 
         uint[] homes = [.. commitments.Select(item => item.HomeId).Distinct()];

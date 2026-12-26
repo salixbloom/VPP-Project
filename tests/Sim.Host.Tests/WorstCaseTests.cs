@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Sim.Core.Cities;
@@ -42,16 +43,16 @@ public sealed class WorstCaseTests
 
     [Fact]
     [Trait("Category", "Unit")]
-    public void Grid_supplies_five_kilowatts_per_home_at_every_level()
+    public void Grid_supplies_two_and_a_half_kilowatts_per_home_at_every_level()
     {
         ScenarioDefinition scenario = WorstCase();
 
         scenario.LocalStart.TimeOfDay.ShouldBe(TimeSpan.Zero);
         scenario.Ratings.ShouldNotBeNull();
-        scenario.Ratings.Substations.ToArray().Sum().ShouldBe(scenario.City.HomeCount * 5f);
-        scenario.Ratings.Circuits.ToArray().Sum().ShouldBe(scenario.City.HomeCount * 5f);
-        scenario.Ratings.Transformers.ToArray().Sum().ShouldBe(scenario.City.HomeCount * 5f);
-        scenario.Ratings.Transformers[0].ShouldBe(scenario.City.TransformerRanges[0].Count * 5f);
+        scenario.Ratings.Substations.ToArray().Sum().ShouldBe(scenario.City.HomeCount * 2.5f);
+        scenario.Ratings.Circuits.ToArray().Sum().ShouldBe(scenario.City.HomeCount * 2.5f);
+        scenario.Ratings.Transformers.ToArray().Sum().ShouldBe(scenario.City.HomeCount * 2.5f);
+        scenario.Ratings.Transformers[0].ShouldBe(scenario.City.TransformerRanges[0].Count * 2.5f);
     }
 
     [Theory]
@@ -144,6 +145,66 @@ public sealed class WorstCaseTests
     public void Invalid_grid_limits_are_rejected(string limit) =>
         Rejected("\"syntheticCity\":{\"gridKwPerHome\":" + limit + "}").ShouldContain("gridKwPerHome");
 
+    [Fact]
+    [Trait("Category", "Unit")]
+    public void The_notice_to_the_vpp_matches_the_grid_limit_and_covers_the_day()
+    {
+        ScenarioDefinition scenario = WorstCase();
+        scenario.City.HomeCount.ShouldBe(15_000);
+        scenario.File.PowerCuts.ShouldBeTrue();
+        using JsonDocument notice = JsonDocument.Parse(File.ReadAllText(Path.Combine(Scenarios(), "worst-case-notice.json")));
+        notice.RootElement.GetProperty("gridKwPerHome").GetSingle().ShouldBe(scenario.File.SyntheticCity!.GridKwPerHome!.Value);
+        notice.RootElement.GetProperty("expectedKwPerHome").GetArrayLength().ShouldBe(24);
+    }
+
+    [Theory]
+    [InlineData("reference")]
+    [InlineData("eventDriven")]
+    [Trait("Category", "Determinism")]
+    public async Task Power_cuts_survive_a_checkpoint(string engine)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("vpp-power-cuts-");
+        try
+        {
+            CancellationToken ct = TestContext.Current.CancellationToken;
+            CityRun run = Load("run", null);
+            await Advance(run, 400);
+            run.HomesOut.ShouldBeGreaterThan(0);
+            run.SaveCheckpoint(Path.Combine(directory.FullName, "cuts.bin"));
+            CityRun restored = Load("restored", "cuts.bin");
+            restored.HomesOut.ShouldBe(run.HomesOut);
+            await Advance(run, 3700);
+            await Advance(restored, 3700);
+            restored.HomesOut.ShouldBe(run.HomesOut);
+            restored.State.HomeNetKw.ToArray().ShouldBe(run.State.HomeNetKw.ToArray());
+            restored.State.HomeIndoorC.ToArray().ShouldBe(run.State.HomeIndoorC.ToArray());
+
+            CityRun Load(string name, string? restore)
+            {
+                string snapshots = restore is null ? "" : ""","snapshots":{"restorePath":"cuts.bin"}""";
+                string path = Path.Combine(directory.FullName, name + ".json");
+                File.WriteAllText(path, $$$"""
+                    {"startUtc":"2021-06-29T19:00:00Z","durationSeconds":7200,"engine":"{{{engine}}}","powerCuts":true,
+                    "syntheticCity":{"homeCount":12,"circuitCount":1,"transformersPerCircuit":4,"homesPerTransformer":3,"gridKwPerHome":0.3},
+                    "weather":{"outdoorC":40}{{{snapshots}}}}
+                    """);
+                return CityRun.LoadScenario(path, new PublishLag(new FakeTimeProvider()));
+            }
+
+            async Task Advance(CityRun city, int seconds)
+            {
+                for (int second = 0; second < seconds; second++)
+                {
+                    await city.StepAndPublishAsync((_, _) => Task.CompletedTask, null, null, ct);
+                }
+            }
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     private static DailyTemperatureInput Point(float hour, float outdoorC) => new() { Hour = hour, OutdoorC = outdoorC };
 
     private static string Rejected(string member)
@@ -160,7 +221,10 @@ public sealed class WorstCaseTests
         }
     }
 
-    private static ScenarioDefinition WorstCase()
+    private static ScenarioDefinition WorstCase() =>
+        ScenarioFile.Read(Path.Combine(Scenarios(), "worst-case.json")).Build(Scenarios());
+
+    private static string Scenarios()
     {
         DirectoryInfo? root = new(AppContext.BaseDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "SpokaneVpp.sln")))
@@ -168,7 +232,6 @@ public sealed class WorstCaseTests
             root = root.Parent;
         }
 
-        string scenarios = Path.Combine(root!.FullName, "scenarios");
-        return ScenarioFile.Read(Path.Combine(scenarios, "worst-case.json")).Build(scenarios);
+        return Path.Combine(root!.FullName, "scenarios");
     }
 }

@@ -19,8 +19,39 @@ public sealed class CapacityEventSettlementTests
         revenue.TotalUsd.ShouldBe(100m / 1000m * (600m / 86400m) * 300m);
         LedgerEntry penalty = entries.Single(e => e.Service == LedgerServices.CapacityPenalty);
         penalty.TotalUsd.ShouldBe(-0.7m);
+        penalty.CustomerShareUsd.ShouldBe(0, "the VPP answers for a shortfall, not the battery's owner");
         (entries.Sum(e => e.CustomerShareUsd) + entries.Sum(e => e.VppShareUsd))
             .ShouldBe(entries.Sum(e => e.TotalUsd));
+    }
+
+    [Fact]
+    public void Emergency_calls_pay_owners_for_delivery_and_charge_only_the_vpp_for_what_is_missing()
+    {
+        CapacitySettlementSettings settings = new(true, 300m, 0.01m, 80m);
+        // 100 kW for two hours is 200 kWh, and 150 arrive.
+        CompletedCapacityEvent call = new(3, 3600, 7200, [new(1, 1, 50, 100m), new(2, 2, 50, 50m), new(3, 3, 50, 0m)],
+            new("Emergency", 0, 100, 2m), 100);
+        IReadOnlyList<LedgerEntry> entries = CapacityEventSettlement.Calculate(call, settings);
+        entries.Single(entry => entry.DeviceId == 1).CustomerShareUsd.ShouldBe(200m);
+        entries.Single(entry => entry.DeviceId == 2).CustomerShareUsd.ShouldBe(100m);
+        entries.ShouldNotContain(entry => entry.DeviceId == 3);
+        LedgerEntry penalty = entries.Single(entry => entry.DeviceId == 0);
+        penalty.Service.ShouldBe("CapacityPenalty/Circuit3");
+        penalty.CustomerShareUsd.ShouldBe(0);
+        // $300 a day for a year over 30 hours is $3,650 for each MWh missed.
+        penalty.VppShareUsd.ShouldBe(-50m * 3.65m, 0.000001m);
+
+        CompletedCapacityEvent met = call with { Devices = [new(1, 1, 50, 200m)] };
+        CapacityEventSettlement.Calculate(met, settings).ShouldHaveSingleItem().TotalUsd.ShouldBe(400m);
+    }
+
+    [Fact]
+    public void Access_fees_pay_every_owner_the_same_and_leave_the_vpp_the_rest_of_the_standby_payment()
+    {
+        CompletedCapacityEvent day = new(1, 0, 86_400, [new(1, 1, 5, 0m), new(2, 2, 10, 0m)], new("Access", 0, 0, 1.5m));
+        IReadOnlyList<LedgerEntry> entries = CapacityEventSettlement.Calculate(day, new(true, 300m, 0.01m, 80m));
+        entries.Select(entry => entry.CustomerShareUsd).ShouldBe([1.5m, 1.5m]);
+        entries.Select(entry => entry.TotalUsd).ShouldBe([1.5m, 3m]);
     }
 
     [Theory]

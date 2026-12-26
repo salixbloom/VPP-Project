@@ -80,8 +80,17 @@ internal static class CityStatus
 
     /// <summary>Things that will go wrong unless someone acts. Nothing is wrong yet.</summary>
     public static IReadOnlyList<string> Cautions(CityState city, SimClock clock) =>
-        [.. VppCalls.Ordered(city.Events).Where(call => TooLittleFor(city, call) is not null)
+        [.. city.Events?.GridAlert is { } alert ? new[] { $"Grid alert: {alert}" } : [],
+            .. VppCalls.Ordered(city.Events).Where(call => TooLittleFor(city, call) is not null)
             .Select(call => $"Shortfall likely: circuit {call.CircuitId}, {clock.At(call.TriggerSimTimeSeconds)}")];
+
+    /// <summary>What the VPP is doing while no call is running.</summary>
+    public static string BetweenCalls(PowerMixDto? mix) => mix?.Kinds.FirstOrDefault(row => row.Kind == "Battery") switch
+    {
+        { VppDrawKw: > 0 and double kw } => $"charging {kw.ToString("N0", CultureInfo.InvariantCulture)} kW",
+        { Held: > 0 } => "holding charge",
+        _ => "standby",
+    };
 
     public static IReadOnlyList<string> Problems(CityState city, SimControlStatusDto? control, bool controlSilent)
     {
@@ -99,6 +108,11 @@ internal static class CityStatus
         else if (city.Stalled && !controlSilent && city.Silent.Count == 0 && control is { Paused: false, Completed: false })
         {
             problems.Add("Readings: stopped");
+        }
+
+        if (control is { HomesWithoutPower: > 0 and int dark })
+        {
+            problems.Add($"Homes without power: {dark.ToString("N0", CultureInfo.InvariantCulture)}");
         }
 
         if (city.Mix is { } mix)

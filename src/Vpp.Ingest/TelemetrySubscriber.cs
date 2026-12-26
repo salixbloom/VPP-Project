@@ -68,6 +68,7 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
     private readonly IngestReadiness? _readiness;
     private readonly IngestProgressTracker? _progress;
     private readonly ReadingSelector? _selector;
+    private readonly BatteryCallMeter? _callMeter;
     private readonly GapDetector _gapDetector = new();
 
     // Set once at the top of ExecuteAsync. MqttApplicationMessageReceivedEventArgs carries no
@@ -82,7 +83,7 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
         IngestState state,
         IngestChannel<DeviceReadingRow> channel,
         FleetState fleetState, IngestReadiness? readiness = null,
-        IngestProgressTracker? progress = null, ReadingSelector? selector = null)
+        IngestProgressTracker? progress = null, ReadingSelector? selector = null, BatteryCallMeter? callMeter = null)
     {
         _logger = logger;
         _config = config;
@@ -92,6 +93,7 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
         _readiness = readiness;
         _progress = progress;
         _selector = selector;
+        _callMeter = callMeter;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -205,6 +207,7 @@ internal sealed partial class TelemetrySubscriber : BackgroundService
             // Live, in-memory and immediate - unlike the channel write below, this never waits on
             // backpressure, since decision 0054's fleet state is meant to reflect "right now."
             _fleetState.Record(reading);
+            _callMeter?.Observe(reading.DeviceId, reading.SimTimeSeconds, reading.PowerKw);
             if (_selector?.ShouldStore(reading, circuitId) == false)
             {
                 continue;

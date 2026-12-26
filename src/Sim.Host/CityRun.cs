@@ -43,19 +43,22 @@ internal sealed partial class CityRun
     private byte[]? _worldIdentity;
     private int _next;
     private int _nextScriptedCommand;
+    private readonly PowerCuts? _cuts;
 
     internal CityRun(ReferenceEngine engine, DeviceCommunications communications, PublishLag lag,
-        GridMonitor? grid = null, ScenarioDefinition? scenario = null)
+        GridMonitor? grid = null, ScenarioDefinition? scenario = null, PowerCuts? cuts = null)
         : this(engine.State, () => engine.Step(), ScenarioEngine.Reference, communications, lag, grid, scenario)
     {
+        _cuts = cuts;
     }
 
     internal CityRun(EventDrivenEngine engine, DeviceCommunications communications, PublishLag lag,
-        GridMonitor? grid, ScenarioDefinition? scenario = null)
+        GridMonitor? grid, ScenarioDefinition? scenario = null, PowerCuts? cuts = null)
         : this(engine.State, () => engine.AdvanceTo(engine.State.SimTimeSeconds + 1),
             ScenarioEngine.EventDriven, communications, lag, grid, scenario)
     {
         _eventEngine = engine;
+        _cuts = cuts;
     }
 
     private CityRun(SimState state, Action step, ScenarioEngine engine, DeviceCommunications communications,
@@ -102,6 +105,9 @@ internal sealed partial class CityRun
 
     internal Sky? Sky => _interactiveWeather?.Sky;
 
+    /// <summary>Homes without power now.</summary>
+    internal int HomesOut => _cuts?.HomesOut ?? 0;
+
     internal void ChangeSky(SkyKind kind) => _interactiveWeather?.ChangeSky(new SkyChange(State.SimTimeSeconds, kind));
 
     internal LiveWeatherStatus WeatherStatus()
@@ -141,6 +147,7 @@ internal sealed partial class CityRun
         SimState state = new(scenario.City, scenario.File.InitialBatterySocFraction);
         DeviceCommunications link = new(state, scenario.File.Seed);
         GridMonitor? grid = scenario.Ratings is { } ratings ? new GridMonitor(ratings) : null;
+        PowerCuts? cuts = scenario.File.PowerCuts ? new PowerCuts(scenario.City, scenario.Ratings!.Circuits) : null;
         InteractiveWeather weather = new(scenario.BuildWeather(), scenario.BuildSky());
         GridBroadcasts? broadcasts = scenario.BuildGridBroadcasts();
         CityRun run;
@@ -149,16 +156,16 @@ internal sealed partial class CityRun
             EventDrivenEngine engine = new(state, seed: scenario.File.Seed, utcOffsetSeconds: scenario.ScheduleOffsetSeconds,
                 communications: link, gridObserver: grid, weather: weather, epochDayUtc: scenario.Epoch.DayOfWeek,
                 broadcasts: broadcasts, relaxHeatingInWarmWeather: scenario.IsGeneratedCity,
-                solarPanelsHeat: scenario.File.SolarPanelsHeat);
-            run = new CityRun(engine, link, lag, grid, scenario);
+                solarPanelsHeat: scenario.File.SolarPanelsHeat, powerCuts: cuts);
+            run = new CityRun(engine, link, lag, grid, scenario, cuts);
         }
         else
         {
             ReferenceEngine engine = new(state, seed: scenario.File.Seed, utcOffsetSeconds: scenario.ScheduleOffsetSeconds,
                 communications: link, gridObserver: grid, weather: weather, epochDayUtc: scenario.Epoch.DayOfWeek,
                 broadcasts: broadcasts, relaxHeatingInWarmWeather: scenario.IsGeneratedCity,
-                solarPanelsHeat: scenario.File.SolarPanelsHeat);
-            run = new CityRun(engine, link, lag, grid, scenario);
+                solarPanelsHeat: scenario.File.SolarPanelsHeat, powerCuts: cuts);
+            run = new CityRun(engine, link, lag, grid, scenario, cuts);
         }
 
         run._interactiveWeather = weather;
@@ -391,7 +398,8 @@ internal sealed partial class CityRun
 
         foreach (GridTransition change in _grid.Transitions)
         {
-            _outbox.Add(new Publication(Topics.Constraints(change.CircuitId), RatedGridRun.CreateConstraint(change)));
+            _outbox.Add(new Publication(Topics.Constraints(change.CircuitId), RatedGridRun.CreateConstraint(change,
+                State.CircuitNetKw[(int)change.CircuitId - 1])));
         }
     }
 

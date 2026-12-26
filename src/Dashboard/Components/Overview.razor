@@ -26,7 +26,7 @@
             <div>
                 <span>Earned this run</span>
                 <strong>@(City.Earnings is { } earned ? Usd(earned.NetUsd) : "—")</strong>
-                <span>@(City.Earnings is { } split ? $"Customers: {Usd(split.CustomerUsd)} · Calls paid: {split.SettledEvents}" : "Payments: off")</span>
+                <span>@(City.Earnings is { } split ? $"Customers: {Usd(split.CustomerUsd)} · Calls paid: {split.CallsPaid}" : "Payments: off")</span>
             </div>
         </div>
     </div>

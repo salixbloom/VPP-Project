@@ -90,6 +90,24 @@ internal sealed partial class ClosedLoopDriver
         }
     }
 
+    /// <summary>Lists a call that <see cref="GridReliefService"/> makes itself.</summary>
+    internal void AddEmergency(DispatchScheduleEntry entry)
+    {
+        lock (_gate)
+        {
+            _started.Add(entry);
+            _entries.Add(entry);
+        }
+    }
+
+    internal void RecordEmergency(ClosedLoopFiring firing)
+    {
+        lock (_gate)
+        {
+            _history.Add(firing);
+        }
+    }
+
     public IReadOnlyList<ClosedLoopFiring> History
     {
         get
