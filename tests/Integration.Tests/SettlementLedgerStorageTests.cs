@@ -21,32 +21,11 @@ public sealed class SettlementLedgerStorageTests
 
     public SettlementLedgerStorageTests(TimescaleContainer db) => _db = db;
 
-    private async Task<NpgsqlDataSource> CreateIsolatedSchemaAsync(string schemaName, CancellationToken ct)
-    {
-        NpgsqlDataSourceBuilder builder = new(_db.ConnectionString)
-        {
-            ConnectionStringBuilder = { SearchPath = $"{schemaName},public" },
-        };
-        NpgsqlDataSource dataSource = builder.Build();
-
-        await using NpgsqlConnection admin = new(_db.ConnectionString);
-        await admin.OpenAsync(ct);
-
-#pragma warning disable CA2100 // schemaName is always a fixed literal below, never external input.
-        await using (NpgsqlCommand create = new($"CREATE SCHEMA IF NOT EXISTS \"{schemaName}\";", admin))
-#pragma warning restore CA2100
-        {
-            await create.ExecuteNonQueryAsync(ct);
-        }
-
-        return dataSource;
-    }
-
     [Fact]
     public async Task EnsureCreatedAsync_creates_the_ledger_table_and_is_idempotent()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
-        await using NpgsqlDataSource dataSource = await CreateIsolatedSchemaAsync("ledger_schema_creation", ct);
+        await using NpgsqlDataSource dataSource = await IsolatedSchema.CreateAsync(_db, "ledger_schema_creation", ct);
 
         await LedgerSchema.EnsureCreatedAsync(dataSource, ct);
         await LedgerSchema.EnsureCreatedAsync(dataSource, ct); // idempotent: must not throw
@@ -64,7 +43,7 @@ public sealed class SettlementLedgerStorageTests
     public async Task Appending_the_same_entry_twice_writes_only_one_row()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
-        await using NpgsqlDataSource dataSource = await CreateIsolatedSchemaAsync("ledger_dedup", ct);
+        await using NpgsqlDataSource dataSource = await IsolatedSchema.CreateAsync(_db, "ledger_dedup", ct);
         await LedgerSchema.EnsureCreatedAsync(dataSource, ct);
         TimescaleSettlementLedger ledger = new(dataSource);
 
@@ -83,7 +62,7 @@ public sealed class SettlementLedgerStorageTests
     public async Task Retrying_an_event_batch_keeps_the_revenue_and_penalty_once()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
-        await using NpgsqlDataSource dataSource = await CreateIsolatedSchemaAsync("ledger_event_batch", ct);
+        await using NpgsqlDataSource dataSource = await IsolatedSchema.CreateAsync(_db, "ledger_event_batch", ct);
         await LedgerSchema.EnsureCreatedAsync(dataSource, ct);
         LedgerEntry[] batch =
         [
@@ -108,7 +87,7 @@ public sealed class SettlementLedgerStorageTests
     public async Task A_restart_mid_interval_leaves_no_duplicate_or_missing_entries()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
-        await using NpgsqlDataSource dataSource = await CreateIsolatedSchemaAsync("ledger_restart", ct);
+        await using NpgsqlDataSource dataSource = await IsolatedSchema.CreateAsync(_db, "ledger_restart", ct);
         await LedgerSchema.EnsureCreatedAsync(dataSource, ct);
 
         LedgerEntry entry = new(3, LedgerServices.Reserves, 7200, 3600, 35.00m, 15.00m);
@@ -139,7 +118,7 @@ public sealed class SettlementLedgerStorageTests
     public async Task Different_services_for_the_same_device_and_interval_are_both_kept()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
-        await using NpgsqlDataSource dataSource = await CreateIsolatedSchemaAsync("ledger_distinct_services", ct);
+        await using NpgsqlDataSource dataSource = await IsolatedSchema.CreateAsync(_db, "ledger_distinct_services", ct);
         await LedgerSchema.EnsureCreatedAsync(dataSource, ct);
         TimescaleSettlementLedger ledger = new(dataSource);
 

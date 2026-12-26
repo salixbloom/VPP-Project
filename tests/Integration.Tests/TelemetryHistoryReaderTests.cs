@@ -17,32 +17,11 @@ public sealed class TelemetryHistoryReaderTests
 
     public TelemetryHistoryReaderTests(TimescaleContainer db) => _db = db;
 
-    private async Task<NpgsqlDataSource> CreateIsolatedSchemaAsync(string schemaName, CancellationToken ct)
-    {
-        NpgsqlDataSourceBuilder builder = new(_db.ConnectionString)
-        {
-            ConnectionStringBuilder = { SearchPath = $"{schemaName},public" },
-        };
-        NpgsqlDataSource dataSource = builder.Build();
-
-        await using NpgsqlConnection admin = new(_db.ConnectionString);
-        await admin.OpenAsync(ct);
-
-#pragma warning disable CA2100 // schemaName is always a fixed literal below, never external input.
-        await using (NpgsqlCommand create = new($"CREATE SCHEMA IF NOT EXISTS \"{schemaName}\";", admin))
-#pragma warning restore CA2100
-        {
-            await create.ExecuteNonQueryAsync(ct);
-        }
-
-        return dataSource;
-    }
-
     [Fact]
     public async Task Reads_back_only_the_readings_within_the_requested_window()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
-        await using NpgsqlDataSource dataSource = await CreateIsolatedSchemaAsync("history_reader_window", ct);
+        await using NpgsqlDataSource dataSource = await IsolatedSchema.CreateAsync(_db, "history_reader_window", ct);
         await TimescaleSchema.EnsureCreatedAsync(dataSource, ct);
         TimescaleTelemetryStore store = new(dataSource);
 
@@ -64,7 +43,7 @@ public sealed class TelemetryHistoryReaderTests
     public async Task Returns_rows_ordered_by_sim_time_regardless_of_write_order()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
-        await using NpgsqlDataSource dataSource = await CreateIsolatedSchemaAsync("history_reader_order", ct);
+        await using NpgsqlDataSource dataSource = await IsolatedSchema.CreateAsync(_db, "history_reader_order", ct);
         await TimescaleSchema.EnsureCreatedAsync(dataSource, ct);
         TimescaleTelemetryStore store = new(dataSource);
 
@@ -86,7 +65,7 @@ public sealed class TelemetryHistoryReaderTests
     public async Task An_empty_window_returns_no_rows_rather_than_erroring()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
-        await using NpgsqlDataSource dataSource = await CreateIsolatedSchemaAsync("history_reader_empty", ct);
+        await using NpgsqlDataSource dataSource = await IsolatedSchema.CreateAsync(_db, "history_reader_empty", ct);
         await TimescaleSchema.EnsureCreatedAsync(dataSource, ct);
 
         TimescaleTelemetryHistoryReader reader = new(dataSource);

@@ -94,8 +94,8 @@ public sealed class SimControlIntegrationTests : IClassFixture<MosquittoContaine
         {
             await publisher.StartAsync(ct);
 
-            TelemetryBatch first = await batches.Reader.ReadAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
-            TelemetryBatch second = await batches.Reader.ReadAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
+            TelemetryBatch first = await batches.Reader.ReadAsync(ct).AsTask().WaitAsync(Eventually.Limit, ct);
+            TelemetryBatch second = await batches.Reader.ReadAsync(ct).AsTask().WaitAsync(Eventually.Limit, ct);
             second.Sequence.ShouldBe(first.Sequence + 1);
 
             // Pause immediately after observing the second batch - well inside the interval before
@@ -111,7 +111,7 @@ public sealed class SimControlIntegrationTests : IClassFixture<MosquittoContaine
 
             control.Resume();
 
-            TelemetryBatch third = await batches.Reader.ReadAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
+            TelemetryBatch third = await batches.Reader.ReadAsync(ct).AsTask().WaitAsync(Eventually.Limit, ct);
             third.Sequence.ShouldBe(second.Sequence + 1, "nothing should have been computed while paused");
             third.SimTimeSeconds.ShouldBe(second.SimTimeSeconds + IntervalSeconds, "sim time must resume exactly where pausing left it");
         }
@@ -139,7 +139,7 @@ public sealed class SimControlIntegrationTests : IClassFixture<MosquittoContaine
         {
             await publisher.StartAsync(ct);
 
-            TelemetryBatch beforeOutage = await batches.Reader.ReadAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
+            TelemetryBatch beforeOutage = await batches.Reader.ReadAsync(ct).AsTask().WaitAsync(Eventually.Limit, ct);
 
             control.StartCommsOutage();
 
@@ -149,7 +149,7 @@ public sealed class SimControlIntegrationTests : IClassFixture<MosquittoContaine
 
             control.EndCommsOutage();
 
-            TelemetryBatch afterOutage = await batches.Reader.ReadAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
+            TelemetryBatch afterOutage = await batches.Reader.ReadAsync(ct).AsTask().WaitAsync(Eventually.Limit, ct);
 
             // Unlike a pause, sim time and the sequence counter kept advancing while nothing was
             // published - the batch delivered once comms resume arrives already several steps

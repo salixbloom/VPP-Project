@@ -140,7 +140,7 @@ public sealed class DispatchIntegrationTests
             await devicePublisher.PublishAsync(
                 new MqttApplicationMessageBuilder().WithTopic(Topics.Acks(7)).WithPayload(ackPayload).Build(), ct);
 
-            await WaitUntilAsync(() => history.IsKnownOptedOut(42), TimeSpan.FromSeconds(30));
+            await Eventually.UntilAsync(() => history.IsKnownOptedOut(42));
             history.FindAcknowledgement(issuedCommandId).ShouldBe(
                 new CommandAcknowledgement(42, DispatchResult.RejectedOccupantOverride, 0));
 
@@ -233,20 +233,6 @@ public sealed class DispatchIntegrationTests
         finally
         {
             await publisherService.StopAsync(CancellationToken.None);
-        }
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
-    {
-        using CancellationTokenSource deadline = new(timeout);
-        while (!condition())
-        {
-            if (deadline.IsCancellationRequested)
-            {
-                throw new TimeoutException($"Condition not met within {timeout}.");
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(100), CancellationToken.None);
         }
     }
 }

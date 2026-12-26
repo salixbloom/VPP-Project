@@ -82,7 +82,7 @@ public sealed class IngestPipelineTests
         {
             // StartAsync returns before the subscriptions exist, and a message published before
             // then is not retained: it would be lost and the test would wait for it in vain.
-            await WaitUntilAsync(() => Task.FromResult(readiness.SubscriptionCount == 2), TimeSpan.FromSeconds(20));
+            await Eventually.UntilAsync(() => Task.FromResult(readiness.SubscriptionCount == 2));
 
             using IMqttClient publisher = new MqttClientFactory().CreateMqttClient();
             await publisher.ConnectAsync(
@@ -159,26 +159,24 @@ public sealed class IngestPipelineTests
                     .Build(),
                 ct);
 
-            await WaitUntilAsync(
-                () => Task.FromResult(fleet.Snapshot(55, 121) is { LastPowerKw: 4.5f }), TimeSpan.FromSeconds(20));
+            await Eventually.UntilAsync(
+                () => Task.FromResult(fleet.Snapshot(55, 121) is { LastPowerKw: 4.5f }));
 
-            await WaitUntilAsync(
+            await Eventually.UntilAsync(
                 async () =>
                 {
                     await using NpgsqlConnection connection = await dataSource.OpenConnectionAsync(ct);
                     await using NpgsqlCommand count = new("SELECT count(*) FROM device_readings;", connection);
                     return (long)(await count.ExecuteScalarAsync(ct))! == 1L;
-                },
-                TimeSpan.FromSeconds(20));
+                });
 
-            await WaitUntilAsync(
+            await Eventually.UntilAsync(
                 async () =>
                 {
                     await using NpgsqlConnection connection = await dataSource.OpenConnectionAsync(ct);
                     await using NpgsqlCommand count = new("SELECT count(*) FROM meter_intervals;", connection);
                     return (long)(await count.ExecuteScalarAsync(ct))! == 1L;
-                },
-                TimeSpan.FromSeconds(20));
+                });
 
             await using (NpgsqlConnection verifyReadings = await dataSource.OpenConnectionAsync(ct))
             {
@@ -208,20 +206,6 @@ public sealed class IngestPipelineTests
             {
                 await service.StopAsync(CancellationToken.None);
             }
-        }
-    }
-
-    private static async Task WaitUntilAsync(Func<Task<bool>> condition, TimeSpan timeout)
-    {
-        using CancellationTokenSource deadline = new(timeout);
-        while (!await condition())
-        {
-            if (deadline.IsCancellationRequested)
-            {
-                throw new TimeoutException($"Condition not met within {timeout}.");
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(100), CancellationToken.None);
         }
     }
 }
