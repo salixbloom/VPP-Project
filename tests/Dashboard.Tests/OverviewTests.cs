@@ -194,6 +194,8 @@ public sealed class OverviewTests : Bunit.BunitContext
         figures.ShouldContain("Peak: 500 kW at 7:13 AM");
         figures.ShouldContain("$12.50");
         view.FindAll(".day-chart .band").Count.ShouldBe(4);
+        view.Find(".day-chart h2").TextContent.ShouldContain("(kW)");
+        view.FindAll(".day-chart .tick").ShouldContain(label => label.TextContent == "Sky");
         view.FindAll(".day-chart rect.call.active").Count.ShouldBe(1);
     }
 

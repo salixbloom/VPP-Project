@@ -25,7 +25,7 @@ else
     </div>
     int devices = Mix.Kinds.Sum(row => row.Devices);
     int missing = devices - Mix.Kinds.Sum(row => row.Reporting);
-    <div class="readouts">
+    <div class="readouts centered">
         @if (grid < 0)
         {
             <Readout Label="Sent to grid">@PowerGauge.Number(-grid) kW</Readout>
