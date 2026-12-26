@@ -29,6 +29,12 @@ through their daily cycles. Start one with `./scripts/run-dashboard-test.ps1 -Da
 `-Day Winter`. The VPP makes hour-long calls from 07:00 to 09:00 and 17:00 to 21:00. They run at 60x
 if the machine and the VPP can keep up ([decision 0083](decisions/0083-pacing-and-backlog.md)).
 
+`scenarios/worst-case.json` is Spokane's record hot day, from midnight to midnight: 77 °F (25 °C) at the start,
+100 °F at noon, 111 °F (43.9 °C) at 16:00 and 87 °F at the end, under a clear sky with up to 900 W/m². The grid
+can supply 5 kW per home, and solar panels heat up and lose up to 28% of their output
+([decision 0095](decisions/0095-panel-heat-and-the-worst-case-day.md)). Start it with
+`./scripts/run-dashboard-test.ps1 -Day WorstCase`. The VPP makes hour-long calls from 16:00 to 22:00.
+
 Use UTF-8 JSON with the field names shown below. Relative paths are relative to the scenario file.
 This example creates a synthetic city with an enrolled battery at every home.
 
@@ -90,6 +96,10 @@ This example creates a synthetic city with an enrolled battery at every home.
 - For a repeating day instead, use weather.daily, for example
   {"lowC":15,"highC":33,"peakIrradianceWPerM2":900,"sunriseHour":5,"sunsetHour":20.75}. It is
   coolest at 05:00 local time and hottest at 16:00, and accepts the same overrides.
+  For another shape, replace lowC and highC with temperatures, a list from hour 0 to hour 24 such as
+  [{"hour":0,"outdoorC":25},{"hour":16,"outdoorC":44},{"hour":24,"outdoorC":30}].
+- Set solarPanelsHeat to true to have solar panels heat up in the sun and lose output. It is off by default.
+- Set syntheticCity.gridKwPerHome to limit the grid to that many kW per home. It cannot be combined with gridPath.
 - To add clouds, use weather.sky, for example
   [{"atSeconds":0,"kind":"clear"},{"atSeconds":21600,"kind":"brokenCloud"}]. Kinds, as a share of the
   irradiance above: clear (100%), thinCloud (85-95%, steady), brokenCloud (0-100%, differing from home

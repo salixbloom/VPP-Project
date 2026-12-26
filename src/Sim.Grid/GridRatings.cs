@@ -35,6 +35,29 @@ public sealed class GridRatings
     /// <summary>Substation nameplate kW.</summary>
     public ReadOnlySpan<float> Substations => _substations;
 
+    /// <summary>Rates every asset at the same power per home it serves, so the whole city gets that much per home.</summary>
+    /// <param name="city">The city to rate.</param>
+    /// <param name="kwPerHome">Grid power available per home, kW.</param>
+    public static GridRatings PerHome(City city, float kwPerHome)
+    {
+        ArgumentNullException.ThrowIfNull(city);
+        float[] transformers = new float[city.TransformerCount];
+        float[] circuits = new float[city.CircuitCount];
+        float[] substations = new float[city.SubstationCount];
+        for (int transformer = 0; transformer < transformers.Length; transformer++)
+        {
+            int homes = city.TransformerRanges[transformer].Count;
+            int circuit = city.TransformerCircuitIndex[transformer];
+            transformers[transformer] = homes;
+            circuits[circuit] += homes;
+            substations[city.CircuitSubstationIndex[circuit]] += homes;
+        }
+
+        // An asset with no homes still needs a rating; nothing will load it.
+        static float[] Rate(float[] homes, float kw) => [.. homes.Select(count => Math.Max(1f, count) * kw)];
+        return new GridRatings(Rate(transformers, kwPerHome), Rate(circuits, kwPerHome), Rate(substations, kwPerHome));
+    }
+
     /// <summary>Loads the Phase 1.7 rating file and checks the IDs and topology against the city.</summary>
     /// <param name="city">The city described by the sidecar.</param>
     /// <param name="path">Path to the generated grid.csv.</param>

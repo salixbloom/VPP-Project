@@ -11,8 +11,8 @@ namespace Sim.Core.Devices;
 /// rather than an edge case.
 /// </param>
 /// <param name="SystemDerate">
-/// Combined loss factor for soiling, wiring, mismatch, inverter efficiency and temperature, in
-/// <c>(0, 1]</c>. The industry convention is around 0.8-0.85.
+/// Combined loss factor for soiling, wiring, mismatch and inverter efficiency, in <c>(0, 1]</c>.
+/// The industry convention is around 0.8-0.85. Panel heat is separate (<see cref="SolarPanelHeat"/>).
 /// </param>
 public sealed record SolarPvSpec(
     float DcCapacityKw,
@@ -92,6 +92,7 @@ public static class SolarPv
     /// Fraction of the array still producing, in <c>[0, 1]</c>: 1 is clear panels, 0 is fully
     /// covered.
     /// </param>
+    /// <param name="panelC">Panel temperature, °C. The default is the one ratings are quoted at.</param>
     /// <returns>Metered power and any clipping.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="spec"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">
@@ -101,7 +102,8 @@ public static class SolarPv
         SolarPvSpec spec,
         float planeOfArrayIrradianceWPerM2,
         float smokeFactor = 1.0f,
-        float snowCoverFactor = 1.0f)
+        float snowCoverFactor = 1.0f,
+        float panelC = SolarPanelHeat.RatedAtC)
     {
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentOutOfRangeException.ThrowIfNegative(planeOfArrayIrradianceWPerM2);
@@ -117,13 +119,11 @@ public static class SolarPv
         float effectiveIrradiance =
             planeOfArrayIrradianceWPerM2 * smokeFactor * snowCoverFactor;
 
-        // DC output scales linearly with irradiance against the standard-conditions rating. The
-        // temperature coefficient is inside SystemDerate rather than modelled separately: it needs
-        // cell temperature, which needs the weather model 1.8 owns, and a fixed derate is the
-        // honest placeholder rather than a guessed coefficient.
+        // DC output scales linearly with irradiance against the standard-conditions rating.
         float dcKw = spec.DcCapacityKw
             * (effectiveIrradiance / SolarPvSpec.StandardIrradianceWPerM2)
-            * spec.SystemDerate;
+            * spec.SystemDerate
+            * SolarPanelHeat.OutputFactor(panelC);
 
         float acKw = Math.Min(dcKw, spec.InverterAcRatingKw);
         float clippedKw = Math.Max(0.0f, dcKw - acKw);

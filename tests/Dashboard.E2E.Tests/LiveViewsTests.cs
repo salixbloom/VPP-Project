@@ -79,12 +79,24 @@ public sealed class LiveViewsTests(LiveViewsFixture fixture, BrowserFixture brow
             await Expect(map).ToHaveAttributeAsync("data-terrain", "ready", new() { Timeout = 60_000 });
             await Expect(map).ToHaveAttributeAsync("data-plots", "none");
             await Expect(page.Locator("#fleet-map-ground")).ToBeVisibleAsync();
+            // New readings redraw the homes every second, but the terrain only when the view moves: it is slow to draw.
+            int draws = await page.EvaluateAsync<int>("() => window.__fleetMapTerrainDrawsForTest()");
+            await page.WaitForFunctionAsync(
+                """
+                () => {
+                    const time = Number(document.getElementById("fleet-map-status").dataset.simTime);
+                    window.firstTime ??= time;
+                    return time > window.firstTime;
+                }
+                """, null, new() { Timeout = 60_000 });
+            (await page.EvaluateAsync<int>("() => window.__fleetMapTerrainDrawsForTest()")).ShouldBe(draws);
             for (int click = 0; click < 4; click++)
             {
                 await page.GetByRole(AriaRole.Button, new() { Name = "Zoom in", Exact = true }).ClickAsync();
             }
 
             await Expect(map).ToHaveAttributeAsync("data-plots", "ready", new() { Timeout = 60_000 });
+            (await page.EvaluateAsync<int>("() => window.__fleetMapTerrainDrawsForTest()")).ShouldBeGreaterThan(draws);
             await page.GetByRole(AriaRole.Button, new() { Name = "Reset map", Exact = true }).ClickAsync();
 
             await page.GetByRole(AriaRole.Tab, new() { Name = "Events", Exact = true }).ClickAsync();

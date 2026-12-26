@@ -91,6 +91,7 @@ contributor would otherwise have to reverse-engineer from config files.
 | [0092](0092-day-theme.md) | A day theme, chosen in Settings |
 | [0093](0093-label-and-value.md) | Status text is a label and a value, not a sentence |
 | [0094](0094-real-ground.md) | Draw real terrain and plot borders under homes on real plots |
+| [0095](0095-panel-heat-and-the-worst-case-day.md) | Heat solar panels in the sun, and add a worst-case day |
 
 ## Adding a record
 

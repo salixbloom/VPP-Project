@@ -42,6 +42,9 @@ internal sealed record ScenarioFile
     public ScenarioEngine Engine { get; init; } = ScenarioEngine.EventDriven;
     public GridSignalInput[] GridSignals { get; init; } = [];
     public float FrequencyGainKw { get; init; }
+
+    /// <summary>Whether solar panels heat up in the sun and lose output (decision 0095).</summary>
+    public bool SolarPanelsHeat { get; init; }
     public SnapshotInput? Snapshots { get; init; }
 
     internal static ScenarioFile Read(string path)
@@ -86,7 +89,8 @@ internal sealed record ScenarioFile
         }
 
         GridRatings? grid = gridPath is not null ? GridRatings.Load(city, gridPath)
-            : spokane is null ? null : new GridRatings(
+            : spokane is null ? SyntheticCity?.GridKwPerHome is { } kwPerHome ? GridRatings.PerHome(city, kwPerHome) : null
+            : new GridRatings(
                 spokane.Grid.Transformers.Select(item => (float)item.RatingKw).ToArray(),
                 spokane.Grid.Circuits.Select(item => (float)item.RatingKw).ToArray(),
                 spokane.Grid.Substations.Select(item => (float)item.RatingKw).ToArray());
@@ -179,6 +183,11 @@ internal sealed record ScenarioFile
             throw new InvalidDataException($"syntheticCity.placement needs at least one home per circuit, at most {HomePlacement.ParcelCount} homes, and no transformersPerCircuit, which follows from where the homes are.");
         }
 
+        if (SyntheticCity?.GridKwPerHome is { } kwPerHome && (!float.IsFinite(kwPerHome) || kwPerHome <= 0 || GridPath is not null))
+        {
+            throw new InvalidDataException("syntheticCity.gridKwPerHome must be positive and finite, and cannot be combined with gridPath.");
+        }
+
         if (SpokaneCity is { } spokane && (string.IsNullOrWhiteSpace(spokane.DataDirectory) || spokane.Adoption?.HeatPump is not null))
         {
             throw new InvalidDataException("spokaneCity requires dataDirectory. Its heat-pump adoption comes from the housing data.");
@@ -201,7 +210,7 @@ internal sealed record ScenarioFile
         if (Weather.Daily is { } daily && (!daily.IsValid || Weather.HistoricalDirectory is not null
             || Weather.OutdoorC.HasValue || Weather.IrradianceWPerM2.HasValue))
         {
-            throw new InvalidDataException("weather.daily requires finite lowC no greater than highC, nonnegative peakIrradianceWPerM2, sunriseHour before sunsetHour within the day, and no other baseline weather.");
+            throw new InvalidDataException("weather.daily requires either finite lowC no greater than highC, or temperatures with finite outdoorC at rising hours from 0 to 24. It also requires nonnegative peakIrradianceWPerM2, sunriseHour before sunsetHour within the day, and no other baseline weather.");
         }
 
         if (Weather.Sky is null || Weather.Sky.Any(change => change is null || change.AtSeconds < 0 || change.AtSeconds >= DurationSeconds)
@@ -304,6 +313,9 @@ internal sealed record SyntheticCityInput
 
     public HomePlacementKind Placement { get; init; }
 
+    /// <summary>The most power the grid can supply, per home. Null leaves the grid unrated.</summary>
+    public float? GridKwPerHome { get; init; }
+
     internal HomePlacement? Place(ulong seed) => Placement == HomePlacementKind.SpokaneParcels
         ? HomePlacement.Create(HomeCount, CircuitCount, HomesPerTransformer, seed)
         : null;
@@ -368,18 +380,35 @@ internal sealed record WeatherInput(
     public SkyChange[] Sky { get; init; } = [];
 }
 
-/// <summary>A repeating day: coolest at 05:00 local, hottest at 16:00, with sun between sunrise and sunset.</summary>
+/// <summary>
+/// A repeating day with sun between sunrise and sunset. It is coolest at 05:00 local and hottest at 16:00, or
+/// passes through the given temperatures.
+/// </summary>
 internal sealed record DailyWeatherInput
 {
-    public required float LowC { get; init; }
-    public required float HighC { get; init; }
+    public float? LowC { get; init; }
+    public float? HighC { get; init; }
+    public DailyTemperatureInput[] Temperatures { get; init; } = [];
     public float PeakIrradianceWPerM2 { get; init; }
     public float SunriseHour { get; init; } = 6;
     public float SunsetHour { get; init; } = 18;
 
-    internal bool IsValid => float.IsFinite(LowC) && float.IsFinite(HighC) && LowC <= HighC
-        && float.IsFinite(PeakIrradianceWPerM2) && PeakIrradianceWPerM2 >= 0
+    private bool HasValidTemperatures => Temperatures is { Length: > 0 } points
+        ? LowC is null && HighC is null && points.All(point => point is not null && float.IsFinite(point.OutdoorC))
+            && points[0].Hour == 0 && points[^1].Hour == 24
+            && points.Zip(points.Skip(1)).All(pair => pair.First.Hour < pair.Second.Hour)
+        : Temperatures is not null && LowC is { } low && HighC is { } high
+            && float.IsFinite(low) && float.IsFinite(high) && low <= high;
+
+    internal bool IsValid => HasValidTemperatures && float.IsFinite(PeakIrradianceWPerM2) && PeakIrradianceWPerM2 >= 0
         && SunriseHour >= 0 && SunriseHour < SunsetHour && SunsetHour <= 24;
+}
+
+/// <summary>The temperature at one local hour, 0 to 24.</summary>
+internal sealed record DailyTemperatureInput
+{
+    public required float Hour { get; init; }
+    public required float OutdoorC { get; init; }
 }
 
 internal sealed record WeatherOverride
@@ -401,6 +430,8 @@ internal sealed class DailyWeather(DailyWeatherInput input, long epochLocalSecon
     private const double CoolestHour = 5;
     private const double HottestHour = 16;
 
+    private readonly double[] _slopes = Slopes(input.Temperatures);
+
     internal DailyWeatherInput Input => input;
 
     public WeatherSample Sample(long simTimeSeconds)
@@ -408,14 +439,67 @@ internal sealed class DailyWeather(DailyWeatherInput input, long epochLocalSecon
         // Held for a minute at a time, so homes are not re-forecast every second for no visible change.
         long minute = ((epochLocalSeconds + simTimeSeconds) % 86_400 + 86_400) % 86_400 / 60;
         double hour = minute / 60.0;
-        double warmth = hour >= CoolestHour && hour < HottestHour
-            ? (hour - CoolestHour) / (HottestHour - CoolestHour)
-            : 1 - (((hour - HottestHour + 24) % 24) / (24 - HottestHour + CoolestHour));
         double sun = hour > input.SunriseHour && hour < input.SunsetHour
             ? Math.Sin(Math.PI * (hour - input.SunriseHour) / (input.SunsetHour - input.SunriseHour))
             : 0;
-        return new WeatherSample(
-            (float)(input.LowC + ((input.HighC - input.LowC) * (1 - Math.Cos(Math.PI * warmth)) / 2)),
-            (float)(input.PeakIrradianceWPerM2 * sun));
+        return new WeatherSample((float)(input.Temperatures.Length > 0
+            ? TemperatureThroughPoints(hour, simTimeSeconds)
+            : TemperatureBetweenExtremes(hour)), (float)(input.PeakIrradianceWPerM2 * sun));
+    }
+
+    private double TemperatureBetweenExtremes(double hour)
+    {
+        float low = input.LowC!.Value;
+        double warmth = hour >= CoolestHour && hour < HottestHour
+            ? (hour - CoolestHour) / (HottestHour - CoolestHour)
+            : 1 - (((hour - HottestHour + 24) % 24) / (24 - HottestHour + CoolestHour));
+        return low + ((input.HighC!.Value - low) * (1 - Math.Cos(Math.PI * warmth)) / 2);
+    }
+
+    private double TemperatureThroughPoints(double hour, long simTimeSeconds)
+    {
+        DailyTemperatureInput[] points = input.Temperatures;
+        // A day that ends at another temperature than it began cannot repeat without a jump, so it holds instead.
+        long firstDay = epochLocalSeconds / 86_400;
+        if (points[0].OutdoorC != points[^1].OutdoorC && (epochLocalSeconds + simTimeSeconds) / 86_400 > firstDay)
+        {
+            return points[^1].OutdoorC;
+        }
+
+        int next = 1;
+        while (points[next].Hour < hour)
+        {
+            next++;
+        }
+
+        // A cubic between each pair of points that never overshoots them (Fritsch and Carlson).
+        (DailyTemperatureInput from, DailyTemperatureInput to) = (points[next - 1], points[next]);
+        double span = to.Hour - from.Hour;
+        double t = (hour - from.Hour) / span;
+        double back = 1 - t;
+        return (from.OutdoorC * (1 + (2 * t)) * back * back) + (to.OutdoorC * (3 - (2 * t)) * t * t)
+            + (span * t * back * ((_slopes[next - 1] * back) - (_slopes[next] * t)));
+    }
+
+    private static double[] Slopes(DailyTemperatureInput[] points)
+    {
+        if (points.Length == 0)
+        {
+            return [];
+        }
+
+        double[] between = [.. points.Zip(points.Skip(1), (from, to) =>
+            ((double)to.OutdoorC - from.OutdoorC) / (to.Hour - from.Hour))];
+        double[] slopes = new double[points.Length];
+        slopes[0] = between[0];
+        slopes[^1] = between[^1];
+        for (int point = 1; point < between.Length; point++)
+        {
+            // Level at a peak or a trough, and otherwise the harmonic mean, which cannot overshoot.
+            (double before, double after) = (between[point - 1], between[point]);
+            slopes[point] = before * after <= 0 ? 0 : 2 * before * after / (before + after);
+        }
+
+        return slopes;
     }
 }

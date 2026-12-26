@@ -66,6 +66,11 @@ let cloudsWanted = true;
 // Real terrain and plot borders, only under homes that stand on real plots.
 let terrainTexture = null;
 let terrainState = "none"; // then "loading", and "ready" or "failed"
+let terrainProgram = null;
+let terrainView = null; // the terrain as last drawn
+let terrainViewKey = "";
+let terrainDraws = 0;
+let terrainFramebuffer = null;
 let plotProgram = null;
 let plotLines = null;
 let plotState = "none";
@@ -245,24 +250,12 @@ const SMOOTH_SKY_FRAGMENT_SHADER = `#version 300 es
   }
 `;
 
-const GROUND_FRAGMENT_SHADER = `#version 300 es
+// Drawing height lines is slow without a graphics card, so each view of them is drawn once into a texture.
+// Red is how lit the slope is, with 0.5 as flat. Green is how strong a height line is. Blue is water.
+const TERRAIN_FRAGMENT_SHADER = `#version 300 es
   precision highp float;
-  uniform sampler2D u_before;
-  uniform sampler2D u_after;
-  uniform vec2 u_light;
-  uniform float u_fade;
-  uniform vec3 u_groundNight;
-  uniform vec3 u_groundNoon;
-  uniform vec3 u_cloudNight;
-  uniform vec3 u_cloudNoon;
-  uniform float u_relief;
   uniform highp sampler2D u_terrain; // red and blue are the height, coarse and fine; green is water
-  uniform float u_hills;
   uniform float u_zoom;
-  uniform vec3 u_contour;
-  uniform vec3 u_waterNight;
-  uniform vec3 u_waterNoon;
-  uniform float u_cloudiness;
   in vec2 v_place;
   out vec4 outColor;
 
@@ -297,26 +290,52 @@ const GROUND_FRAGMENT_SHADER = `#version 300 es
   }
 
   void main() {
+    float height = heightAt(v_place);
+    vec2 slope = vec2(dFdx(height), dFdy(height));
+    float perPixel = max(length(slope), 0.0001);
+    // Lit from the north-west. The map is 20 km wide.
+    slope /= vec2(dFdx(v_place.x), dFdy(v_place.y)) * 20000.0;
+    // Every 20 m, then every 10 m and 5 m as the map comes closer. Each 100 m is heavier. Heights are stored
+    // from 400 m, a multiple of them all.
+    float line = 0.4 * max(contour(height, perPixel, 20.0, 1.0),
+      max(contour(height, perPixel, 10.0, 1.0) * smoothstep(2.0, 4.0, u_zoom),
+          contour(height, perPixel, 5.0, 1.0) * smoothstep(8.0, 14.0, u_zoom)));
+    line = max(line, 0.55 * contour(height, perPixel, 100.0, 1.5));
+    outColor = vec4(0.5 + 0.5 * tanh(2.0 * (slope.x + slope.y)), line, texture(u_terrain, v_place).g, 1.0);
+  }
+`;
+
+const GROUND_FRAGMENT_SHADER = `#version 300 es
+  precision highp float;
+  uniform sampler2D u_before;
+  uniform sampler2D u_after;
+  uniform vec2 u_light;
+  uniform float u_fade;
+  uniform vec3 u_groundNight;
+  uniform vec3 u_groundNoon;
+  uniform vec3 u_cloudNight;
+  uniform vec3 u_cloudNoon;
+  uniform float u_relief;
+  uniform sampler2D u_terrain; // this view of the terrain, pixel for pixel
+  uniform float u_hills;
+  uniform vec3 u_contour;
+  uniform vec3 u_waterNight;
+  uniform vec3 u_waterNoon;
+  uniform float u_cloudiness;
+  in vec2 v_place;
+  out vec4 outColor;
+
+  void main() {
     float light = mix(u_light.x, u_light.y, u_fade);
     vec2 sky = mix(texture(u_before, v_place).rg, texture(u_after, v_place).rg, u_fade);
     float cloud = sky.r;
     float relief = sky.g * 2.0 - 1.0;
     vec3 ground = mix(u_groundNight, u_groundNoon, light);
     if (u_hills > 0.0) {
-      float height = heightAt(v_place);
-      vec2 slope = vec2(dFdx(height), dFdy(height));
-      float perPixel = max(length(slope), 0.0001);
-      // Lit from the north-west. The map is 20 km wide.
-      slope /= vec2(dFdx(v_place.x), dFdy(v_place.y)) * 20000.0;
-      ground *= 1.0 + u_hills * tanh(2.0 * (slope.x + slope.y));
-      // Every 20 m, then every 10 m and 5 m as the map comes closer. Each 100 m is heavier. Heights are stored
-      // from 400 m, a multiple of them all.
-      float line = 0.4 * max(contour(height, perPixel, 20.0, 1.0),
-        max(contour(height, perPixel, 10.0, 1.0) * smoothstep(2.0, 4.0, u_zoom),
-            contour(height, perPixel, 5.0, 1.0) * smoothstep(8.0, 14.0, u_zoom)));
-      line = max(line, 0.55 * contour(height, perPixel, 100.0, 1.5));
-      ground = mix(ground, u_contour, line * mix(0.6, 1.0, light));
-      ground = mix(ground, mix(u_waterNight, u_waterNoon, light), texture(u_terrain, v_place).g);
+      vec3 terrain = texelFetch(u_terrain, ivec2(gl_FragCoord.xy), 0).rgb;
+      ground *= 1.0 + u_hills * (terrain.r * 2.0 - 1.0);
+      ground = mix(ground, u_contour, terrain.g * mix(0.6, 1.0, light));
+      ground = mix(ground, mix(u_waterNight, u_waterNoon, light), terrain.b);
     }
     vec3 top = mix(u_cloudNight, u_cloudNoon, light) * (1.0 + u_relief * relief);
     outColor = vec4(mix(ground, top, cloud * u_cloudiness), 1.0);
@@ -425,6 +444,10 @@ function initGl(canvasId) {
   rippleProgram = linkProgram(RIPPLE_VERTEX_SHADER, RIPPLE_FRAGMENT_SHADER);
   groundProgram = linkProgram(GROUND_VERTEX_SHADER, GROUND_FRAGMENT_SHADER);
   plotProgram = linkProgram(PLOT_VERTEX_SHADER, PLOT_FRAGMENT_SHADER);
+  terrainProgram = linkProgram(GROUND_VERTEX_SHADER, TERRAIN_FRAGMENT_SHADER);
+  terrainFramebuffer = gl.createFramebuffer();
+  terrainView = gl.createTexture();
+  terrainViewKey = "";
   terrainTexture = plotLines = null;
   terrainState = plotState = "none";
   smoothSkyProgram = linkProgram(SMOOTH_SKY_VERTEX_SHADER, SMOOTH_SKY_FRAGMENT_SHADER);
@@ -663,11 +686,29 @@ function smoothSky(target) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 
+// Draws the terrain for this view, unless it is the one already drawn.
+function drawTerrain() {
+  const size = gl.canvas.width;
+  const key = [view.x, view.y, view.zoom, size].join();
+  if (key === terrainViewKey) return;
+  if (!terrainViewKey.endsWith(`,${size}`)) fillTexture(terrainView, gl.RGBA8, size, gl.RGBA, null);
+  terrainViewKey = key;
+  terrainDraws++;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, terrainFramebuffer);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, terrainView, 0);
+  useView(terrainProgram, 1);
+  gl.bindTexture(gl.TEXTURE_2D, terrainTexture);
+  gl.uniform1i(gl.getUniformLocation(terrainProgram, "u_terrain"), 0);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+
 function drawGround(now) {
   // A replay frame does not record its sky, and today's would be the wrong one.
   const sky = skyShown && replayFrame === null;
   const terrain = terrainTexture !== null && !!latestSnapshot?.realGround;
   if (!sky && !terrain) return;
+  if (terrain) drawTerrain();
   const fade = skyFade === null ? 1 : Math.min(1, Math.max(0, (now - skyFade) / SKY_FADE_MS));
   if (fade === 1) skyFade = null;
   useView(groundProgram, 1);
@@ -680,7 +721,7 @@ function drawGround(now) {
   gl.uniform1i(gl.getUniformLocation(groundProgram, "u_after"), 1);
   gl.uniform1i(gl.getUniformLocation(groundProgram, "u_terrain"), 2);
   gl.activeTexture(gl.TEXTURE2);
-  gl.bindTexture(gl.TEXTURE_2D, terrain ? terrainTexture : null);
+  gl.bindTexture(gl.TEXTURE_2D, terrain ? terrainView : null);
   gl.activeTexture(gl.TEXTURE0);
   gl.uniform1f(gl.getUniformLocation(groundProgram, "u_hills"), terrain ? theme.hills : 0);
   setColor(groundProgram, "u_contour", rgb(theme.contour));
@@ -1177,6 +1218,7 @@ export async function setReplayFrame(time) {
 
 // Exposed for a Playwright/manual smoke test to render a known snapshot without a live hub.
 window.__fleetMapRenderForTest = render;
+window.__fleetMapTerrainDrawsForTest = () => terrainDraws;
 window.__fleetMapPointCountForTest = () => pointCount;
 window.__fleetMapDataCountForTest = () => dataPointCount;
 window.__fleetMapMeasuredCountForTest = () => measuredPointCount;
