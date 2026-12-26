@@ -20,6 +20,11 @@ this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 - [DECISIONS] 2026-12-26T01:40Z [USER] Approved the look and day theme; simplify all text to label and value (0093), THEN commit, push, open one PR into `develop` and squash-merge 0090-0093.
 - [OUTCOMES] 2026-12-26T01:56Z [TOOL] 0090-0093 final code: Release build 0 warnings, format clean, core 1157 passed/1 deliberate skip, Integration 42/42, EndToEnd 7/7, browser 9/9, load 2/2. Not done from the review: alert times and acknowledgement, a confirmation before a test outage.
 - [OUTCOMES] 2026-12-26T02:12Z [TOOL] PR #64 (0090-0093) is merged (`develop` 3383651). [USER] Then asked for a centered "Sent to grid" row and clearer day chart notes: on `feature/chart-labels`, uncommitted; the chart names its own axis and sky strip, so the notes under it are gone.
+- [DECISIONS] 2026-12-26T03:17Z [USER] PR #65 merged (`develop` e8a99ca). On `feature/map-and-theme`, uncommitted: theme menu with split-color previews, "Automatic" default (0092 amended); real terrain, plot borders and same-size squares on the map (0094, `data/terrain.py`).
+- [DECISIONS] 2026-12-26T05:00Z [USER] Wants a duller topographic look with lines and gentler shading. [CODE] The terrain picture now stores heights and the map shader draws contours (0094 amended).
+- [DECISIONS] 2026-12-26T05:09Z [USER] Wants a cloud toggle on the map, grayed out when not cloudy. [CODE] Added; it follows the clouds actually drawn, not the chosen sky (0082 amended).
+- [USER] 2026-12-26T05:17Z Approved committing, pushing and squash-merging `feature/map-and-theme`.
+- [OUTCOMES] 2026-12-26T05:17Z [TOOL] Final code: Release build 0 warnings, format clean, core 1158 passed/1 deliberate skip, data checks 15/15. Docker, browser and load results are in the PR.
 
 **Earlier handoff — 2026-12-24T20:08Z [TOOL]:** Faster intake (0084, 0085) is merged: PR #59, `develop` f41c03e. The parcel map (0086) follows in its own PR from `feature/parcel-map`.
 - [USER] 2026-12-24T20:08Z Approved committing, pushing and squash-merging both.

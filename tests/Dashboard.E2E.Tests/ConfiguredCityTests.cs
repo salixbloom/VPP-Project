@@ -157,10 +157,28 @@ public sealed class ConfiguredCityTests(ConfiguredCityFixture city, BrowserFixtu
 
             // A new sky reaches the simulation, the controls, the status bar and the map's ground.
             await page.WaitForFunctionAsync("() => document.getElementById('fleet-map').dataset.sunlight === '1.00'", null, new() { Timeout = 60_000 });
+            ILocator clouds = page.GetByRole(AriaRole.Button, new() { Name = "Clouds", Exact = true });
+            await Expect(clouds).ToBeDisabledAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Overcast, high" }).ClickAsync();
             await Expect(controls.Locator("[aria-pressed=true]")).ToContainTextAsync("Overcast, high", new() { Timeout = 60_000 });
             await Expect(page.Locator("[data-bar=weather]")).ToContainTextAsync("Overcast, high");
             await page.WaitForFunctionAsync("() => Number(document.getElementById('fleet-map').dataset.sunlight) < 1", null, new() { Timeout = 60_000 });
+
+            // Clouds can be hidden while there are some, which changes the picture and nothing else.
+            await Expect(clouds).ToBeEnabledAsync(new() { Timeout = 60_000 });
+            await Expect(clouds).ToHaveAttributeAsync("aria-pressed", "true");
+            await clouds.ClickAsync();
+            await Expect(clouds).ToHaveAttributeAsync("aria-pressed", "false");
+            await Expect(page.Locator("[data-bar=weather]")).ToContainTextAsync("Overcast, high");
+            await clouds.ClickAsync();
+            await Expect(clouds).ToHaveAttributeAsync("aria-pressed", "true");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Clear sky" }).ClickAsync();
+            // The last clouds take five sim minutes to leave, so hurry them along.
+            await page.GetByLabel("Custom speed").FillAsync("30");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Set speed", Exact = true }).ClickAsync();
+            await Expect(clouds).ToBeDisabledAsync(new() { Timeout = 120_000 });
+            await page.GetByRole(AriaRole.Button, new() { Name = "1x", Exact = true }).ClickAsync();
+            await Expect(controls).ToContainTextAsync("Speed: 1.0x", new() { Timeout = 60_000 });
 
             // Select a sector, click a live home point, then select a different
             // home through the linked fleet list.
@@ -212,6 +230,8 @@ public sealed class ConfiguredCityTests(ConfiguredCityFixture city, BrowserFixtu
 
             await page.GetByRole(AriaRole.Button, new() { Name = "Reset map", Exact = true }).ClickAsync();
             await Expect(selection).ToContainTextAsync("City overview");
+            // These homes are on the invented grid, so no real ground is drawn under them.
+            await Expect(page.Locator("#fleet-map-ground")).ToBeHiddenAsync();
             await page.GetByRole(AriaRole.Tab, new() { Name = "Replay", Exact = true }).ClickAsync();
             await Expect(page.Locator("section[aria-label=Replay]")).ToContainTextAsync("Stored sim seconds",
                 new() { Timeout = 60_000 });

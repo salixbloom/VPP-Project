@@ -46,5 +46,7 @@ every array on and off together, which overstates the swing the city sees.
 - Cloud size (about 0.9 km, since raised to 1.8 km by decision 0086), wind (8.5 m/s) and circuit width (1.5 km) are synthetic. They are not
   fitted to Spokane measurements.
 - Clouds do not change temperature. Use a temperature adjustment for that.
+- The map's Clouds button hides them from view only; homes still lose the sunlight. It is grayed out while no
+  cloud is over the map. The choice lasts until the page is reloaded.
 - Replay does not show clouds on the map, because recorded frames do not store the sky.
 - At 75,000 homes, clouds added about 0.4 ms to a 2.3 ms reference step.

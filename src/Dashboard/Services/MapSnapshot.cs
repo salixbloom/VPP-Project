@@ -6,6 +6,7 @@ public sealed record HomePoint(
     bool UnderDispatch, bool Measured, float? LiveKw = null);
 
 /// <summary>PLAN-phase2.md 4's downsampled map feed - one broadcast tick, every home's point.</summary>
-public sealed record MapSnapshot(long SimTimeSeconds, IReadOnlyList<HomePoint> Points);
+/// <param name="RealGround">Every home stands on a real Spokane plot, so real terrain belongs under them (decision 0094).</param>
+public sealed record MapSnapshot(long SimTimeSeconds, IReadOnlyList<HomePoint> Points, bool RealGround = false);
 
 public sealed record MapSelection(uint? CircuitId, uint? HomeId);

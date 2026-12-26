@@ -82,6 +82,7 @@ internal sealed class MapBroadcastService(
             }
         }
 
-        return new MapSnapshot(data.SimTimeSeconds, points);
+        return new MapSnapshot(data.SimTimeSeconds, points,
+            RealGround: data.Homes.Count > 0 && data.Homes.All(home => home is { MapX: not null, MapY: not null }));
     }
 }

@@ -6,13 +6,61 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+import zlib
 
 from puma import puma_shares
 from resstock import THERMOSTAT_FIELDS, build_candidates, thermostat_hours
 from solar import HOURS, START_UTC, hourly_ghi
 from spokane import verify
+from terrain import (LOWEST_M, MAP_M, MAP_NORTH, MAP_WEST, SIZE, STEPS_PER_M, coverage, meters, png, segments, simplified,
+                     smoothed)
 from tract_housing import city_household_counts, city_housing_shares, read_acs, round_counts, tract_rows
 from weather import build_temperature
+
+
+def at(x, y):
+    """The longitude and latitude this many meters from the map's north-west corner."""
+    east, south = meters((MAP_WEST + 1, MAP_NORTH - 1))
+    return MAP_WEST + x / east, MAP_NORTH - y / south
+
+
+class Terrain(unittest.TestCase):
+    def test_neighboring_lots_share_one_line_whatever_corner_each_starts_from(self):
+        west = [at(*p) for p in ((100, 100), (120, 100), (120, 140), (100, 140), (100, 100))]
+        east = [at(*p) for p in ((140, 140), (120, 140), (120, 120), (120, 100), (140, 100), (140, 140))]
+        lines = [line for tile in segments([west, east]) for line in tile]
+        self.assertEqual(len(lines), 7)
+        self.assertEqual(lines.count((120, 100, 120, 140)), 1)
+
+    def test_simplifying_keeps_corners_and_drops_points_along_an_edge(self):
+        self.assertEqual(simplified([(0, 0), (10, 0), (20, 0), (20, 20), (0, 0)]), [(0, 0), (20, 0), (20, 20), (0, 0)])
+
+    def test_water_covers_its_area_and_leaves_an_island_dry(self):
+        pixel = MAP_M / SIZE
+        def square(low, high):
+            return [at(x * pixel, y * pixel) for x, y in ((low, low), (high, low), (high, high), (low, high), (low, low))]
+        water = coverage([square(10, 20), square(14, 16)])
+        self.assertEqual(sum(value == 255 for value in water), 96)
+        self.assertEqual(water[15 * SIZE + 15], 0)
+
+
+class Heights(unittest.TestCase):
+    def test_smoothing_keeps_a_steady_slope_and_flattens_a_bump(self):
+        slope = [500 + column / 4 for _ in range(SIZE) for column in range(SIZE)]
+        middle = SIZE // 2 * SIZE + SIZE // 2
+        self.assertAlmostEqual(smoothed(slope)[middle], slope[middle], places=6)
+        slope[middle] += 10
+        self.assertLess(smoothed(slope)[middle], slope[middle] - 9)
+
+    def test_picture_holds_each_height_and_the_water(self):
+        heights = [LOWEST_M + (row * 7 + column) / STEPS_PER_M for row in range(SIZE) for column in range(SIZE)]
+        picture = png(heights, bytes(row % 256 for row in range(SIZE) for _ in range(SIZE)))
+        body = picture.index(b"IDAT")
+        rows = zlib.decompress(picture[body + 4:body + 4 + int.from_bytes(picture[body - 4:body])])
+        for row, column in ((0, 0), (3, 900), (1000, 1023)):
+            line = rows[row * (3 * SIZE + 1) + 1:(row + 1) * (3 * SIZE + 1)]
+            red, green, blue = (sum(line[channel:3 * column + channel + 1:3]) % 256 for channel in range(3))
+            self.assertEqual((red * 256 + blue, green), (row * 7 + column, row % 256))
 
 
 class SpokaneInputs(unittest.TestCase):

@@ -38,4 +38,15 @@ public sealed class MapSnapshotTests
         (points[0].X, points[0].Y).ShouldBe((0.25f, 0.75f));
         (points[1].X, points[1].Y).ShouldBe(layout.PositionOf(2, 1, 2, 0, 1));
     }
+
+    [Fact]
+    public void Real_ground_is_drawn_only_when_every_home_has_a_real_position()
+    {
+        HomeMapRowDto placed = new(10, 1, 4, true, true, true, false, MapX: 0.25f, MapY: 0.75f);
+        HomeMapRowDto invented = new(20, 2, 4, true, true, true, false);
+
+        MapBroadcastService.BuildSnapshot(new(42, [placed]), new()).RealGround.ShouldBeTrue();
+        MapBroadcastService.BuildSnapshot(new(42, [placed, invented]), new()).RealGround.ShouldBeFalse();
+        MapBroadcastService.BuildSnapshot(new(42, []), new()).RealGround.ShouldBeFalse();
+    }
 }

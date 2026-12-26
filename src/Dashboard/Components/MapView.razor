@@ -24,6 +24,7 @@
             <button id="fleet-map-zoom-in" type="button" aria-label="Zoom in">+</button>
         </span>
         <button id="fleet-map-reset" type="button">Reset map</button>
+        <button id="fleet-map-clouds" type="button" aria-pressed="true" disabled>Clouds</button>
         <span id="fleet-map-status" role="status">Map data: connecting…</span>
     </div>
     <p id="fleet-map-legend" class="legend"></p>
@@ -39,6 +40,11 @@
         <Readout Label="Square">one simulated home</Readout>
         <Readout Label="Color">last meter reading, or live in a circuit</Readout>
         <Readout Label="Pale patches">clouds, less sun</Readout>
+    </div>
+    <div id="fleet-map-ground" class="readouts" hidden>
+        <Readout Label="Brown lines">ground height</Readout>
+        <Readout Label="Blue areas">water</Readout>
+        <Readout Label="Gray lines">real plot borders, shown when zoomed in</Readout>
     </div>
 </section>
 
