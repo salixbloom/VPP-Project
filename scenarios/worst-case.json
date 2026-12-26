@@ -1,0 +1,36 @@
+{
+  "startUtc": "2021-06-29T07:00:00Z",
+  "durationSeconds": 86400,
+  "utcOffsetSeconds": -25200,
+  "seed": 1,
+  "runId": 1,
+  "speed": 60,
+  "initialBatterySocFraction": 0.8,
+  "solarPanelsHeat": true,
+  "syntheticCity": {
+    "homeCount": 1000,
+    "substationCount": 1,
+    "circuitCount": 2,
+    "placement": "spokaneParcels",
+    "homesPerTransformer": 50,
+    "gridKwPerHome": 5,
+    "adoption": {
+      "battery": 0.3,
+      "enrollment": 0.8,
+      "heatPump": 1.0
+    }
+  },
+  "weather": {
+    "daily": {
+      "temperatures": [
+        { "hour": 0, "outdoorC": 25 },
+        { "hour": 12, "outdoorC": 37.7778 },
+        { "hour": 16, "outdoorC": 43.8889 },
+        { "hour": 24, "outdoorC": 30.5556 }
+      ],
+      "peakIrradianceWPerM2": 900,
+      "sunriseHour": 4.9,
+      "sunsetHour": 20.85
+    }
+  }
+}

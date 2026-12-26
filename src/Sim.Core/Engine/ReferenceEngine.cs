@@ -100,6 +100,8 @@ public sealed class ReferenceEngine
     /// </summary>
     private readonly bool[] _hasWaterHeater;
 
+    private readonly bool _solarPanelsHeat;
+
     /// <summary>Homes whose lights are their own device, and so are left out of their base load.</summary>
     private readonly bool[] _hasLighting;
 
@@ -150,6 +152,7 @@ public sealed class ReferenceEngine
     /// <param name="relaxHeatingInWarmWeather">
     /// Whether homes stop heating for comfort when it is mild outside (decision 0080).
     /// </param>
+    /// <param name="solarPanelsHeat">Whether solar panels heat up in the sun and lose output (decision 0095).</param>
     public ReferenceEngine(
         SimState state,
         RegionPartition? partition = null,
@@ -161,7 +164,8 @@ public sealed class ReferenceEngine
         IWeatherSource? weather = null,
         DayOfWeek epochDayUtc = DayOfWeek.Monday,
         GridBroadcasts? broadcasts = null,
-        bool relaxHeatingInWarmWeather = false)
+        bool relaxHeatingInWarmWeather = false,
+        bool solarPanelsHeat = false)
     {
         ArgumentNullException.ThrowIfNull(state);
 
@@ -176,6 +180,7 @@ public sealed class ReferenceEngine
         _localSunlight = weather as ILocalSunlight;
         _broadcasts = broadcasts;
         _relaxHeatingInWarmWeather = relaxHeatingInWarmWeather;
+        _solarPanelsHeat = solarPanelsHeat;
         _seed = seed;
         _utcOffsetSeconds = utcOffsetSeconds;
         if ((uint)epochDayUtc > (uint)DayOfWeek.Saturday)
@@ -310,6 +315,11 @@ public sealed class ReferenceEngine
         // Publish shared inputs before the workers advance any households.
         _stepSeconds = stepSeconds;
         SampleWeather();
+        if (_solarPanelsHeat && _state.SimTimeSeconds == 0)
+        {
+            StartPanelsAtOutdoorTemperature();
+        }
+
         _hotWaterFactor = MunicipalWater.DrawFactor(_state.OutdoorC, WaterHeaterSpec.Resistance.SetpointC);
         _gridInput = _broadcasts?.At(_state.SimTimeSeconds) ?? default;
         _deviceCalendar?.BeginStep(_gridInput);
@@ -322,6 +332,21 @@ public sealed class ReferenceEngine
 
         _communications?.BeforeStep(_state.SimTimeSeconds, _deviceSpecs);
     }
+
+    private void StartPanelsAtOutdoorTemperature()
+    {
+        foreach (DeviceState device in _state.DevicesWritable)
+        {
+            if (device.Kind == DeviceKind.SolarPv)
+            {
+                Array.Fill(device.TemperatureCWritable, _state.OutdoorC);
+            }
+        }
+    }
+
+    /// <summary>Sunlight on one home's panels, after any clouds over it, W/m².</summary>
+    private float SunlightAt(int home) =>
+        _state.IrradianceWPerM2 * (_localSunlight?.SunFraction(home, _state.SimTimeSeconds) ?? 1f);
 
     internal void CompleteStep(long endSeconds)
     {
@@ -492,7 +517,8 @@ public sealed class ReferenceEngine
                         _internalGainKw[home]),
                     DeviceKind.SolarPv => SolarPv.Output(
                         (SolarPvSpec)_deviceSpecs[t][i]!,
-                        _state.IrradianceWPerM2 * (_localSunlight?.SunFraction(home, simTime) ?? 1f)).PowerKw,
+                        SunlightAt(home),
+                        panelC: _solarPanelsHeat ? states[t].TemperatureC[i] : SolarPanelHeat.RatedAtC).PowerKw,
                     DeviceKind.WaterHeater => WaterHeaterPowerKw(
                         (WaterHeaterSpec)_deviceSpecs[t][i]!,
                         states[t],
@@ -907,7 +933,7 @@ public sealed class ReferenceEngine
         }
     }
 
-    /// <summary>Advances battery charge, EV charging need and water-heater tank temperature.</summary>
+    /// <summary>Advances battery charge, EV charging need, and water-heater tank and solar panel temperature.</summary>
     /// <param name="homes">The region's home range.</param>
     private void IntegrateDeviceState(RegionRange homes)
     {
@@ -918,7 +944,8 @@ public sealed class ReferenceEngine
         {
             DeviceTable table = tables[t];
 
-            if (table.Kind is not (DeviceKind.Battery or DeviceKind.WaterHeater or DeviceKind.EvCharger))
+            if (table.Kind is not (DeviceKind.Battery or DeviceKind.WaterHeater or DeviceKind.EvCharger)
+                && !(table.Kind == DeviceKind.SolarPv && _solarPanelsHeat))
             {
                 continue;
             }
@@ -951,6 +978,11 @@ public sealed class ReferenceEngine
                         state,
                         i,
                         _hotWaterDrawKwh[home]);
+                }
+                else if (table.Kind == DeviceKind.SolarPv)
+                {
+                    state.TemperatureCWritable[i] = SolarPanelHeat.Advance(
+                        state.TemperatureC[i], _state.OutdoorC, SunlightAt(home), _stepSeconds);
                 }
                 else
                 {

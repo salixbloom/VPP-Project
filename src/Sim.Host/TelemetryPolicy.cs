@@ -16,7 +16,7 @@ internal readonly record struct TelemetryPolicy(float PowerKw, float ChargeFract
             DeviceKind.Battery or DeviceKind.EvCharger => 0.15f,
             DeviceKind.SolarPv => 0.20f,
             _ => 0.10f,
-        }, ChargeFraction: 0.01f, TemperatureC: 0.25f);
+        }, ChargeFraction: 0.01f, TemperatureC: kind == DeviceKind.SolarPv ? 1f : 0.25f);
 
     internal bool ShouldReport(DeviceObservation sample, DeviceObservation? last, out bool heartbeat)
     {

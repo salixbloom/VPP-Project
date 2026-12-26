@@ -25,6 +25,10 @@ this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 - [DECISIONS] 2026-12-26T05:09Z [USER] Wants a cloud toggle on the map, grayed out when not cloudy. [CODE] Added; it follows the clouds actually drawn, not the chosen sky (0082 amended).
 - [USER] 2026-12-26T05:17Z Approved committing, pushing and squash-merging `feature/map-and-theme`.
 - [OUTCOMES] 2026-12-26T05:17Z [TOOL] Final code: Release build 0 warnings, format clean, core 1158 passed/1 deliberate skip, data checks 15/15. Docker, browser and load results are in the PR.
+- [OUTCOMES] 2026-12-26T06:39Z [TOOL] PR #66 (0094) is merged (`develop` 71b30ca). Its `develop` run failed the load check at 64% (limit 70%): the contour shader redrew every second. Fixed by reusing the drawn ground per view. [USER] Merge it together with 0095 in one PR from `feature/worst-case`.
+- [DECISIONS] 2026-12-26T06:39Z [USER] Wants a "worst-case" scenario: 77/100/111/87 °F at 0/12/16/24 h, grid limited to homes x 5 kW, up to 900 W/m², panels losing 25-35% at their hottest. Built as 0095 on `feature/worst-case` in `C:\Code\VPP-Project-worst-case`, uncommitted. [ASSUMPTION] The 5 kW is the most the grid can supply, shared across assets by homes served.
+- [DISCOVERIES] 2026-12-26T06:39Z [TOOL] Worst-case day: hottest panel 84.9 °C (28.1% loss) at 14:15; demand peaks at 59% of the limit just after 22:00, so nothing overloads. Both engines end the full day bit-identical.
+- [OUTCOMES] 2026-12-26T07:05Z [TOOL] 0095 plus the map fix, final code: Release build 0 warnings, format clean, core 1178 passed/1 deliberate skip, Integration 42/42, EndToEnd 7/7, browser 9/9, load 2/2.
 
 **Earlier handoff — 2026-12-24T20:08Z [TOOL]:** Faster intake (0084, 0085) is merged: PR #59, `develop` f41c03e. The parcel map (0086) follows in its own PR from `feature/parcel-map`.
 - [USER] 2026-12-24T20:08Z Approved committing, pushing and squash-merging both.

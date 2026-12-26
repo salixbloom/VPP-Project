@@ -82,11 +82,21 @@ internal sealed record ScenarioDefinition(
         if (BaselineWeather is DailyWeather { Input: var daily })
         {
             writer.Write("dailyWeather");
-            writer.Write(daily.LowC);
-            writer.Write(daily.HighC);
+            writer.Write(daily.LowC ?? 0f);
+            writer.Write(daily.HighC ?? 0f);
             writer.Write(daily.PeakIrradianceWPerM2);
             writer.Write(daily.SunriseHour);
             writer.Write(daily.SunsetHour);
+            foreach (DailyTemperatureInput point in daily.Temperatures)
+            {
+                writer.Write(point.Hour);
+                writer.Write(point.OutdoorC);
+            }
+        }
+
+        if (File.SolarPanelsHeat)
+        {
+            writer.Write("solarPanelsHeat");
         }
 
         // Scenarios with no gain keep their existing checkpoint identity.

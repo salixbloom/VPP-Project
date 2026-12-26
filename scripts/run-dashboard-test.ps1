@@ -1,12 +1,13 @@
-# -Day runs 24 simulated hours from 05:00 at up to 60x instead of the 40-minute test.
-param([ValidateSet('Summer', 'Winter')][string]$Day)
+# -Day runs 24 simulated hours at up to 60x instead of the 40-minute test. Summer and Winter start at 05:00,
+# and WorstCase, the record hot day, at midnight.
+param([ValidateSet('Summer', 'Winter', 'WorstCase')][string]$Day)
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $repo 'src/AppHost'
-$scenarioName = if ($Day) { "dashboard-$($Day.ToLowerInvariant())-day-1k" } else { 'dashboard-test-1k' }
+$scenarioName = if ($Day -eq 'WorstCase') { 'worst-case' } elseif ($Day) { "dashboard-$($Day.ToLowerInvariant())-day-1k" } else { 'dashboard-test-1k' }
 $scenario = Join-Path $repo "scenarios/$scenarioName.json"
-$dispatchName = if ($Day) { 'dashboard-day-dispatch' } else { 'dashboard-test-dispatch' }
+$dispatchName = if ($Day -eq 'WorstCase') { 'worst-case-dispatch' } elseif ($Day) { 'dashboard-day-dispatch' } else { 'dashboard-test-dispatch' }
 $dispatch = Join-Path $repo "scenarios/$dispatchName.json"
 $appArgs = @(
     "--SIM_SCENARIO_PATH=$scenario"
