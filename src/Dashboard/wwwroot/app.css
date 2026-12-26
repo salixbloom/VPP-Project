@@ -187,6 +187,10 @@ button, input, select { font: inherit; }
 .readouts { display: flex; flex-wrap: wrap; gap: 0.2rem 1.6rem; margin: 0.5rem 0; overflow: clip; color: var(--ink-soft); font-size: 1rem; }
 .readouts > span { position: relative; }
 .readouts > span::before { content: ""; position: absolute; left: -0.8rem; top: 0.25em; bottom: 0.25em; width: 1px; background: var(--edge); }
+/* A centered row has no fixed edge to cut a rule off at, so the browser draws these, between items only.
+   One that cannot leaves plain gaps. */
+.readouts.centered { justify-content: center; column-rule: 1px solid var(--edge); }
+.readouts.centered > span::before { content: none; }
 .readouts b { color: var(--ink); font-weight: 600; }
 .stale .readouts b { color: var(--ink-soft); }
 
@@ -356,7 +360,7 @@ input[type=range] { width: 100%; accent-color: var(--ink); }
 .power-mix .slice { stroke: var(--kind); }
 .power-mix :is(td, th):not(:first-child) { text-align: right; padding: 0.3rem 0 0.3rem 0.75rem; }
 .swatch { display: inline-block; width: 10px; height: 10px; margin-right: 0.5rem; background: var(--kind); }
-.power-gauges + .caption { margin: 0.6rem 0 0; }
+.power-gauges + .readouts { margin-top: 1rem; }
 @media (max-width: 480px) { .power-mix { grid-template-columns: 1fr; } }
 
 /* One home as a one-line diagram, drawn over the map. */
@@ -383,6 +387,7 @@ input[type=range] { width: 100%; accent-color: var(--ink); }
   :root { --pad: 0.9rem; }
   /* The chart scales with the page, so its labels grow to stay readable on a phone. */
   .day-chart .tick { font-size: 24px; }
+  .day-chart .sky-name { display: none; }
   .bar-item { border-left: 0; }
   .bar-health { margin-left: 0; flex-grow: 1; }
   .vpp-card { grid-template-columns: minmax(110px, 150px) minmax(0, 1fr); gap: 1rem; }

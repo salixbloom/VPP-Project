@@ -7,9 +7,9 @@
 
 <section class="view day-chart" aria-label="Power through the day">
     <div class="chart-head">
-        <h2>Power through the day</h2>
+        <h2>Power through the day (kW)</h2>
         <ul class="legend">
-            <li><span class="line-key"></span>City use</li>
+            <li><span class="line-key"></span>City use (above it = sent to grid)</li>
             @foreach ((string kind, string name) in Series)
             {
                 <li><span class="swatch @PowerKinds.Css(kind)"></span>@name</li>
@@ -37,7 +37,8 @@
                 </defs>
                 @if (clock.LocalStart is not null)
                 {
-                    <rect class="sky" x="@N(DayChartModel.Left)" y="10" width="@N(DayChartModel.Right - DayChartModel.Left)" height="6" fill="url(#sky)" />
+                    <rect class="sky" x="@N(DayChartModel.Left)" y="10" width="@N(DayChartModel.Right - DayChartModel.Left)" height="6" fill="url(#sky)"><title>Blue = sun, gray = cloud</title></rect>
+                    <g><text class="tick end sky-name" x="@N(DayChartModel.Left - 8)" y="17">Sky</text></g>
                 }
                 @for (double kw = 0; kw <= model.MaxKw + 0.001; kw += model.StepKw)
                 {
@@ -77,7 +78,6 @@
             <div class="now-halo" style="left:@N(model.Points[^1].X / 10)%;top:@N(model.YOf(model.Points[^1].Power.UsedKw) / 2.56)%"></div>
             <div class="chart-tip" hidden></div>
         </div>
-        <div class="readouts"><Readout Label="Colors">power source, kW</Readout><Readout Label="Above the city use line">sent to grid</Readout><Readout Label="Top strip">sky, gray = cloudy</Readout></div>
         <details>
             <summary>Table</summary>
             <div class="table-scroll">
