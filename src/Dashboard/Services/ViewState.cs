@@ -25,9 +25,10 @@ public sealed record SimClock(DateTime? LocalStart)
     }
 }
 
-/// <summary>City power at one moment, in kW, split by who supplies it, with the share of full sun getting past the clouds.</summary>
+/// <summary>City power at one moment, in kW, split by who supplies it, with the share of full sun getting past the clouds.
+/// <c>AfterGap</c> marks the first reading after an outage, so nothing is drawn across the time nobody measured.</summary>
 public sealed record PowerSample(long SimTimeSeconds, double UsedKw, double SolarKw, double VppKw, double BatteryKw,
-    double? SunPercent = null)
+    double? SunPercent = null, bool AfterGap = false)
 {
     public double GridKw => Math.Max(0, UsedKw - SolarKw - VppKw - BatteryKw);
 
@@ -49,7 +50,10 @@ public sealed record EarningsDto(decimal NetUsd, decimal CustomerUsd, int Settle
 /// when its service stops answering, and <see cref="Silent"/> names that service.
 /// </summary>
 public sealed record CityState(PowerMixDto? Mix, LiveEventFeedDto? Events, double? AvailableKw, EarningsDto? Earnings,
-    IReadOnlyList<PowerSample> History, IReadOnlyList<string> Silent, bool Stalled)
+    IReadOnlyList<PowerSample> History, IReadOnlyList<string> Silent, bool Stalled,
+    IReadOnlyDictionary<uint, float>? AvailableByCircuit = null)
 {
+    internal const string VppService = "VPP service";
+
     public static readonly CityState Empty = new(null, null, null, null, [], [], false);
 }

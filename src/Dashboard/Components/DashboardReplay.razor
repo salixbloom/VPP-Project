@@ -7,29 +7,29 @@
 
 @if (_store is not null)
 {
-    <h3>Recorded dashboard views</h3>
+    <h3>Recorded views</h3>
     <div class="controls-row">
-        <label for="replay-frame">Recorded sim time</label>
+        <label for="replay-frame">Sim second</label>
         <select id="replay-frame" @bind="_selected" @bind:after="LoadFrameAsync">
-            <option value="">Choose a frame</option>
+            <option value="">Choose</option>
             @foreach (long time in _times)
             {
-                <option value="@time">@time s</option>
+                <option value="@time">@time</option>
             }
         </select>
-        <button type="button" @onclick="RefreshAsync">Refresh frames</button>
+        <button type="button" @onclick="RefreshAsync">Refresh</button>
     </div>
     @if (_loading)
     {
-        <p role="status">Loading recorded dashboard…</p>
+        <p role="status">Loading…</p>
     }
     else if (_frame is { } frame)
     {
-        <p class="caption" data-replay-time="@frame.SimTimeSeconds">Recorded dashboard at sim second @frame.SimTimeSeconds · map sample @frame.Map.SimTimeSeconds</p>
+        <div class="readouts" data-replay-time="@frame.SimTimeSeconds"><Readout Label="Recorded at">sim second @frame.SimTimeSeconds</Readout><Readout Label="Map from">sim second @frame.Map.SimTimeSeconds</Readout></div>
         <div class="controls-row">
             @foreach (string view in Views)
             {
-                <button type="button" aria-pressed="@(_view == view ? "true" : "false")" @onclick="() => _view = view">Recorded @view</button>
+                <button type="button" aria-pressed="@(_view == view ? "true" : "false")" @onclick="() => _view = view">@view</button>
             }
         </div>
         @switch (_view)
@@ -55,16 +55,20 @@
                     <h2>Recorded controls</h2>
                     @if (frame.Controls is { } controls)
                     {
-                        <p>@(controls.Paused ? "Paused" : "Running") · speed @controls.SpeedMultiplier.ToString("F1")x ·
-                            @(controls.CommsOutage ? "comms outage" : "communications online")</p>
-                        @if (controls.Weather is { } weather)
-                        {
-                            <p>Outdoor temperature @(weather.OutdoorC?.ToString("F1") ?? "—") °C · weather adjustment @weather.DeltaC °C</p>
-                        }
+                        <div class="readouts">
+                            <Readout Label="Status">@(controls.Paused ? "Paused" : "Running")</Readout>
+                            <Readout Label="Speed">@controls.SpeedMultiplier.ToString("F1")x</Readout>
+                            <Readout Label="Comms">@(controls.CommsOutage ? "outage" : "online")</Readout>
+                            @if (controls.Weather is { } weather)
+                            {
+                                <Readout Label="Outdoors">@(weather.OutdoorC?.ToString("F1") ?? "—") °C</Readout>
+                                <Readout Label="Adjustment">@weather.DeltaC °C</Readout>
+                            }
+                        </div>
                     }
                     else
                     {
-                        <p>Control status unavailable at this recorded time.</p>
+                        <div class="readouts"><Readout Label="Status">not recorded</Readout></div>
                     }
                 </section>
                 break;
@@ -72,7 +76,7 @@
     }
     else if (_times.Count == 0)
     {
-        <p class="empty">Waiting for recorded dashboard frames.</p>
+        <p class="empty">Waiting for recordings…</p>
     }
 }
 

@@ -16,18 +16,19 @@ internal static class VppCalls
             .ThenBy(call => call.CircuitId)];
 
     /// <summary>The status in plain words, with the share of the target delivered once it is measured.</summary>
-    public static string Result(this LiveEventDto call) => call.Status switch
+    public static string Result(this LiveEventDto call, bool activeShort = false) => call.Status switch
     {
+        "Active" when activeShort => "Active · short",
         "Scheduled" => "Upcoming",
         "Issuing" => "Starting",
         "Measured" when call is { MeasuredKw: { } kw, TargetKw: > 0 } =>
-            $"Measured · {((double)kw / call.TargetKw * 100).ToString("F0", CultureInfo.InvariantCulture)}% of target",
+            $"Measured: {((double)kw / call.TargetKw * 100).ToString("F0", CultureInfo.InvariantCulture)}% of target",
         _ => call.Status,
     };
 
     /// <summary>Which colored marker goes beside the words.</summary>
-    public static string Tone(this LiveEventDto call) =>
-        call.IsActive() ? "active" : call.IsProblem() ? "bad" : call.IsUpcoming() ? "upcoming"
+    public static string Tone(this LiveEventDto call, bool activeShort = false) =>
+        call.IsActive() && activeShort ? "bad" : call.IsActive() ? "active" : call.IsProblem() ? "bad" : call.IsUpcoming() ? "upcoming"
         : call.Status == "Measured" ? "good" : "neutral";
 }
 
@@ -37,58 +38,93 @@ internal static class CityStatus
     /// <summary>Batteries need a moment to respond before a shortfall means anything.</summary>
     private const int CallSettlingSeconds = 180;
     private const int RecentSeconds = 3600;
+    private const int LookAheadSeconds = 3600;
+    private const double EnoughShare = 0.9;
+
+    /// <summary>Whether the figures on screen are the last ones received, not the current ones.</summary>
+    public static bool IsStale(CityState city, SimControlStatusDto? control, bool controlSilent) =>
+        city.Mix is not null && (controlSilent || control?.CommsOutage == true || city.Silent.Contains(CityState.VppService)
+            || (city.Stalled && control is { Paused: false, Completed: false }));
+
+    /// <summary>A few late readings are normal; one device in fifty is not.</summary>
+    public static bool ManyMissing(PowerMixDto mix) =>
+        mix.Kinds.Sum(row => row.Devices - row.Reporting) * 50 > mix.Kinds.Sum(row => row.Devices);
+
+    /// <summary>How far the running calls are below their target, or null while they meet it or are still settling.</summary>
+    public static double? ShortfallKw(CityState city)
+    {
+        if (city.Events is not { } feed || city.Mix is null)
+        {
+            return null;
+        }
+
+        // Compare only when every running call has settled: supply is known for the city, not per call.
+        LiveEventDto[] active = [.. feed.Events.Where(call => call.IsActive())];
+        if (active.Length == 0 || active.Any(call => feed.SimTimeSeconds < call.TriggerSimTimeSeconds + CallSettlingSeconds))
+        {
+            return null;
+        }
+
+        double target = active.Sum(call => (double)call.TargetKw);
+        double actual = city.Mix.Kinds.Sum(row => row.VppSupplyKw);
+        return actual < EnoughShare * target ? target - actual : null;
+    }
+
+    /// <summary>What a coming call's circuit could supply now, when that is not enough for the call.</summary>
+    public static float? TooLittleFor(CityState city, LiveEventDto call) =>
+        call.Status == "Scheduled" && city.Mix is { } mix && call.TriggerSimTimeSeconds <= mix.SimTimeSeconds + LookAheadSeconds
+        // Batteries already at work on the circuit are not counted as available.
+        && city.Events?.Events.Any(other => other.IsActive() && other.CircuitId == call.CircuitId) != true
+        && city.AvailableByCircuit is { } circuits && circuits.TryGetValue(call.CircuitId, out float available)
+        && available < EnoughShare * call.TargetKw ? available : null;
+
+    /// <summary>Things that will go wrong unless someone acts. Nothing is wrong yet.</summary>
+    public static IReadOnlyList<string> Cautions(CityState city, SimClock clock) =>
+        [.. VppCalls.Ordered(city.Events).Where(call => TooLittleFor(city, call) is not null)
+            .Select(call => $"Shortfall likely: circuit {call.CircuitId}, {clock.At(call.TriggerSimTimeSeconds)}")];
 
     public static IReadOnlyList<string> Problems(CityState city, SimControlStatusDto? control, bool controlSilent)
     {
         List<string> problems = [];
         if (controlSilent)
         {
-            problems.Add("The simulation is not responding");
+            problems.Add("Simulation: not responding");
         }
 
-        problems.AddRange(city.Silent.Select(service => $"The {service} is not responding"));
+        problems.AddRange(city.Silent.Select(service => $"{service}: not responding"));
         if (control?.CommsOutage == true)
         {
-            problems.Add("Communications outage: readings are not arriving");
+            problems.Add("Comms outage: no readings");
         }
         else if (city.Stalled && !controlSilent && city.Silent.Count == 0 && control is { Paused: false, Completed: false })
         {
-            problems.Add("Readings have stopped updating");
+            problems.Add("Readings: stopped");
         }
 
         if (city.Mix is { } mix)
         {
-            int devices = mix.Kinds.Sum(row => row.Devices);
-            int missing = devices - mix.Kinds.Sum(row => row.Reporting);
-            // A few late readings are normal; one device in fifty is not.
-            if (missing * 50 > devices)
+            if (ManyMissing(mix))
             {
-                problems.Add($"{missing.ToString("N0", CultureInfo.InvariantCulture)} of {devices.ToString("N0", CultureInfo.InvariantCulture)} devices are not reporting");
+                int devices = mix.Kinds.Sum(row => row.Devices);
+                int missing = devices - mix.Kinds.Sum(row => row.Reporting);
+                problems.Add($"Devices offline: {missing.ToString("N0", CultureInfo.InvariantCulture)} of {devices.ToString("N0", CultureInfo.InvariantCulture)}");
             }
 
             if (mix.ConstrainedCircuits is { Count: > 0 } strained)
             {
-                problems.Add(strained.Count == 1 ? $"Circuit {strained[0]} is overloaded" : $"{strained.Count} circuits are overloaded");
+                problems.Add(strained.Count == 1 ? $"Overloaded: circuit {strained[0]}" : $"Overloaded: {strained.Count} circuits");
             }
         }
 
         if (city.Events is { } feed)
         {
-            LiveEventDto[] settled = [.. feed.Events.Where(call => call.IsActive()
-                && feed.SimTimeSeconds >= call.TriggerSimTimeSeconds + CallSettlingSeconds)];
-            // Compare only when every running call has settled: supply is known for the city, not per call.
-            if (city.Mix is not null && settled.Length > 0 && settled.Length == feed.Events.Count(call => call.IsActive()))
+            if (ShortfallKw(city) is { } shortfall)
             {
-                double target = settled.Sum(call => (double)call.TargetKw);
-                double actual = city.Mix.Kinds.Sum(row => row.VppSupplyKw);
-                if (actual < 0.9 * target)
-                {
-                    problems.Add($"The VPP is {(target - actual).ToString("F0", CultureInfo.InvariantCulture)} kW short of its target");
-                }
+                problems.Add($"VPP short by: {shortfall.ToString("F0", CultureInfo.InvariantCulture)} kW");
             }
 
             problems.AddRange(feed.Events.Where(call => call.IsProblem() && call.TriggerSimTimeSeconds >= feed.SimTimeSeconds - RecentSeconds)
-                .Select(call => $"A call on circuit {call.CircuitId} was not delivered"));
+                .Select(call => $"Call failed: circuit {call.CircuitId}"));
         }
 
         return problems;

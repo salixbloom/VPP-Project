@@ -5,7 +5,7 @@
     <h2>Fleet</h2>
     @if (Utility is { } utility)
     {
-        <p class="caption">Utility event capacity · five-minute sustainable discharge · @((Clock ?? SimClock.None).At(utility.SimTimeSeconds))</p>
+        <div class="readouts"><Readout Label="Program">utility events</Readout><Readout Label="Can hold for">5 min</Readout><Readout Label="Updated">@((Clock ?? SimClock.None).At(utility.SimTimeSeconds))</Readout></div>
         <table>
             <thead><tr><th>Circuit</th><th>Eligible devices</th><th>Available kW</th><th>Rated kW</th></tr></thead>
             <tbody>
@@ -18,29 +18,20 @@
     }
     else if (Pools.Count == 0)
     {
-        <p class="empty">
-            @if (Devices.Count == 0)
+        <div class="readouts">
+            <Readout Label="Pooled circuits">none</Readout>
+            @if (Devices.Count > 0)
             {
-                <text>No circuits reporting yet.</text>
+                <Readout Label="Pooling needs">RtoBaaja2108 rules</Readout>
+                <Readout Label="Under SpokaneToday">always none, flat rate instead</Readout>
             }
-            else
-            {
-                <text>
-                    @Devices.Count device(s) seen, but none are eligible for wholesale-market
-                    pooling under the active rules profile. Pooling only applies under
-                    <code>RtoBaaja2108</code> - Spokane's real-world default,
-                    <code>SpokaneToday</code>, pays a flat rate and never pools devices for the
-                    wholesale market at all, so an empty table here is expected under it, not
-                    broken.
-                </text>
-            }
-        </p>
+        </div>
     }
     else
     {
         <table>
             <thead>
-                <tr><th>Circuit</th><th>Eligible facilities</th><th>Eligible kW</th><th>Poolable</th><th>Constrained</th></tr>
+                <tr><th>Circuit</th><th>Eligible facilities</th><th>Eligible kW</th><th>Can pool</th><th>Overloaded</th></tr>
             </thead>
             <tbody>
                 @foreach (PoolDto pool in Pools.OrderBy(p => p.CircuitId))
@@ -59,7 +50,7 @@
 
     @if (Devices.Count == 0)
     {
-        <p class="empty">No devices reporting yet.</p>
+        <div class="readouts"><Readout Label="Devices">none yet</Readout></div>
     }
     else
     {
@@ -67,10 +58,10 @@
             ? [.. service.Circuits.SelectMany(circuit => circuit.DeviceIds)]
             : [.. Eligibility.Where(e => e.IsEligible).Select(e => e.DeviceId)];
         int start = Math.Min(_page * PageSize, ((Devices.Count - 1) / PageSize) * PageSize);
-        <p>@Devices.Count devices · @eligibleIds.Count eligible</p>
+        <div class="readouts"><Readout Label="Devices">@Devices.Count.ToString("N0")</Readout><Readout Label="Eligible">@eligibleIds.Count.ToString("N0")</Readout></div>
         <table>
             <thead>
-                <tr><th>Device</th><th>Power (kW)</th><th>Available export (kW)</th><th>Available draw (kW)</th><th>SoC</th><th>Confidence</th><th>Eligible</th></tr>
+                <tr><th>Device</th><th>Power (kW)</th><th>Available export (kW)</th><th>Available draw (kW)</th><th>Charge</th><th>Confidence</th><th>Eligible</th></tr>
             </thead>
             <tbody>
                 @foreach (DeviceSnapshotDto device in Devices.OrderBy(d => d.DeviceId).Skip(start).Take(PageSize))

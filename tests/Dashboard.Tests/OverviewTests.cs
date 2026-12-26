@@ -36,7 +36,7 @@ public sealed class OverviewTests : Bunit.BunitContext
 
         VppCalls.Ordered(feed).Select(call => call.TriggerSimTimeSeconds).ShouldBe([7200L, 10_800, 50_000, 900, 100]);
         VppCalls.Ordered(null).ShouldBeEmpty();
-        (Call(100, "Measured") with { MeasuredKw = 150 }).Result().ShouldBe("Measured · 75% of target");
+        (Call(100, "Measured") with { MeasuredKw = 150 }).Result().ShouldBe("Measured: 75% of target");
     }
 
     [Fact]
@@ -47,14 +47,14 @@ public sealed class OverviewTests : Bunit.BunitContext
     public void Each_kind_of_trouble_is_named()
     {
         CityState healthy = City(Mix(), Feed(8000));
-        Only(healthy, null, silent: true).ShouldBe("The simulation is not responding");
-        Only(healthy with { Silent = ["VPP service"] }, Running).ShouldBe("The VPP service is not responding");
-        Only(healthy with { Stalled = true }, Running).ShouldBe("Readings have stopped updating");
-        Only(healthy with { Stalled = true }, Running with { CommsOutage = true }).ShouldContain("Communications outage");
-        Only(City(Mix(reporting: 90), Feed(8000)), Running).ShouldBe("10 of 100 devices are not reporting");
-        Only(City(Mix() with { ConstrainedCircuits = [2] }, Feed(8000)), Running).ShouldBe("Circuit 2 is overloaded");
-        Only(City(Mix(vppKw: 120), Feed(8000, Call(7200, "Active"))), Running).ShouldBe("The VPP is 80 kW short of its target");
-        Only(City(Mix(), Feed(8000, Call(7200, "Refused"))), Running).ShouldBe("A call on circuit 1 was not delivered");
+        Only(healthy, null, silent: true).ShouldBe("Simulation: not responding");
+        Only(healthy with { Silent = ["VPP service"] }, Running).ShouldBe("VPP service: not responding");
+        Only(healthy with { Stalled = true }, Running).ShouldBe("Readings: stopped");
+        Only(healthy with { Stalled = true }, Running with { CommsOutage = true }).ShouldContain("Comms outage");
+        Only(City(Mix(reporting: 90), Feed(8000)), Running).ShouldBe("Devices offline: 10 of 100");
+        Only(City(Mix() with { ConstrainedCircuits = [2] }, Feed(8000)), Running).ShouldBe("Overloaded: circuit 2");
+        Only(City(Mix(vppKw: 120), Feed(8000, Call(7200, "Active"))), Running).ShouldBe("VPP short by: 80 kW");
+        Only(City(Mix(), Feed(8000, Call(7200, "Refused"))), Running).ShouldBe("Call failed: circuit 1");
     }
 
     [Fact]
@@ -165,14 +165,14 @@ public sealed class OverviewTests : Bunit.BunitContext
         bar.Find("[data-bar=time]").TextContent.ShouldContain("Mon 7:13 AM");
         bar.Find("[data-bar=time]").TextContent.ShouldContain("Running · 60×");
         bar.Find("[data-bar=weather]").TextContent.ShouldContain("68 °F");
-        bar.Find("[data-bar=vpp]").TextContent.ShouldContain("VPP supplying 200 of 200 kW");
-        bar.Find("[data-bar=vpp]").TextContent.ShouldContain("47 min left");
+        bar.Find("[data-bar=vpp]").TextContent.ShouldContain("VPP output: 200 of 200 kW");
+        bar.Find("[data-bar=vpp]").TextContent.ShouldContain("Ends in: 47 min");
         bar.Find("[data-bar=health]").TextContent.ShouldContain("All good");
 
         bar.Render(parameters => parameters.Add(p => p.City, City(Mix(), Feed(8000, Call(43_200, "Scheduled"))))
-            .Add(p => p.Problems, ["Circuit 2 is overloaded", "Another"]));
-        bar.Find("[data-bar=vpp]").TextContent.ShouldContain("Next call 5:00 PM");
-        bar.Find("[data-bar=health]").TextContent.ShouldContain("Circuit 2 is overloaded");
+            .Add(p => p.Problems, ["Overloaded: circuit 2", "Another"]));
+        bar.Find("[data-bar=vpp]").TextContent.ShouldContain("Next call: 5:00 PM");
+        bar.Find("[data-bar=health]").TextContent.ShouldContain("Overloaded: circuit 2");
         bar.Find("[data-bar=health]").TextContent.ShouldContain("1 more");
     }
 
@@ -187,11 +187,11 @@ public sealed class OverviewTests : Bunit.BunitContext
         };
         IRenderedComponent<Overview> view = Render<Overview>(parameters => parameters.AddCascadingValue(FiveAm).Add(p => p.City, city));
 
-        view.Find(".vpp-card").TextContent.ShouldContain("until 8:00 AM");
+        view.Find(".vpp-card").TextContent.ShouldContain("Ends: 8:00 AM (in 47 min)");
         string figures = view.Find(".overview-figures").TextContent;
         figures.ShouldContain("984 kW");
         figures.ShouldContain("75%");
-        figures.ShouldContain("Peak 500 kW at 7:13 AM");
+        figures.ShouldContain("Peak: 500 kW at 7:13 AM");
         figures.ShouldContain("$12.50");
         view.FindAll(".day-chart .band").Count.ShouldBe(4);
         view.FindAll(".day-chart rect.call.active").Count.ShouldBe(1);
@@ -202,9 +202,146 @@ public sealed class OverviewTests : Bunit.BunitContext
     {
         IRenderedComponent<Overview> view = Render<Overview>(parameters => parameters.Add(p => p.City, CityState.Empty));
 
-        view.Markup.ShouldContain("VPP on standby");
-        view.Markup.ShouldContain("Collecting the first readings");
-        view.Markup.ShouldContain("No calls are scheduled");
+        view.Markup.ShouldContain("VPP: standby");
+        view.Markup.ShouldContain("Waiting for readings");
+        view.Find("[aria-label='VPP calls']").TextContent.ShouldContain("Scheduled calls: none");
+    }
+
+    [Fact]
+    public void Old_figures_are_told_apart_from_a_city_that_is_standing_still()
+    {
+        CityState city = City(Mix(), Feed(8000));
+        CityStatus.IsStale(city, Running, false).ShouldBeFalse();
+        CityStatus.IsStale(city, null, true).ShouldBeTrue();
+        CityStatus.IsStale(city, Running with { CommsOutage = true }, false).ShouldBeTrue();
+        CityStatus.IsStale(city with { Silent = [CityState.VppService] }, Running, false).ShouldBeTrue();
+        CityStatus.IsStale(city with { Silent = ["market service"] }, Running, false).ShouldBeFalse();
+        CityStatus.IsStale(city with { Stalled = true }, Running, false).ShouldBeTrue();
+        CityStatus.IsStale(city with { Stalled = true }, Running with { Paused = true }, false).ShouldBeFalse();
+        CityStatus.IsStale(city with { Stalled = true }, Running with { CompletedAtSeconds = 8000 }, false).ShouldBeFalse();
+        CityStatus.IsStale(CityState.Empty, null, true).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Old_figures_are_labeled_and_never_called_current()
+    {
+        CityState city = City(Mix(vppKw: 80), Feed(8000, Call(7200, "Active")));
+        string bar = Render<StatusBar>(parameters => parameters.AddCascadingValue(FiveAm).Add(p => p.City, city)
+            .Add(p => p.Control, Running).Add(p => p.Stale, true).Add(p => p.Still, true)).Markup;
+        bar.ShouldContain("Last data: Mon 7:13 AM");
+        bar.ShouldContain("Last VPP output: 80 of 200 kW");
+        bar.ShouldNotContain("in 47 min");
+
+        IRenderedComponent<Overview> view = Render<Overview>(parameters => parameters.AddCascadingValue(FiveAm)
+            .Add(p => p.City, city).Add(p => p.Stale, true));
+        view.Find(".vpp-card").ClassList.ShouldContain("last-known");
+        view.Find(".vpp-card").TextContent.ShouldContain("last known");
+        view.Markup.ShouldContain("City power at 7:13 AM");
+        view.Markup.ShouldContain("City use (last known)");
+        view.Find(".vpp-card").TextContent.ShouldNotContain("in 47 min");
+    }
+
+    [Fact]
+    public void A_pause_stands_out_from_running()
+    {
+        string Time(SimControlStatusDto control) => Render<StatusBar>(parameters => parameters.AddCascadingValue(FiveAm)
+            .Add(p => p.City, City(Mix(), Feed(8000))).Add(p => p.Control, control)).Find("[data-bar=time]").InnerHtml;
+
+        Time(Running with { Paused = true }).ShouldContain("paused-chip");
+        Time(Running).ShouldNotContain("paused-chip");
+        Time(Running with { Paused = true, CompletedAtSeconds = 8000 }).ShouldContain("Run complete");
+    }
+
+    [Fact]
+    public void A_call_running_short_looks_short_everywhere()
+    {
+        CityState city = City(Mix(vppKw: 120), Feed(8000, Call(7200, "Active")));
+        IRenderedComponent<Overview> view = Render<Overview>(parameters => parameters.AddCascadingValue(FiveAm).Add(p => p.City, city));
+        view.Find(".vpp-card.short").TextContent.ShouldContain("Short by: 80 kW");
+        view.Find(".pill.bad").TextContent.ShouldBe("Active · short");
+
+        Render<EventsView>(parameters => parameters.Add(p => p.Feed, city.Events).Add(p => p.Short, true))
+            .Find(".pill.bad").TextContent.ShouldBe("Active · short");
+        Render<Overview>(parameters => parameters.Add(p => p.City, City(Mix(vppKw: 195), Feed(8000, Call(7200, "Active")))))
+            .Find(".vpp-card").ClassList.ShouldContain("live");
+    }
+
+    [Fact]
+    public void A_coming_call_its_circuit_cannot_meet_gives_a_warning_beforehand()
+    {
+        // The call asks circuit 1 for 200 kW. The city has plenty, but not on that circuit.
+        CityState city = City(Mix(), Feed(8000, Call(9000, "Scheduled"))) with
+        {
+            AvailableKw = 900,
+            AvailableByCircuit = new Dictionary<uint, float> { [0] = 900, [1] = 120, [2] = 780 },
+        };
+        CityStatus.Cautions(city, FiveAm).ShouldHaveSingleItem().ShouldBe("Shortfall likely: circuit 1, 7:30 AM");
+        CityStatus.Problems(city, Running, false).ShouldBeEmpty();
+        Render<Overview>(parameters => parameters.AddCascadingValue(FiveAm).Add(p => p.City, city))
+            .Find(".vpp-card .caution").TextContent.ShouldContain("Available: 120 of 200 kW");
+
+        IRenderedComponent<StatusBar> bar = Render<StatusBar>(parameters => parameters.Add(p => p.City, city)
+            .Add(p => p.Cautions, CityStatus.Cautions(city, FiveAm)));
+        bar.Find("[data-bar=health]").ClassList.ShouldContain("caution");
+        bar.Render(parameters => parameters.Add(p => p.Problems, ["Overloaded: circuit 2"]));
+        bar.Find("[data-bar=health]").ClassList.ShouldContain("bad");
+        bar.Find("[data-bar=health] strong").TextContent.ShouldBe("Overloaded: circuit 2");
+
+        // Enough power, a call far off, a circuit already at work, or no figure for it: nothing to warn about.
+        CityStatus.Cautions(city with { AvailableByCircuit = new Dictionary<uint, float> { [1] = 190 } }, FiveAm).ShouldBeEmpty();
+        CityStatus.Cautions(city with { Events = Feed(8000, Call(50_000, "Scheduled")) }, FiveAm).ShouldBeEmpty();
+        CityStatus.Cautions(city with { Events = Feed(8000, Call(7200, "Active"), Call(9000, "Scheduled")) }, FiveAm).ShouldBeEmpty();
+        CityStatus.Cautions(city with { AvailableByCircuit = null }, FiveAm).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void History_marks_an_outage_and_waits_for_devices_to_report_again()
+    {
+        using CityMonitor monitor = new(new BackendClient(new FakeHttpClientFactory(HttpStatusCode.ServiceUnavailable, "")));
+        monitor.MarkGap();
+        monitor.Record(Mix() with { SimTimeSeconds = 100 });
+        monitor.Record(Mix() with { SimTimeSeconds = 160 });
+        monitor.MarkGap();
+        monitor.Record(Mix(reporting: 60) with { SimTimeSeconds = 900 });
+        monitor.Record(Mix() with { SimTimeSeconds = 960 });
+        monitor.Record(Mix() with { SimTimeSeconds = 1020 });
+        monitor.History.Select(sample => (sample.SimTimeSeconds, sample.AfterGap))
+            .ShouldBe([(100L, false), (160L, false), (960L, true), (1020L, false)]);
+
+        // Devices that never come back do not hold the chart up for good.
+        monitor.MarkGap();
+        monitor.Record(Mix(reporting: 60) with { SimTimeSeconds = 2000 });
+        monitor.Record(Mix(reporting: 60) with { SimTimeSeconds = 2130 });
+        monitor.History[^1].ShouldBe(monitor.History[^1] with { SimTimeSeconds = 2130, AfterGap = true });
+
+        // Thinning a long history keeps the mark.
+        for (int time = 3000; time < 3000 + CityMonitor.MaxSamples; time++)
+        {
+            monitor.Record(Mix() with { SimTimeSeconds = time });
+        }
+
+        monitor.History.Count.ShouldBeLessThan(CityMonitor.MaxSamples);
+        monitor.History.Count(sample => sample.AfterGap).ShouldBeInRange(1, 2);
+    }
+
+    [Fact]
+    public void Chart_draws_nothing_across_an_outage()
+    {
+        PowerSample[] history = [.. Enumerable.Range(0, 40).Where(i => i is < 10 or >= 30)
+            .Select(i => new PowerSample(i * 60, 400, 50, 0, 0, AfterGap: i == 30))];
+        DayChartModel model = DayChartModel.Build(history, null)!;
+
+        ChartGap gap = model.Gaps.ShouldHaveSingleItem();
+        gap.X.ShouldBe(model.XOf(540), 0.01);
+        (gap.X + gap.Width).ShouldBe(model.XOf(1800), 0.01);
+        model.Line(power => power.UsedKw).Count(letter => letter == 'M').ShouldBe(2);
+        string band = model.Band(_ => 0, power => power.SolarKw);
+        band.Count(letter => letter == 'M').ShouldBe(2);
+        band.Count(letter => letter == 'Z').ShouldBe(2);
+
+        CityState city = City(Mix(), Feed(2400)) with { History = history };
+        Render<DayChart>(parameters => parameters.Add(p => p.City, city)).Find(".gap").TextContent.ShouldContain("No data");
+        DayChartModel.Build([.. history.Select(sample => sample with { AfterGap = false })], null)!.Gaps.ShouldBeEmpty();
     }
 
     private static string Only(CityState city, SimControlStatusDto? control, bool silent = false) =>

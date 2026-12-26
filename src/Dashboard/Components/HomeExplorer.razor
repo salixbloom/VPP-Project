@@ -13,16 +13,16 @@
     }
     else
     {
-        <p class="caption">Circuit at @At(Homes.SimTimeSeconds)</p>
+        <div class="readouts"><Readout Label="Updated">@At(Homes.SimTimeSeconds)</Readout></div>
         <div class="summary-grid">
             <div><span>Homes</span><strong>@Homes.Homes.Count.ToString("N0")</strong></div>
             <div><span>Homes reporting</span><strong>@Homes.Homes.Count(home => home.NetLoadKw.HasValue).ToString("N0")</strong></div>
-            <div><span>Net load (@(Homes.Homes.Any(home => home.Measured) ? "last meter interval" : "live"))</span><strong>@Homes.Homes.Where(home => home.NetLoadKw.HasValue).Sum(home => (double)home.NetLoadKw!.Value).ToString("N1") kW</strong></div>
-            <div><span>Under dispatch</span><strong>@Homes.Homes.Count(home => home.UnderDispatch)</strong></div>
+            <div><span>Net load (@(Homes.Homes.Any(home => home.Measured) ? "metered" : "live"))</span><strong>@Homes.Homes.Where(home => home.NetLoadKw.HasValue).Sum(home => (double)home.NetLoadKw!.Value).ToString("N1") kW</strong></div>
+            <div><span>On a VPP call</span><strong>@Homes.Homes.Count(home => home.UnderDispatch)</strong></div>
             <div><span>Eligible homes</span><strong>@Homes.Homes.Count(home => home.Eligible)</strong></div>
-            <div><span>Circuit stress</span><strong>@(Homes.Homes.Any(home => home.CircuitConstrained) ? "Constrained" : "Unconstrained")</strong></div>
+            <div><span>Circuit load</span><strong>@(Homes.Homes.Any(home => home.CircuitConstrained) ? "Overloaded" : "Normal")</strong></div>
         </div>
-        <h3>What this circuit is using now</h3>
+        <h3>Circuit power</h3>
         <PowerMix Mix="Mix" />
         <div class="home-explorer-grid">
             <div>
@@ -38,7 +38,7 @@
                     int start = Math.Min(_page * PageSize, Math.Max(0, ((matching.Length - 1) / PageSize) * PageSize));
                 }
                 <table>
-                    <thead><tr><th>Home</th><th>Load (kW)</th><th>Source</th><th>Dispatch</th></tr></thead>
+                    <thead><tr><th>Home</th><th>Load (kW)</th><th>Source</th><th>On a VPP call</th></tr></thead>
                     <tbody>
                         @foreach (HomeMapRowDto home in matching.Skip(start).Take(PageSize))
                         {
@@ -47,7 +47,7 @@
                                             @onclick="() => OnHomeSelected.InvokeAsync(home.HomeId)">Home @home.HomeId</button></td>
                                 <td>@(home.NetLoadKw?.ToString("F2") ?? "—")</td>
                                 <td>@(home.Measured ? "Meter" : home.NetLoadKw.HasValue ? "Estimate" : "Unknown")</td>
-                                <td>@(home.UnderDispatch ? "Active" : "—")</td>
+                                <td>@(home.UnderDispatch ? "Yes" : "—")</td>
                             </tr>
                         }
                     </tbody>
@@ -62,7 +62,7 @@
                 @if (SelectedHome is null)
                 {
                     <h3>Home details</h3>
-                    <p class="empty">Select a home on the map or in the list.</p>
+                    <p class="empty">Select a home</p>
                 }
                 else if (Detail?.Home.HomeId != SelectedHome)
                 {
@@ -72,13 +72,13 @@
                 else
                 {
                     <h3>Home @Detail.Home.HomeId</h3>
-                    <p class="caption">Home at @At(Detail.SimTimeSeconds)</p>
+                    <div class="readouts"><Readout Label="Updated">@At(Detail.SimTimeSeconds)</Readout></div>
                     <PowerMix Mix="HomePowerFlow.Mix(Detail)" />
                     <dl class="home-detail">
                         <dt>Substation</dt><dd>@Detail.SubstationId</dd>
                         <dt>Transformer</dt><dd>@Detail.TransformerId</dd>
-                        <dt>Net load (@(Detail.Home.Measured ? "meter average" : "live"))</dt><dd>@(Detail.Home.NetLoadKw?.ToString("F2") ?? "—") kW</dd>
-                        <dt>Meter interval end</dt><dd>@(Detail.MeterEndSeconds is { } end ? At(end) : "—")</dd>
+                        <dt>Net load (@(Detail.Home.Measured ? "metered" : "live"))</dt><dd>@(Detail.Home.NetLoadKw?.ToString("F2") ?? "—") kW</dd>
+                        <dt>Last meter reading</dt><dd>@(Detail.MeterEndSeconds is { } end ? At(end) : "—")</dd>
                     </dl>
                     @foreach (HomeDeviceDetailDto device in Detail.Devices)
                     {
@@ -87,7 +87,7 @@
                             <span>@(device.Enrolled ? "Enrolled" : "Not enrolled")</span>
                             <dl>
                                 <dt>Power</dt><dd>@(device.Reading?.LastPowerKw.ToString("F2") ?? "—") kW</dd>
-                                <dt>Draw/export rating</dt><dd>@device.MaxChargeKw.ToString("F2") / @device.MaxDischargeKw.ToString("F2") kW</dd>
+                                <dt>Max draw / export</dt><dd>@device.MaxChargeKw.ToString("F2") / @device.MaxDischargeKw.ToString("F2") kW</dd>
                                 <dt>Capacity</dt><dd>@device.CapacityKwh.ToString("F2") kWh</dd>
                                 @if (device.Kind is "Battery" or "EvCharger")
                                 {
@@ -99,17 +99,17 @@
                                 }
                                 <dt>Last reading</dt><dd>@(device.Reading is { } last ? At(last.LastSimTimeSeconds) : "—")</dd>
                                 <dt>Confidence</dt><dd>@(device.Reading?.Confidence.ToString("P0") ?? "—")</dd>
-                                <dt>Dispatch</dt><dd>@(device.Reading is null ? "—" : device.Reading.UnderDispatch ? "Active" : "Idle")</dd>
+                                <dt>VPP call</dt><dd>@(device.Reading is null ? "—" : device.Reading.UnderDispatch ? "Active" : "Idle")</dd>
                             </dl>
                             @if (device.EligibilityReasons.Count > 0)
                             {
-                                <p class="caption">@string.Join(", ", device.EligibilityReasons)</p>
+                                <div class="readouts"><Readout Label="Eligibility">@string.Join(", ", device.EligibilityReasons)</Readout></div>
                             }
                         </div>
                     }
                     @if (Detail.Devices.Count == 0)
                     {
-                        <p class="empty">No devices registered for this home.</p>
+                        <p class="empty">Devices: none</p>
                     }
                 }
             </div>

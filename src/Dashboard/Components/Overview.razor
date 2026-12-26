@@ -4,12 +4,12 @@
 
 <div class="overview" role="region" aria-label="Overview">
     <div class="overview-top">
-        <VppCallCard City="City" />
+        <VppCallCard City="City" Stale="Stale" />
         <div class="summary-grid overview-figures">
             <div>
-                <span>Battery power to call on</span>
+                <span>Available battery power</span>
                 <strong>@(City.AvailableKw is { } available ? $"{available:N0} kW" : "—")</strong>
-                <span>Enrolled, held for 5 minutes</span>
+                <span>Can hold for: 5 min</span>
             </div>
             <div>
                 @{ double? charge = City.Mix is { EnrolledCapacityKwh: > 0 } mix ? mix.EnrolledStoredKwh / mix.EnrolledCapacityKwh * 100 : null; }
@@ -19,28 +19,28 @@
             </div>
             <div>
                 @{ PowerSample? peak = City.History.MaxBy(sample => sample.UsedKw); }
-                <span>City use now</span>
+                <span>@(Stale ? "City use (last known)" : "City use")</span>
                 <strong>@(City.Mix is null ? "—" : $"{City.Mix.Kinds.Sum(row => row.DrawKw):N0} kW")</strong>
-                <span>@(peak is null ? "" : $"Peak {peak.UsedKw:N0} kW at {(Clock ?? SimClock.None).At(peak.SimTimeSeconds)}")</span>
+                <span>@(peak is null ? "" : $"Peak: {peak.UsedKw:N0} kW at {(Clock ?? SimClock.None).At(peak.SimTimeSeconds)}")</span>
             </div>
             <div>
                 <span>Earned this run</span>
                 <strong>@(City.Earnings is { } earned ? Usd(earned.NetUsd) : "—")</strong>
-                <span>@(City.Earnings is { } split ? $"{Usd(split.CustomerUsd)} to customers · {split.SettledEvents} paid" : "Payments are off")</span>
+                <span>@(City.Earnings is { } split ? $"Customers: {Usd(split.CustomerUsd)} · Calls paid: {split.SettledEvents}" : "Payments: off")</span>
             </div>
         </div>
     </div>
     <DayChart City="City" />
     <section class="view" aria-label="City power use">
-        <h2>City power right now</h2>
+        <h2>@(Stale ? $"City power at {(Clock ?? SimClock.None).At(City.Mix?.SimTimeSeconds ?? 0)}" : "City power")</h2>
         <PowerMix Mix="City.Mix" />
     </section>
     <section class="view" aria-label="VPP calls">
         <div class="chart-head"><h2>VPP calls</h2><button type="button" class="row-link" @onclick="OnShowEvents">All calls</button></div>
-        @{ LiveEventDto[] calls = VppCalls.Ordered(City.Events); }
+        @{ LiveEventDto[] calls = VppCalls.Ordered(City.Events); bool isShort = !Stale && CityStatus.ShortfallKw(City) is not null; }
         @if (calls.Length == 0)
         {
-            <p class="empty">No calls are scheduled for this run.</p>
+            <div class="readouts"><Readout Label="Scheduled calls">none</Readout></div>
         }
         else
         {
@@ -50,7 +50,7 @@
                     @foreach (LiveEventDto call in calls.Take(ShownCalls))
                     {
                         <tr><td>@((Clock ?? SimClock.None).At(call.TriggerSimTimeSeconds))</td><td>@call.CircuitId</td>
-                            <td>@call.TargetKw.ToString("N0") kW</td><td><span class="pill @call.Tone()">@call.Result()</span></td></tr>
+                            <td>@call.TargetKw.ToString("N0") kW</td><td><span class="pill @call.Tone(isShort)">@call.Result(isShort)</span></td></tr>
                     }
                 </tbody>
             </table>
@@ -62,6 +62,7 @@
     private const int ShownCalls = 6;
 
     [Parameter, EditorRequired] public CityState City { get; set; } = CityState.Empty;
+    [Parameter] public bool Stale { get; set; }
     [Parameter] public EventCallback OnShowEvents { get; set; }
     [CascadingParameter] public SimClock? Clock { get; set; }
 

@@ -64,12 +64,16 @@ public sealed class PowerFlowTests : BunitContext
         string row = mix.FindAll("[data-gauge='Supplied by'] tbody tr").Single(item => item.TextContent.Contains("VPP", StringComparison.Ordinal)).TextContent;
         row.ShouldContain("4.00");
         row.ShouldContain("40%");
-        mix.Find(".vpp-status").TextContent.ShouldBe("VPP is directing 1 of 3 enrolled batteries.");
+        string readouts = mix.Find(".readouts").TextContent;
+        readouts.ShouldContain("VPP output: 4.00 kW");
+        readouts.ShouldContain("Active batteries: 1 of 3");
+        readouts.ShouldContain("Devices connected: 100% of 14 (−0)");
 
         mix.Render(parameters => parameters.Add(p => p.Mix, new PowerMixDto(600,
             [new PowerMixRowDto("BaseLoad", 10, 0, 9, 9), new PowerMixRowDto("Battery", 0, 7, 5, 5, Enrolled: 3)])));
         mix.Find("[data-gauge='Supplied by'] tbody").TextContent.ShouldNotContain("VPP");
-        mix.Find(".vpp-status").TextContent.ShouldContain("standby");
+        mix.Find(".readouts").TextContent.ShouldContain("VPP output: standby");
+        mix.Find(".readouts").TextContent.ShouldContain("Active batteries: 0 of 3");
     }
 
     [Fact]
@@ -81,7 +85,7 @@ public sealed class PowerFlowTests : BunitContext
         mix.Find("[data-gauge='Used by'] tbody").TextContent.ShouldContain("Battery charge");
         string supplied = mix.Find("[data-gauge='Supplied by'] tbody").TextContent;
         supplied.ShouldContain("Battery discharge");
-        supplied.ShouldContain("VPP (directed batteries)");
+        supplied.ShouldContain("VPP");
     }
 
     [Fact]
@@ -91,7 +95,7 @@ public sealed class PowerFlowTests : BunitContext
             [new PowerMixRowDto("BaseLoad", 1, 0, 1, 1), new PowerMixRowDto("Battery", 0, 5, 1, 1)])));
 
         mix.Find("[data-gauge='Supplied by'] tbody").TextContent.ShouldNotContain("Grid");
-        mix.Markup.ShouldContain("4.00 kW is going out to the grid");
+        mix.Find(".readouts").TextContent.ShouldContain("Sent to grid: 4.00 kW");
     }
 
     [Fact]
@@ -114,7 +118,7 @@ public sealed class PowerFlowTests : BunitContext
         supplied.ShouldContain("2.50");
         supplied.ShouldContain("Solar");
         supplied.ShouldContain("1.50");
-        mix.Markup.ShouldNotContain("going out to the grid");
-        mix.Markup.ShouldContain("6 of 7 devices");
+        mix.Markup.ShouldNotContain("Sent to grid");
+        mix.Find(".readouts").TextContent.ShouldContain("Devices connected: 85% of 7 (−1)");
     }
 }

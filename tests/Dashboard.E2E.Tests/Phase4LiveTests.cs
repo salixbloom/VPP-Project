@@ -111,15 +111,15 @@ public sealed class Phase4LiveTests(Phase4Fixture fixture, BrowserFixture browse
             liveForecast.Series.Any(series => series.Points.Any(point => point.P50Kw > 0 && point.ActualKw.HasValue
                 && point.IssuedAtSeconds < point.SimTimeSeconds)).ShouldBeTrue();
             await TabAsync(page, "Money");
-            await Expect(page.Locator("section[aria-label=Money]")).ToContainTextAsync("1 settled events", new() { Timeout = 120_000 });
+            await Expect(page.Locator("section[aria-label=Money]")).ToContainTextAsync("Calls paid: 1", new() { Timeout = 120_000 });
             await CaptureAsync(page, "money");
             await TabAsync(page, "Health");
-            await Expect(page.Locator("section[aria-label='System health']")).ToContainTextAsync("Telemetry batches received");
+            await Expect(page.Locator("section[aria-label='System health']")).ToContainTextAsync("Batches received");
             await TabAsync(page, "Fleet");
             await Expect(page.Locator("section[aria-label=Fleet]")).ToContainTextAsync(
-                fixture.Product == "UtilityEvent" ? "Utility event capacity" : "devices", new() { Timeout = 120_000 });
+                fixture.Product == "UtilityEvent" ? "Program: utility events" : "Devices:", new() { Timeout = 120_000 });
             await TabAsync(page, "Controls");
-            await Expect(page.Locator("section[aria-label=Controls]")).ToContainTextAsync("Outdoor temperature");
+            await Expect(page.Locator("section[aria-label=Controls]")).ToContainTextAsync("Outdoors");
 
             long complete = call.TriggerSimTimeSeconds + call.DurationSeconds;
             ReplayFrame recorded = await ReadFrameAfterAsync(dashboard, complete, ct);
@@ -156,7 +156,7 @@ public sealed class Phase4LiveTests(Phase4Fixture fixture, BrowserFixture browse
             await Expect(page.Locator("section[aria-label=Events]")).ToContainTextAsync("Measured");
             foreach (string view in (string[])["Fleet", "Forecast", "Money", "Health", "Controls"])
             {
-                await page.GetByRole(AriaRole.Button, new() { Name = $"Recorded {view}", Exact = true }).ClickAsync();
+                await page.GetByRole(AriaRole.Button, new() { Name = view, Exact = true }).ClickAsync();
                 string label = view switch
                 {
                     "Health" => "System health",
@@ -168,7 +168,7 @@ public sealed class Phase4LiveTests(Phase4Fixture fixture, BrowserFixture browse
                 await Expect(recordedView).ToBeVisibleAsync(new() { Timeout = 120_000 });
                 if (view == "Money")
                 {
-                    await Expect(recordedView).ToContainTextAsync("1 settled events");
+                    await Expect(recordedView).ToContainTextAsync("Calls paid: 1");
                     await Expect(recordedView).ToContainTextAsync($"${recorded.Ledger.Sum(entry => entry.TotalUsd):F2}");
                 }
             }
@@ -177,8 +177,8 @@ public sealed class Phase4LiveTests(Phase4Fixture fixture, BrowserFixture browse
             await selector.SelectOptionAsync(earlier.ToString(CultureInfo.InvariantCulture));
             await Expect(page.Locator("[data-replay-time]")).ToHaveAttributeAsync("data-replay-time",
                 earlier.ToString(CultureInfo.InvariantCulture), new() { Timeout = 120_000 });
-            await page.GetByRole(AriaRole.Button, new() { Name = "Recorded Money", Exact = true }).ClickAsync();
-            await Expect(page.Locator("section[aria-label=Money]")).ToContainTextAsync("No settlement entries yet", new() { Timeout = 120_000 });
+            await page.GetByRole(AriaRole.Button, new() { Name = "Money", Exact = true }).ClickAsync();
+            await Expect(page.Locator("section[aria-label=Money]")).ToContainTextAsync("Payments so far: none", new() { Timeout = 120_000 });
             await Expect(page.Locator("#fleet-map-status")).ToHaveAttributeAsync("data-sim-time", $"{prior.Map.SimTimeSeconds}");
             await CaptureAsync(page, "replay-before");
             await TabAsync(page, "Fleet");

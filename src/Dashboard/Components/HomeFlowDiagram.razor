@@ -8,7 +8,7 @@
     <svg viewBox="0 0 640 640" role="img" aria-label="Live power flow at home @Detail.Home.HomeId">
         <g>
             <text x="320" y="34">Home @Detail.Home.HomeId</text>
-            <text class="sub" x="320" y="54">Live device readings · @((Clock ?? SimClock.None).At(Detail.SimTimeSeconds))</text>
+            <text class="sub" x="320" y="54">Live: @((Clock ?? SimClock.None).At(Detail.SimTimeSeconds))</text>
         </g>
         @Wire(flow.Grid, 200, 142, 290, 268, "Grid", flow.Grid.IntoPanelKw is null ? "No reading" : !flow.Grid.Flowing ? "Idle" : flow.Grid.IntoPanelKw > 0 ? "Supplying" : "Receiving")
         @Wire(flow.Vpp, 440, 142, 350, 268, "VPP", VppState(flow))
@@ -20,13 +20,12 @@
             @Wire(device, x, 498, panelX, 332, PowerKinds.Name(device.Kind) + (device.Devices > 1 ? $" ×{device.Devices}" : ""), DeviceState(device))
         }
         <g>
-            <rect class="panel" x="250" y="268" width="140" height="64" rx="8" />
+            <rect class="panel" x="250" y="268" width="140" height="64" rx="1" />
             <text x="320" y="295">Electric panel</text>
-            <text class="sub" x="320" y="317">@Used(flow) in use</text>
+            <text class="sub" x="320" y="317">In use: @Used(flow)</text>
         </g>
         <g>
-            <text class="sub" x="320" y="600">VPP power travels over the grid line. The VPP node shows the share</text>
-            <text class="sub" x="320" y="618">of that exchange a dispatched device is responsible for.</text>
+            <text class="sub" x="320" y="610">VPP: its share of the grid flow</text>
         </g>
     </svg>
 </div>
@@ -48,7 +47,7 @@
             {
                 <path class="dots @(wire.IntoPanelKw < 0 ? "reverse" : "")" d="@path" style="animation-duration:@Period(wire.IntoPanelKw!.Value)" />
             }
-            <rect class="node" x="@N(x - 50)" y="@N(top)" width="100" height="72" rx="8" />
+            <rect class="node" x="@N(x - 50)" y="@N(top)" width="100" height="72" rx="1" />
             <text x="@N(x)" y="@N(top + 20)">@name</text>
             <text class="kw" x="@N(x)" y="@N(top + 42)">@Kw(wire.IntoPanelKw)</text>
             <text class="sub" x="@N(x)" y="@N(top + 61)">@state</text>

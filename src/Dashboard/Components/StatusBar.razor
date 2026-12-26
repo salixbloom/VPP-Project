@@ -2,7 +2,7 @@
 @using System.Globalization
 @using Dashboard.Services
 
-<header class="status-bar" aria-label="City status">
+<header class="status-bar @(Stale ? "stale" : "") @(Still ? "still" : "")" aria-label="City status">
     <h1>Spokane VPP</h1>
     @{
         DateTime? local = Clock?.Local(Now);
@@ -10,10 +10,17 @@
         LiveEventDto? next = VppCalls.Ordered(City.Events).FirstOrDefault(call => call.IsUpcoming());
     }
     <div class="bar-item" data-bar="time">
-        <span class="bar-icon" aria-hidden="true">@SkyIcon(local)</span>
+        <svg class="sky-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="@SkyIcon(local)" /></svg>
         <div>
-            <strong>@(local?.ToString("ddd h:mm tt", CultureInfo.InvariantCulture) ?? $"{Now:N0} s")</strong>
-            <span>@Pace</span>
+            <strong>@(Stale ? "Last data: " : "")@(local?.ToString("ddd h:mm tt", CultureInfo.InvariantCulture) ?? $"{Now:N0} s")</strong>
+            @if (Control is { Paused: true, Completed: false })
+            {
+                <span class="paused-chip"><span aria-hidden="true">❚❚ </span>Paused</span>
+            }
+            else
+            {
+                <span>@Pace</span>
+            }
         </div>
     </div>
     @if (Control?.Weather?.OutdoorC is { } outdoor)
@@ -30,24 +37,25 @@
         <div>
             @if (active.Length > 0)
             {
-                <strong>VPP supplying @SupplyKw.ToString("N0") of @active.Sum(call => call.TargetKw).ToString("N0") kW</strong>
-                <span>@SimClock.Length(active.Max(call => call.EndSeconds()) - Now) left</span>
+                <strong>@(Stale ? "Last VPP output" : "VPP output"): @SupplyKw.ToString("N0") of @active.Sum(call => call.TargetKw).ToString("N0") kW</strong>
+                <span>@(Stale ? "Output now: unknown" : $"Ends in: {SimClock.Length(active.Max(call => call.EndSeconds()) - Now)}")</span>
             }
             else
             {
-                <strong>VPP on standby</strong>
-                <span>@(next is null ? "No calls scheduled" : $"Next call {(Clock ?? SimClock.None).At(next.TriggerSimTimeSeconds)}")</span>
+                <strong>VPP: standby@(Stale ? " (last known)" : "")</strong>
+                <span>@(next is null ? "Next call: none" : $"Next call: {(Clock ?? SimClock.None).At(next.TriggerSimTimeSeconds)}")</span>
             }
         </div>
     </div>
-    <div class="bar-item bar-health @(Connecting ? "" : Problems.Count > 0 ? "bad" : "good")" data-bar="health" role="status">
-        <span class="bar-icon" aria-hidden="true">@(Connecting ? "…" : Problems.Count > 0 ? "⚠" : "✓")</span>
+    <div class="bar-item bar-health @(Connecting ? "" : Problems.Count > 0 ? "bad" : Cautions.Count > 0 ? "caution" : "good")" data-bar="health" role="status">
+        <span class="bar-icon" aria-hidden="true">@(Connecting ? "…" : Problems.Count > 0 ? "⚠" : Cautions.Count > 0 ? "◆" : "✓")</span>
         <div>
-            <strong>@(Connecting ? "Connecting" : Problems.Count > 0 ? Problems[0] : "All good")</strong>
-            @if (Problems.Count > 1)
+            @{ string[] messages = [.. Problems, .. Cautions]; }
+            <strong>@(Connecting ? "Connecting" : messages.Length > 0 ? messages[0] : "All good")</strong>
+            @if (messages.Length > 1)
             {
-                <details><summary>@(Problems.Count - 1) more</summary>
-                    <ul>@foreach (string problem in Problems.Skip(1)) { <li>@problem</li> }</ul>
+                <details><summary>@(messages.Length - 1) more</summary>
+                    <ul>@foreach (string problem in messages.Skip(1)) { <li>@problem</li> }</ul>
                 </details>
             }
         </div>
@@ -55,10 +63,24 @@
 </header>
 
 @code {
+    // Drawn as lines on a 24-unit square, so they match on every computer. Weather characters turn into emoji on some.
+    private const string Dial = "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2";
+    private const string Sun = "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8";
+    private const string Moon = "M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z";
+    private const string Cloud = "M7 18.5a4 4 0 0 1-.3-8a5.5 5.5 0 0 1 10.6 1.2a3.5 3.5 0 0 1-.3 6.8z";
+    private const string SunBehindCloud = "M9 20a3.5 3.5 0 0 1-.2-7a4.8 4.8 0 0 1 9.2 1a3 3 0 0 1-.2 6zM6 11.5a4 4 0 1 1 6.6-3.7M9 1.5v1.8M2.2 8.5H4M4.2 3.7l1.3 1.3M13.8 3.7l-1.3 1.3";
+
     [Parameter, EditorRequired] public CityState City { get; set; } = CityState.Empty;
     [Parameter] public SimControlStatusDto? Control { get; set; }
     [Parameter] public IReadOnlyList<string> Problems { get; set; } = [];
+    [Parameter] public IReadOnlyList<string> Cautions { get; set; } = [];
     [Parameter] public bool Connecting { get; set; }
+
+    /// <summary>The figures are the last ones received, not the current ones.</summary>
+    [Parameter] public bool Stale { get; set; }
+
+    /// <summary>Nothing is moving in the city, so nothing moves on the page.</summary>
+    [Parameter] public bool Still { get; set; }
     [CascadingParameter] public SimClock? Clock { get; set; }
 
     private long Now => City.Mix?.SimTimeSeconds ?? 0;
@@ -66,16 +88,15 @@
 
     private string Pace => Control switch
     {
-        null => "Speed unknown",
+        null => "Speed: unknown",
         { Completed: true } => "Run complete",
-        { Paused: true } => "Paused",
-        { SpeedMultiplier: 0 } => "Running as fast as possible",
+        { SpeedMultiplier: 0 } => "Running · max speed",
         _ => $"Running · {Control.SpeedMultiplier.ToString("0.#", CultureInfo.InvariantCulture)}×",
     };
 
-    private string SkyIcon(DateTime? local) => local is null ? "◷"
-        : local.Value.Hour is < 6 or >= 20 ? "☾"
-        : Control?.Sky?.Kind switch { "OvercastLow" or "OvercastMedium" or "OvercastHigh" => "☁", "ThinCloud" or "BrokenCloud" => "⛅", _ => "☀" };
+    private string SkyIcon(DateTime? local) => local is null ? Dial
+        : local.Value.Hour is < 6 or >= 20 ? Moon
+        : Control?.Sky?.Kind switch { "OvercastLow" or "OvercastMedium" or "OvercastHigh" => Cloud, "ThinCloud" or "BrokenCloud" => SunBehindCloud, _ => Sun };
 
     private string Sky(float outdoor) => Control?.Sky is { } sky
         ? $"{sky.Name}{(Control.Weather?.IrradianceWPerM2 > 0 ? $" · {sky.AveragePercent}% sun" : "")}"

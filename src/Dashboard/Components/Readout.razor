@@ -1,0 +1,11 @@
+@namespace Dashboard.Components
+
+<span class="readout" title="@Title">@Label: <b>@ChildContent</b></span>
+
+@code {
+    /// <summary>What the value is, short enough to find at a glance. Put several in a "readouts" row.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    [Parameter] public string? Title { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

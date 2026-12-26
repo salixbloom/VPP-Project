@@ -14,7 +14,7 @@ public sealed class ForecastViewTests : Bunit.BunitContext
     {
         IRenderedComponent<ForecastView> component = Render<ForecastView>();
 
-        component.Markup.ShouldContain("Waiting for the first live availability observation");
+        component.Markup.ShouldContain("Waiting for readings");
     }
 
     [Fact]

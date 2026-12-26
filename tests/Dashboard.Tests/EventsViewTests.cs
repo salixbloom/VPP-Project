@@ -15,7 +15,7 @@ public sealed class EventsViewTests : Bunit.BunitContext
         IRenderedComponent<EventsView> component = Render<EventsView>(parameters => parameters
             .Add(p => p.Feed, new LiveEventFeedDto("RtoBaaja2108", 0, [])));
 
-        component.Markup.ShouldContain("No events scheduled.");
+        component.Markup.ShouldContain("To add calls");
         component.FindAll("table").Count.ShouldBe(0);
     }
 
@@ -37,7 +37,7 @@ public sealed class EventsViewTests : Bunit.BunitContext
         rows.Count.ShouldBe(2);
         rows[0].TextContent.ShouldContain("300");
         rows[1].TextContent.ShouldContain("100");
-        rows[1].TextContent.ShouldContain("Measured · 60% of target");
+        rows[1].TextContent.ShouldContain("Measured: 60% of target");
 
         await component.InvokeAsync(() => component.Find("tr[data-event-start='100'] button").Click());
         string details = component.Find("tr.call-detail").TextContent;

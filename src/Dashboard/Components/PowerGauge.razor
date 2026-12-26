@@ -9,6 +9,7 @@
 }
 <div class="power-mix" data-gauge="@Heading">
     <svg viewBox="0 0 220 126" role="img" aria-label="@Describe(slices, percent, total)">
+        <path class="scale" d="@Scale" pathLength="100" stroke-dasharray="0.4 9.56" />
         <path class="track" d="@Arc" />
         @{ double start = 0; }
         @for (int i = 0; i < slices.Length; i++)
@@ -39,6 +40,9 @@
 
 @code {
     private const string Arc = "M 20 110 A 90 90 0 0 1 200 110";
+
+    // A mark every tenth of the way round.
+    private const string Scale = "M 6 110 A 104 104 0 0 1 214 110";
     private const double Gap = 0.7;
 
     [Parameter, EditorRequired] public string Heading { get; set; } = "";

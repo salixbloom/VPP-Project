@@ -5,23 +5,27 @@
     <h2>Money</h2>
     @if (Status is { Enabled: true } settings)
     {
-        <p class="caption">Simulated @(settings.Product ?? "capacity") program ·
+        <div class="readouts">
+            <Readout Label="Simulated program">@(settings.Product ?? "Capacity")</Readout>
             @if (settings.Product is null or "Capacity")
             {
-                <text>$@settings.PriceUsdPerMwDay.ToString("F2")/MW-day · $@settings.ShortfallUsdPerKw.ToString("F2")/kW shortfall · </text>
+                <Readout Label="Price">$@settings.PriceUsdPerMwDay.ToString("F2")/MW-day</Readout>
+                <Readout Label="Shortfall penalty">$@settings.ShortfallUsdPerKw.ToString("F2")/kW</Readout>
             }
-            @(settings.Product == "UtilityEvent" ? "100" : settings.CustomerSharePercent.ToString("F0"))% customer share ·
-            @settings.SettledEvents settled events</p>
+            <Readout Label="Customer share">@(settings.Product == "UtilityEvent" ? "100" : settings.CustomerSharePercent.ToString("F0"))%</Readout>
+            <Readout Label="Calls paid">@settings.SettledEvents</Readout>
+        </div>
     }
     else if (Status is { Enabled: false })
     {
-        <p class="caption">Live market settlement is disabled for this run.</p>
+        <div class="readouts"><Readout Label="Payments">off</Readout></div>
     }
     @if (Entries.Count == 0)
     {
-        <p class="empty">
-            No settlement entries yet. Completed events appear here once their meter coverage is complete and the ledger is written.
-        </p>
+        if (Status is not { Enabled: false })
+        {
+            <div class="readouts"><Readout Label="Payments so far">none</Readout><Readout Label="Added when">a call ends and all its meters report</Readout></div>
+        }
     }
     else
     {
@@ -33,11 +37,11 @@
         <div class="summary-grid">
             <div><span>Revenue</span><strong>$@((net + penalties).ToString("F2"))</strong></div>
             <div><span>Penalties</span><strong>$@penalties.ToString("F2")</strong></div>
-            <div><span>Net settlement</span><strong>$@net.ToString("F2")</strong></div>
-            <div><span>Customer net payments</span><strong>$@Entries.Sum(e => e.CustomerShareUsd).ToString("F2")</strong></div>
-            <div><span>VPP net revenue</span><strong>$@Entries.Sum(e => e.VppShareUsd).ToString("F2")</strong></div>
+            <div><span>Net</span><strong>$@net.ToString("F2")</strong></div>
+            <div><span>Paid to customers</span><strong>$@Entries.Sum(e => e.CustomerShareUsd).ToString("F2")</strong></div>
+            <div><span>Kept by VPP</span><strong>$@Entries.Sum(e => e.VppShareUsd).ToString("F2")</strong></div>
         </div>
-        <h3>Event settlements</h3>
+        <h3>Paid calls</h3>
         <div class="table-scroll">
         <table>
             <thead><tr><th>Call</th><th>Devices</th><th>Revenue</th><th>Penalties</th><th>Net</th></tr></thead>
@@ -52,11 +56,11 @@
             </tbody>
         </table>
         </div>
-        <h3>Device ledger</h3>
+        <h3>Payments by device</h3>
         <div class="controls-row">
-            <label for="ledger-interval">Event</label>
+            <label for="ledger-interval">Call</label>
             <select id="ledger-interval" @bind="_interval" @bind:after="ResetPage">
-                <option value="">All events</option>
+                <option value="">All calls</option>
                 @foreach (long interval in Entries.Select(e => e.IntervalStartSeconds).Distinct().OrderByDescending(t => t))
                 {
                     <option value="@interval">@At(interval)</option>
@@ -83,7 +87,7 @@
             </tbody>
             <tfoot>
                 <tr>
-                    <td colspan="5">Total for selection</td>
+                    <td colspan="5">Total</td>
                     <td>$@matching.Sum(e => e.TotalUsd).ToString("F2")</td>
                 </tr>
             </tfoot>

@@ -3,26 +3,26 @@
 
 <section class="view" aria-label="System health">
     <h2>System health</h2>
-    <dl>
-        <dt>Telemetry batches received</dt>
+    <dl class="readings">
+        <dt>Batches received</dt>
         <dd>@(IngestStats?.Batches.ToString() ?? "-")</dd>
         <dt>Readings received</dt>
         <dd>@(IngestStats?.Readings.ToString() ?? "-")</dd>
-        <dt>Batches published by sim</dt>
+        <dt>Batches sent</dt>
         <dd>@(PublishStats?.Batches.ToString() ?? "-")</dd>
-        <dt>Published minus received batches</dt>
+        <dt>Batches on the way</dt>
         <dd>@(BatchDifference?.ToString() ?? "-")</dd>
-        <dt>Recent ingest batches/s</dt>
+        <dt>Batches per second</dt>
         <dd>@(BatchesPerSecond?.ToString("F1") ?? "-")</dd>
-        <dt>Recent ingest readings/s</dt>
+        <dt>Readings per second</dt>
         <dd>@(ReadingsPerSecond?.ToString("F1") ?? "-")</dd>
-        <dt>Pending MQTT publications</dt>
+        <dt>Messages waiting</dt>
         <dd>@(PublishLag?.PendingMessages.ToString() ?? "-")</dd>
-        <dt>Oldest pending publication (s)</dt>
+        <dt>Oldest waiting (s)</dt>
         <dd>@(PublishLag?.OldestPendingSeconds.ToString("F2") ?? "-")</dd>
-        <dt>Last broker acknowledgement (s)</dt>
+        <dt>Last confirmation time (s)</dt>
         <dd>@(PublishLag?.LastAcknowledgementSeconds.ToString("F2") ?? "-")</dd>
-        <dt>Maximum broker acknowledgement (s)</dt>
+        <dt>Slowest confirmation (s)</dt>
         <dd>@(PublishLag?.MaximumAcknowledgementSeconds.ToString("F2") ?? "-")</dd>
     </dl>
 </section>

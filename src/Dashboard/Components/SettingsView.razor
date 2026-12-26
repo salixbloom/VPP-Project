@@ -1,0 +1,55 @@
+@namespace Dashboard.Components
+@inject IJSRuntime JS
+
+<section class="view" aria-label="Settings">
+    <h2>Settings</h2>
+    <h3 id="theme-heading">Color theme</h3>
+    <div class="controls-row" role="group" aria-labelledby="theme-heading">
+        @foreach ((string value, string name) in Themes)
+        {
+            <button type="button" aria-pressed="@(value == _theme ? "true" : "false")" @onclick="() => ChooseAsync(value)">@name</button>
+        }
+    </div>
+    <div class="readouts">
+        <Readout Label="Day">light, for bright rooms</Readout>
+        <Readout Label="Match this computer">follows its light or dark setting</Readout>
+        <Readout Label="Saved in">this browser only</Readout>
+    </div>
+</section>
+
+@code {
+    private static readonly (string Value, string Name)[] Themes = [("night", "Night"), ("day", "Day"), ("auto", "Match this computer")];
+
+    private string? _theme;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            _theme = await JS.InvokeAsync<string?>("siteTheme.choice") ?? "night";
+            StateHasChanged();
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page closed before it answered.
+        }
+    }
+
+    private async Task ChooseAsync(string theme)
+    {
+        _theme = theme;
+        try
+        {
+            await JS.InvokeVoidAsync("siteTheme.choose", theme);
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page has already closed.
+        }
+    }
+}

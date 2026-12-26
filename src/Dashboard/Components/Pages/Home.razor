@@ -7,18 +7,15 @@
 @inject CityMonitor Monitor
 
 <CascadingValue Value="_clock">
-<StatusBar City="_city" Control="_control" Connecting="!_controlAnswered && _city.Mix is null"
-           Problems="CityStatus.Problems(_city, _control, _controlPolled && _control is null)" />
-<main class="dashboard-body">
-<div class="dashboard-workspace @(_activeTab == ReplayTab || (_selection.CircuitId.HasValue && _activeTab == FleetTab) ? "wide-map" : "")">
-<div class="dashboard-panel">
-@if (_control is { Completed: true } completed)
-{
-    <p id="run-complete" class="notice" role="status">
-        Run complete at sim second @completed.CompletedAtSeconds, the end of the scenario. The views show its final
-        state and Replay still works. To run again, restart the AppHost; for a longer run, raise the scenario's durationSeconds.
-    </p>
+@{
+    bool silent = _controlPolled && _control is null;
+    bool stale = CityStatus.IsStale(_city, _control, silent);
+    bool still = stale || _control is { Paused: true } or { Completed: true };
+    // A replayed moment is complete and has its own clock, whatever the live city is doing.
+    bool live = _activeTab != ReplayTab;
 }
+<StatusBar City="_city" Control="_control" Connecting="!_controlAnswered && _city.Mix is null" Stale="stale" Still="still"
+           Problems="CityStatus.Problems(_city, _control, silent)" Cautions="CityStatus.Cautions(_city, _clock)" />
 <nav class="tabs" role="tablist" aria-label="Dashboard views" data-interactive="@_interactive.ToString().ToLowerInvariant()">
     @foreach (string tab in TabNames)
     {
@@ -28,12 +25,31 @@
         </button>
     }
 </nav>
-
+<main class="dashboard-body @(stale && live ? "stale" : "") @(still && live ? "still" : "")">
+<div class="dashboard-workspace @(_activeTab == ReplayTab || (_selection.CircuitId.HasValue && _activeTab == FleetTab) ? "wide-map" : "")">
+<div class="dashboard-panel">
+@if (_control is { Completed: true } completed)
+{
+    <p id="run-complete" class="notice" role="status">
+        <span class="readouts">
+            <Readout Label="Run complete">sim second @completed.CompletedAtSeconds</Readout>
+            <Readout Label="Replay">still available</Readout>
+            <Readout Label="Run again">restart the AppHost</Readout>
+            <Readout Label="Run longer">raise durationSeconds in the scenario</Readout>
+        </span>
+    </p>
+}
+@if (stale && live)
+{
+    <p id="stale-data" class="notice stale-notice" role="status">
+        <strong>No current readings.</strong> Last data: @_clock.At(_city.Mix!.SimTimeSeconds)
+    </p>
+}
 <div class="tab-content" role="tabpanel">
     @switch (_activeTab)
     {
         case OverviewTab:
-            <Overview City="_city" OnShowEvents="() => SelectTabAsync(EventsTab)" />
+            <Overview City="_city" Stale="stale" OnShowEvents="() => SelectTabAsync(EventsTab)" />
             break;
         case FleetTab:
             if (_selection.CircuitId is { } circuit)
@@ -47,7 +63,7 @@
             }
             break;
         case EventsTab:
-            <EventsView Feed="_events" />
+            <EventsView Feed="_events" Short="!stale && CityStatus.ShortfallKw(_city) is not null" />
             break;
         case ForecastTab:
             <ForecastView Forecast="_forecast" />
@@ -65,10 +81,13 @@
         case ReplayTab:
             <ReplayControls OnFrameChanged="SetReplayFrameAsync" />
             break;
+        case SettingsTab:
+            <SettingsView />
+            break;
     }
 </div>
 </div>
-<MapView @ref="_map" Sky="_control?.Sky" SunWPerM2="_control?.Weather?.IrradianceWPerM2 ?? 0" OnSelection="SelectMapAsync" OnBack="LeaveHomeAsync"
+<MapView @ref="_map" Still="still && live" Sky="_control?.Sky" SunWPerM2="_control?.Weather?.IrradianceWPerM2 ?? 0" OnSelection="SelectMapAsync" OnBack="LeaveHomeAsync"
          Home="@(_activeTab == FleetTab && _homeDetail?.Home.HomeId == _selection.HomeId ? _homeDetail : null)" />
 </div>
 </main>
@@ -83,9 +102,10 @@
     private const string HealthTab = "Health";
     private const string ControlsTab = "Controls";
     private const string ReplayTab = "Replay";
+    private const string SettingsTab = "Settings";
 
     private static readonly string[] TabNames =
-        [OverviewTab, FleetTab, EventsTab, ForecastTab, MoneyTab, HealthTab, ControlsTab, ReplayTab];
+        [OverviewTab, FleetTab, EventsTab, ForecastTab, MoneyTab, HealthTab, ControlsTab, ReplayTab, SettingsTab];
 
     private string _activeTab = OverviewTab;
     private CityState _city = CityState.Empty;

@@ -5,7 +5,7 @@
     <h2>Forecast vs actual</h2>
     @if (Forecast is null || Forecast.Series.Count == 0)
     {
-        <p class="empty">Waiting for the first live availability observation…</p>
+        <p class="empty">Waiting for readings…</p>
     }
     else
     {
@@ -26,22 +26,22 @@
                     <option value="@item.CircuitId">@(item.CircuitId == 0 ? (Forecast.Profile == "SpokaneToday" ? "All utility circuits" : "All poolable circuits") : $"Circuit {item.CircuitId}")</option>
                 }
             </select>
-            <span class="caption">@Forecast.Profile · as of @At(Forecast.SimTimeSeconds)</span>
+            <div class="readouts"><Readout Label="Rules">@Forecast.Profile</Readout><Readout Label="Updated">@At(Forecast.SimTimeSeconds)</Readout></div>
         </div>
         <div class="summary-grid">
-            <div><span>Observed availability</span><strong>@Kw(latest?.ActualKw)</strong></div>
-            <div><span>Next 5 min P50</span><strong>@Kw(prediction?.P50Kw)</strong></div>
-            <div><span>Next 5 min P90</span><strong>@Kw(prediction?.P90Kw)</strong></div>
-            <div><span>P50 mean absolute error</span><strong>@(error.HasValue ? $"{error:F1} kW" : "—")</strong></div>
-            <div><span>Matched forecasts</span><strong>@comparable.Length</strong></div>
+            <div><span>Available now</span><strong>@Kw(latest?.ActualKw)</strong></div>
+            <div><span>In 5 min, likely (P50)</span><strong>@Kw(prediction?.P50Kw)</strong></div>
+            <div><span>In 5 min, cautious (P90)</span><strong>@Kw(prediction?.P90Kw)</strong></div>
+            <div><span>Average error (P50)</span><strong>@(error.HasValue ? $"{error:F1} kW" : "—")</strong></div>
+            <div><span>Forecasts checked</span><strong>@comparable.Length</strong></div>
         </div>
         @if (prediction is null)
         {
-            <p class="empty">Collecting availability observations. Forecasts begin after three samples.</p>
+            <div class="readouts"><Readout Label="Forecast starts after">3 samples</Readout></div>
         }
         else
         {
-            <p class="caption">Latest forecast issued at @At(prediction.IssuedAtSeconds!.Value), valid at @At(prediction.SimTimeSeconds), using @prediction.SampleCount observations.</p>
+            <div class="readouts"><Readout Label="Latest forecast">@At(prediction.IssuedAtSeconds!.Value)</Readout><Readout Label="For">@At(prediction.SimTimeSeconds)</Readout><Readout Label="Samples used">@prediction.SampleCount</Readout></div>
         }
         <div class="table-scroll">
             <table>
@@ -70,9 +70,15 @@
                 </tbody>
             </table>
         </div>
-        <p class="caption"><span class="forecast-key">■ P50 forecast</span> · <span class="actual-key">■ observed availability</span>.
-            Samples every @Forecast.SampleIntervalSeconds sim seconds, rolling @Forecast.HistoryWindowSeconds-second history,
-            @Forecast.HorizonSeconds-second horizon. P90 is the conservative exceedance estimate. The actual column is the live eligible, unconstrained pool's estimated available capacity. Metered event delivery appears in Events.</p>
+        <div class="readouts">
+            <span class="forecast-key">■ P50 forecast</span>
+            <span class="actual-key">■ Actual</span>
+            <Readout Label="Counts as actual">power available from eligible homes on circuits with room</Readout>
+            <Readout Label="Sampled every">@Forecast.SampleIntervalSeconds s</Readout>
+            <Readout Label="History">@Forecast.HistoryWindowSeconds s</Readout>
+            <Readout Label="Looks ahead">@Forecast.HorizonSeconds s</Readout>
+            <Readout Label="Metered delivery">see Events</Readout>
+        </div>
     }
 </section>
 

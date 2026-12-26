@@ -19,7 +19,7 @@ public sealed class ReplayControlsTests : Bunit.BunitContext
         IRenderedComponent<ReplayControls> component = Render<ReplayControls>();
         await component.InvokeAsync(() => component.Find("button").Click());
 
-        component.Markup.ShouldContain("No readings stored for that window.");
+        component.Find(".readouts").TextContent.ShouldBe("Readings in range: none");
     }
 
     [Fact]
@@ -36,11 +36,11 @@ public sealed class ReplayControlsTests : Bunit.BunitContext
         IRenderedComponent<ReplayControls> component = Render<ReplayControls>();
         await component.InvokeAsync(() => component.Find("button").Click());
 
-        component.Markup.ShouldContain("2 readings");
-        component.Markup.ShouldContain("Sim time 100");
+        component.Find("section").TextContent.ShouldContain("Readings in range: 2");
+        component.Find("section").TextContent.ShouldContain("Sim second: 100");
         component.FindAll("input[type=range]").Count.ShouldBe(1);
         await component.Find("input[type=range]").InputAsync(new() { Value = "1" });
-        component.Markup.ShouldContain("Sim time 200");
+        component.Find("section").TextContent.ShouldContain("Sim second: 200");
     }
 
     [Fact]
@@ -49,6 +49,6 @@ public sealed class ReplayControlsTests : Bunit.BunitContext
         Services.AddSingleton(new BackendClient(new FakeHttpClientFactory(HttpStatusCode.ServiceUnavailable, "[]")));
         IRenderedComponent<ReplayControls> component = Render<ReplayControls>();
         await component.InvokeAsync(() => component.Find("button").Click());
-        component.Markup.ShouldContain("Could not load stored readings.");
+        component.Markup.ShouldContain("Loading failed.");
     }
 }
