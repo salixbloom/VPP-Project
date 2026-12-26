@@ -101,6 +101,10 @@ public sealed class ReferenceEngine
     private readonly bool[] _hasWaterHeater;
 
     private readonly bool _solarPanelsHeat;
+    private readonly PowerCuts? _powerCuts;
+
+    // Setpoints no home reaches, which keep heating and cooling off during a power cut.
+    private static readonly SetpointWindow NoPower = new(0, HeatingC: -1000f, CoolingC: 1000f);
 
     /// <summary>Homes whose lights are their own device, and so are left out of their base load.</summary>
     private readonly bool[] _hasLighting;
@@ -165,7 +169,8 @@ public sealed class ReferenceEngine
         DayOfWeek epochDayUtc = DayOfWeek.Monday,
         GridBroadcasts? broadcasts = null,
         bool relaxHeatingInWarmWeather = false,
-        bool solarPanelsHeat = false)
+        bool solarPanelsHeat = false,
+        PowerCuts? powerCuts = null)
     {
         ArgumentNullException.ThrowIfNull(state);
 
@@ -181,6 +186,7 @@ public sealed class ReferenceEngine
         _broadcasts = broadcasts;
         _relaxHeatingInWarmWeather = relaxHeatingInWarmWeather;
         _solarPanelsHeat = solarPanelsHeat;
+        _powerCuts = powerCuts;
         _seed = seed;
         _utcOffsetSeconds = utcOffsetSeconds;
         if ((uint)epochDayUtc > (uint)DayOfWeek.Saturday)
@@ -348,6 +354,9 @@ public sealed class ReferenceEngine
     private float SunlightAt(int home) =>
         _state.IrradianceWPerM2 * (_localSunlight?.SunFraction(home, _state.SimTimeSeconds) ?? 1f);
 
+    /// <summary>Whether the last step cut or restored power anywhere.</summary>
+    internal bool PowerCutsChanged { get; private set; }
+
     internal void CompleteStep(long endSeconds)
     {
         RollUpCircuitsAndSubstations();
@@ -355,6 +364,7 @@ public sealed class ReferenceEngine
         // Step 8.
         _gridObserver?.Observe(endSeconds, _stepSeconds, _state.TransformerNetKw,
             _state.CircuitNetKw, _state.SubstationNetKw);
+        PowerCutsChanged = _powerCuts?.Update(_state.TransformerNetKw, _state.CircuitNetKw, endSeconds, _stepSeconds) ?? false;
 
         _state.SimTimeSeconds = endSeconds;
         _communications?.AfterStep(endSeconds);
@@ -393,6 +403,7 @@ public sealed class ReferenceEngine
         RaiseOccupantEvents(homes);
         ChooseLocalDevicePower(homes);
         ApplyDispatchOverrides(homes);
+        CutPower(homes);
         IntegratePhysics(homes);
         ComputeHomeNetLoad(homes);
     }
@@ -608,6 +619,11 @@ public sealed class ReferenceEngine
 
     private SetpointWindow ThermostatAt(int home, HomeArchetype archetype, long simTime)
     {
+        if (_powerCuts?.IsOut(home) == true)
+        {
+            return NoPower;
+        }
+
         City city = _state.City;
         SetpointWindow setpoints = city.Thermostats.IsEmpty
             ? archetype.Schedule.At(simTime, _utcOffsetSeconds)
@@ -876,6 +892,32 @@ public sealed class ReferenceEngine
     }
 
     /// <summary>
+    /// Switches off everything in homes without power (decision 0096). That includes solar panels and batteries,
+    /// whose inverters shut down when the grid does.
+    /// </summary>
+    private void CutPower(RegionRange homes)
+    {
+        if (_powerCuts is not { HomesOut: > 0 } cuts)
+        {
+            return;
+        }
+
+        IReadOnlyList<DeviceTable> tables = _state.City.Devices;
+        for (int t = 0; t < tables.Count; t++)
+        {
+            ReadOnlySpan<int> homeIndices = tables[t].HomeIndices;
+            float[] power = _state.DevicesWritable[t].PowerKwWritable;
+            for (int row = LowerBound(homeIndices, homes.Start); row < homeIndices.Length && homeIndices[row] < homes.End; row++)
+            {
+                if (cuts.IsOut(homeIndices[row]))
+                {
+                    power[row] = 0f;
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// Step 5. Advances indoor temperature and device state using the current step's inputs.
     /// <para>
     /// Integration reads the <i>same</i> start-of-step inputs that control did, so the two cannot
@@ -977,7 +1019,8 @@ public sealed class ReferenceEngine
                         (WaterHeaterSpec)_deviceSpecs[t][i]!,
                         state,
                         i,
-                        _hotWaterDrawKwh[home]);
+                        _hotWaterDrawKwh[home],
+                        powered: _powerCuts?.IsOut(home) != true);
                 }
                 else if (table.Kind == DeviceKind.SolarPv)
                 {
@@ -1030,7 +1073,7 @@ public sealed class ReferenceEngine
     /// <param name="index">Row within the table.</param>
     /// <param name="drawKwh">The same draw control saw, per decision 0039.</param>
     private void IntegrateWaterHeater(
-        WaterHeaterSpec spec, DeviceState state, int index, double drawKwh)
+        WaterHeaterSpec spec, DeviceState state, int index, double drawKwh, bool powered)
     {
         float tankC = state.TemperatureC[index];
         if (tankC <= 0f)
@@ -1044,7 +1087,8 @@ public sealed class ReferenceEngine
             state.HeatingWritable[index],
             ambientC: AmbientIndoorC,
             drawKwh,
-            _stepSeconds);
+            _stepSeconds,
+            allowHeating: powered);
 
         state.TemperatureCWritable[index] = result.TankC;
         state.HeatingWritable[index] = result.Heating;

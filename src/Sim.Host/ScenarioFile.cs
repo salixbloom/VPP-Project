@@ -45,6 +45,9 @@ internal sealed record ScenarioFile
 
     /// <summary>Whether solar panels heat up in the sun and lose output (decision 0095).</summary>
     public bool SolarPanelsHeat { get; init; }
+
+    /// <summary>Whether homes lose power when a circuit stays over its limit (decision 0096).</summary>
+    public bool PowerCuts { get; init; }
     public SnapshotInput? Snapshots { get; init; }
 
     internal static ScenarioFile Read(string path)
@@ -94,6 +97,11 @@ internal sealed record ScenarioFile
                 spokane.Grid.Transformers.Select(item => (float)item.RatingKw).ToArray(),
                 spokane.Grid.Circuits.Select(item => (float)item.RatingKw).ToArray(),
                 spokane.Grid.Substations.Select(item => (float)item.RatingKw).ToArray());
+        if (PowerCuts && grid is null)
+        {
+            throw new InvalidDataException("powerCuts needs a grid limit, such as syntheticCity.gridKwPerHome.");
+        }
+
         string? weatherPath = Resolve(Weather.HistoricalDirectory, baseDirectory);
         IWeatherSource weather;
         if (weatherPath is null)

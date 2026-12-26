@@ -68,7 +68,7 @@ public sealed class Dispatcher(
             // itself: there is nothing to check against, not evidence of a problem.
             uint? circuitId = registry.CircuitFor(deviceId);
             bool circuitConstrained = constraints is not null && circuitId is not null
-                && constraints.IsConstrained(circuitId.Value);
+                && constraints.Blocks(circuitId.Value, setpointKw);
 
             DenialReason denial = EnrollmentValidator.Validate(
                 device, snapshot, history, setpointKw, startTimeSeconds, durationSeconds, circuitConstrained);
@@ -88,7 +88,12 @@ public sealed class Dispatcher(
                 SetpointKw = setpointKw,
             };
 
-            history.RecordIssued(deviceId, startTimeSeconds, durationSeconds);
+            // Charging and holding prepare for a call. Only a discharge is one, under the owner's daily limit.
+            if (setpointKw < 0)
+            {
+                history.RecordIssued(deviceId, startTimeSeconds, durationSeconds);
+            }
+
             outcomes.Add(new DispatchOutcome(deviceId, command, DenialReason.None));
         }
 

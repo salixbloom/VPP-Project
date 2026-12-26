@@ -42,7 +42,8 @@ public sealed record LiveEventDto(uint CircuitId, long TriggerSimTimeSeconds, fl
 public sealed record MarketCallDto(string Product, ulong BidId, float ForecastKw, decimal ClearingPriceUsd,
     decimal RealTimePriceUsdPerMwh = 0);
 
-public sealed record LiveEventFeedDto(string Profile, long SimTimeSeconds, IReadOnlyList<LiveEventDto> Events);
+public sealed record LiveEventFeedDto(string Profile, long SimTimeSeconds, IReadOnlyList<LiveEventDto> Events,
+    string? GridAlert = null);
 
 public sealed record AvailabilityPointDto(long SimTimeSeconds, float? ActualKw, long? IssuedAtSeconds,
     float? P50Kw, float? P90Kw, int SampleCount);
@@ -53,7 +54,12 @@ public sealed record LiveForecastDto(string Profile, long SimTimeSeconds, int Sa
     int HorizonSeconds, int HistoryWindowSeconds, IReadOnlyList<AvailabilitySeriesDto> Series);
 
 public sealed record CapacitySettlementStatusDto(bool Enabled, decimal PriceUsdPerMwDay,
-    decimal ShortfallUsdPerKw, decimal CustomerSharePercent, int SettledEvents, string? Product = null);
+    decimal ShortfallUsdPerKw, decimal CustomerSharePercent, int SettledEvents, string? Product = null,
+    int AccessFees = 0, decimal EmergencyShortfallUsdPerKwh = 0)
+{
+    /// <summary>Access fees are settled like calls, but are not calls.</summary>
+    public int CallsPaid => SettledEvents - AccessFees;
+}
 
 public sealed record IngestStatsDto(long Batches, long Readings, IReadOnlyList<CircuitStatsDto> Circuits);
 
@@ -78,7 +84,8 @@ public sealed record HistoryRangeDto(long FirstSimTimeSeconds, long LastSimTimeS
 public sealed record SimControlStatusDto(bool Paused, bool CommsOutage, double SpeedMultiplier,
     bool HeatSpikeSupported = false, bool HeatSpikePending = false, long HeatSpikeEndSeconds = -1,
     LiveWeatherStatusDto? Weather = null, long CompletedAtSeconds = -1,
-    DateTime? LocalStart = null, SkyStatusDto? Sky = null, bool WaitingForVpp = false)
+    DateTime? LocalStart = null, SkyStatusDto? Sky = null, bool WaitingForVpp = false,
+    int HomesWithoutPower = 0)
 {
     /// <summary>The scenario reached its duration: the run cannot advance and accepts no commands.</summary>
     public bool Completed => CompletedAtSeconds >= 0;
@@ -109,7 +116,7 @@ public sealed record HomeMapRowDto(uint HomeId, uint CircuitId, float? NetLoadKw
     bool Eligible, bool UnderDispatch, bool CircuitConstrained, float? LiveKw = null, float? MapX = null, float? MapY = null);
 
 public sealed record PowerMixRowDto(string Kind, double DrawKw, double SupplyKw, int Devices, int Reporting,
-    double VppSupplyKw = 0, int UnderDispatch = 0, int Enrolled = 0);
+    double VppSupplyKw = 0, int UnderDispatch = 0, int Enrolled = 0, double VppDrawKw = 0, int Held = 0);
 
 /// <summary>One segment of a power gauge.</summary>
 public sealed record PowerSlice(string Kind, string Name, double Kw);

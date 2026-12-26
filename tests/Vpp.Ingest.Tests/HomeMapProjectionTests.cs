@@ -32,7 +32,7 @@ public sealed class HomeMapProjectionTests
         fleet.Record(new DeviceReading { DeviceId = 2, SimTimeSeconds = 600, PowerKw = -1 });
         CircuitConstraintTracker constraints = new();
         PowerMixResponse mix = HomeMapProjection.Mix(registry, fleet, constraints, 600);
-        mix.Kinds.ShouldBe([new PowerMixRow("Battery", 3, 0, 1, 1, UnderDispatch: 1, Enrolled: 1), new PowerMixRow("SolarPv", 0, 1, 1, 1)]);
+        mix.Kinds.ShouldBe([new PowerMixRow("Battery", 3, 0, 1, 1, UnderDispatch: 1, Enrolled: 1, VppDrawKw: 3), new PowerMixRow("SolarPv", 0, 1, 1, 1)]);
         HomeMapProjection.Mix(registry, fleet, constraints, 600, 2).Kinds.ShouldBeEmpty();
         // A reading can arrive just before the clock message for its own second. It is still live.
         HomeMapProjection.Mix(registry, fleet, constraints, 590).Kinds.ShouldAllBe(row => row.Reporting == 1);

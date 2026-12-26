@@ -67,7 +67,7 @@ public sealed class PoolingEngine(
     private Pool ToPool(uint circuitId, FacilitySnapshot[] members, RulesProfile profile)
     {
         AggregationResult aggregation = AggregationEligibility.Evaluate(members, profile);
-        bool circuitConstrained = constraints.IsConstrained(circuitId);
+        bool circuitConstrained = constraints.Blocks(circuitId, setpointKw: -1f);
         double largestMemberKw = members.Max(f => f.DeliverableKw);
         bool atRisk = aggregation.IsEligible
             && !circuitConstrained

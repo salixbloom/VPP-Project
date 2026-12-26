@@ -7,13 +7,14 @@
   "speed": 60,
   "initialBatterySocFraction": 0.8,
   "solarPanelsHeat": true,
+  "powerCuts": true,
   "syntheticCity": {
-    "homeCount": 1000,
+    "homeCount": 15000,
     "substationCount": 1,
-    "circuitCount": 2,
+    "circuitCount": 10,
     "placement": "spokaneParcels",
     "homesPerTransformer": 50,
-    "gridKwPerHome": 5,
+    "gridKwPerHome": 2.5,
     "adoption": {
       "battery": 0.3,
       "enrollment": 0.8,

@@ -32,7 +32,7 @@ else
         }
         @if (batteries is { UnderDispatch: > 0 } or { Enrolled: > 0 })
         {
-            <Readout Label="VPP output">@(batteries.UnderDispatch > 0 ? $"{PowerGauge.Number(vpp)} kW" : "standby")</Readout>
+            <Readout Label="VPP output">@(vpp > 0 ? $"{PowerGauge.Number(vpp)} kW" : CityStatus.BetweenCalls(Mix))</Readout>
             <Readout Label="Active batteries">@batteries.UnderDispatch.ToString("N0") of @batteries.Enrolled.ToString("N0")</Readout>
         }
         @* Rounded down, so 100% always means every device. *@

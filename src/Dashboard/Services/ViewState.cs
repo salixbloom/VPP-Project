@@ -43,7 +43,7 @@ public sealed record PowerSample(long SimTimeSeconds, double UsedKw, double Sola
 }
 
 /// <summary>What the run has earned. Null while live settlement is off.</summary>
-public sealed record EarningsDto(decimal NetUsd, decimal CustomerUsd, int SettledEvents);
+public sealed record EarningsDto(decimal NetUsd, decimal CustomerUsd, int CallsPaid);
 
 /// <summary>
 /// The latest good reading of each figure the operator always sees. A figure keeps its last value

@@ -221,7 +221,7 @@ internal sealed partial class DispatchPublisherService : BackgroundService
     [LoggerMessage(Level = LogLevel.Information, Message = "Connected to broker at {Host}:{Port}")]
     private partial void LogConnected(string host, int port);
 
-    [LoggerMessage(Level = LogLevel.Information,
+    [LoggerMessage(Level = LogLevel.Debug,
         Message = "Published command {CommandId} for device {DeviceId} on circuit {CircuitId}")]
     private partial void LogPublished(ulong commandId, uint deviceId, uint circuitId);
 

@@ -14,6 +14,12 @@ namespace Market.Sim;
 internal sealed record CapacitySettlementSettings(bool Enabled, decimal PriceUsdPerMwDay,
     decimal ShortfallUsdPerKw, decimal CustomerSharePercent)
 {
+    /// <summary>
+    /// What the VPP pays for each kWh a call falls short: a year of capacity payments spread over 30 hours, as PJM
+    /// does, with the capacity price standing in for its cost of new entry (decision 0096).
+    /// </summary>
+    internal decimal EmergencyShortfallUsdPerKwh => PriceUsdPerMwDay * 365m / 30m / 1000m;
+
     internal static CapacitySettlementSettings Read(IConfiguration configuration)
     {
         CapacitySettlementSettings settings = new(
@@ -36,15 +42,29 @@ internal sealed record CompletedCapacityEvent(uint CircuitId, long TriggerSimTim
     IReadOnlyList<EventDeviceDelivery> Devices, MarketCallTerms? Market = null, float TargetKw = 0);
 internal sealed record CapacityEventFeed(string Profile, IReadOnlyList<CompletedCapacityEvent> Events);
 internal sealed record CapacitySettlementStatus(bool Enabled, decimal PriceUsdPerMwDay,
-    decimal ShortfallUsdPerKw, decimal CustomerSharePercent, int SettledEvents, string? Product = null);
+    decimal ShortfallUsdPerKw, decimal CustomerSharePercent, int SettledEvents, string? Product = null,
+    int AccessFees = 0, decimal EmergencyShortfallUsdPerKwh = 0);
 
 /// <summary>Turns a scheduled capacity commitment and actual metered delivery into ledger entries.</summary>
 internal static class CapacityEventSettlement
 {
     internal static IReadOnlyList<LedgerEntry> Calculate(CompletedCapacityEvent completed, CapacitySettlementSettings settings)
     {
-        List<LedgerEntry> entries = [];
         string product = completed.Market?.Product ?? "Capacity";
+        if (product == "Access")
+        {
+            // The market pays for standby all day. The owner gets a fixed fee out of it and the VPP keeps the rest.
+            decimal fee = completed.Market!.ClearingPriceUsd;
+            return [.. completed.Devices.Select(device => new LedgerEntry(device.DeviceId, product, completed.TriggerSimTimeSeconds,
+                completed.DurationSeconds, fee, ((decimal)device.CommittedKw / 1000m * settings.PriceUsdPerMwDay) - fee))];
+        }
+
+        if (product == "Emergency")
+        {
+            return SettleEmergency(completed, settings);
+        }
+
+        List<LedgerEntry> entries = [];
         List<EventDeviceDelivery> devices = [.. completed.Devices];
         if (completed.Market is not null && product != "UtilityEvent")
         {
@@ -93,8 +113,25 @@ internal static class CapacityEventSettlement
             entries.Add(Entry(device.DeviceId, product + suffix, statement, statement.RevenueUsd, settings));
             if (statement.PenaltyUsd > 0)
             {
-                entries.Add(Entry(device.DeviceId, LedgerServices.CapacityPenalty + suffix, statement, -statement.PenaltyUsd, settings));
+                entries.Add(Entry(device.DeviceId, LedgerServices.CapacityPenalty + suffix, statement, -statement.PenaltyUsd, settings with { CustomerSharePercent = 0 }));
             }
+        }
+
+        return entries;
+    }
+
+    /// <summary>Owners are paid for what their batteries delivered. Only the VPP answers for what is missing.</summary>
+    private static List<LedgerEntry> SettleEmergency(CompletedCapacityEvent completed, CapacitySettlementSettings settings)
+    {
+        List<LedgerEntry> entries = [.. completed.Devices.Where(device => device.MeasuredKwh > 0)
+            .Select(device => new LedgerEntry(device.DeviceId, "Emergency", completed.TriggerSimTimeSeconds,
+                completed.DurationSeconds, device.MeasuredKwh * completed.Market!.ClearingPriceUsd, 0))];
+        decimal missingKwh = ((decimal)completed.TargetKw * completed.DurationSeconds / 3600m)
+            - completed.Devices.Sum(device => Math.Max(0, device.MeasuredKwh));
+        if (missingKwh > 0)
+        {
+            entries.Add(new LedgerEntry(0, $"{LedgerServices.CapacityPenalty}/Circuit{completed.CircuitId}",
+                completed.TriggerSimTimeSeconds, completed.DurationSeconds, 0, -missingKwh * settings.EmergencyShortfallUsdPerKwh));
         }
 
         return entries;
@@ -112,11 +149,13 @@ internal sealed partial class LiveCapacitySettlement(
     IHttpClientFactory clients, TimescaleSettlementLedger ledger, CapacitySettlementSettings settings, LiveMarketSettings market,
     ILogger<LiveCapacitySettlement> logger) : BackgroundService
 {
-    private readonly HashSet<(uint Circuit, long Start)> _processed = [];
+    private readonly HashSet<(uint Circuit, long Start, string? Product)> _processed = [];
     private volatile int _settledEvents;
+    private volatile int _accessFees;
 
     internal CapacitySettlementStatus Status => new(settings.Enabled, settings.PriceUsdPerMwDay,
-        settings.ShortfallUsdPerKw, settings.CustomerSharePercent, _settledEvents, market.Enabled ? market.Product : null);
+        settings.ShortfallUsdPerKw, settings.CustomerSharePercent, _settledEvents, market.Enabled ? market.Product : null,
+        _accessFees, settings.EmergencyShortfallUsdPerKwh);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -142,7 +181,8 @@ internal sealed partial class LiveCapacitySettlement(
                             continue;
                         }
 
-                        var key = (completed.CircuitId, completed.TriggerSimTimeSeconds);
+                        // A circuit's access fee can start in the same second as a call.
+                        var key = (completed.CircuitId, completed.TriggerSimTimeSeconds, completed.Market?.Product);
                         if (_processed.Contains(key))
                         {
                             continue;
@@ -152,6 +192,7 @@ internal sealed partial class LiveCapacitySettlement(
                             .ConfigureAwait(false);
 
                         _processed.Add(key);
+                        _accessFees = _processed.Count(item => item.Product == "Access");
                         _settledEvents = _processed.Count;
                         LogSettled(completed.CircuitId, completed.TriggerSimTimeSeconds, completed.Devices.Count);
                     }

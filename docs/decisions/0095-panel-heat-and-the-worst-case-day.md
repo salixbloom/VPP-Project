@@ -2,6 +2,8 @@
 
 Date: 2026-12-26
 
+The size, grid limit and calls of `worst-case` are superseded by [0096](0096-prepare-for-a-tight-day.md).
+
 ## Context
 
 The owner asked for a "worst-case" scenario: Spokane's record hot day, a grid that can supply only so much per

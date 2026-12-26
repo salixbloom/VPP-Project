@@ -199,6 +199,26 @@ public sealed class OverviewTests : Bunit.BunitContext
         view.FindAll(".day-chart rect.call.active").Count.ShouldBe(1);
     }
 
+    [Theory]
+    [InlineData(600, 0, "VPP: charging 600 kW")]
+    [InlineData(0, 40, "VPP: holding charge")]
+    [InlineData(0, 0, "VPP: standby")]
+    public void The_vpp_says_what_it_does_between_calls(double chargingKw, int held, string expected)
+    {
+        CityState city = City(new PowerMixDto(8000, [new("Battery", chargingKw, 0, 50, 50, Enrolled: 40, VppDrawKw: chargingKw, Held: held)]), Feed(8000));
+        Render<Overview>(parameters => parameters.Add(p => p.City, city)).Find(".vpp-card h2").TextContent.ShouldBe(expected);
+        Render<StatusBar>(parameters => parameters.Add(p => p.City, city)).Find("[data-bar=vpp] strong").TextContent.ShouldBe(expected);
+    }
+
+    [Fact]
+    public void Lost_power_is_a_problem_and_a_grid_alert_is_a_warning()
+    {
+        CityState city = City(Mix(), Feed(8000) with { GridAlert = "maintenance" });
+        CityStatus.Cautions(city, FiveAm).ShouldBe(["Grid alert: maintenance"]);
+        CityStatus.Problems(city, Running with { HomesWithoutPower = 1200 }, false).ShouldBe(["Homes without power: 1,200"]);
+        CityStatus.Problems(city, Running, false).ShouldBeEmpty();
+    }
+
     [Fact]
     public void Overview_renders_before_any_data_arrives()
     {

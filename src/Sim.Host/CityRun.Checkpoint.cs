@@ -43,6 +43,8 @@ internal sealed partial class CityRun
                 writer.Write(change.AtSeconds);
                 writer.Write((int)change.Kind);
             }
+
+            _cuts?.WriteCheckpoint(writer);
         });
     }
 
@@ -120,6 +122,9 @@ internal sealed partial class CityRun
                     _interactiveWeather!.ChangeSky(change);
                 }
             }
+
+            // The identity check above already refused a checkpoint made without power cuts.
+            _cuts?.ReadCheckpoint(reader);
         });
     }
 

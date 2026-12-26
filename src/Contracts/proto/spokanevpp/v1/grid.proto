@@ -23,4 +23,8 @@ message GridConstraint {
   // PLAN.md 1.9 tracks duration, not just whether a limit was crossed.
   // Decision 0007: an accumulator, so double.
   double overload_minutes = 5;
+
+  // True when homes are drawing too much, so that discharging batteries helps.
+  // False when they are sending too much, or when the sender does not say.
+  bool relieved_by_discharge = 6;
 }

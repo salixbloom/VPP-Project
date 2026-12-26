@@ -3,7 +3,14 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Latest handoff — 2026-12-25T00:14Z [TOOL]:** PR #60 is merged (`develop` 3270150). The profiler (0087) is on `feature/profiler` in `C:\Code\VPP-Project-parcels`, uncommitted and tested. The battery label change is on `feature/battery-labels` in `C:\Code\VPP-Project`, also uncommitted and tested.
+**Latest handoff — 2026-12-26T08:42Z [TOOL]:** PR #67 (0095 plus the map fix) is merged (`develop` 9deca50). 0096 is on `feature/worst-case-grid` in `C:\Code\VPP-Project-worst-case`, uncommitted.
+- [USER] 2026-12-26T08:42Z Worst case is now 15,000 homes and 3 kW of grid per home (emergency power plant maintenance). Charge batteries aggressively when the forecast expects a need. Fixed access fee, steeper penalties. Commit, PR and merge not yet approved.
+- [CODE] 2026-12-26T08:42Z Built in 0096: utility notice, day plan (charge, hold, call), automatic backup calls, emergency energy measured at the battery, VPP-only penalties, power cuts in both engines.
+- [DISCOVERIES] 2026-12-26T18:10Z [TOOL] 15,000-home days: at 3 kW nobody loses power with or without the VPP (peak 44.1 MW against 45 without it); all calls met, owners earn $72,535. At 2.5 kW, most homes out at once: 4,140 without the VPP, 1,338 with it. Flat multi-hour calls cannot be raised for a peak; hourly targets would help.
+- [OUTCOMES] 2026-12-26T18:10Z [TOOL] 0096 final code: Release build 0 warnings, format clean, buf lint and breaking passed, core 1205 passed/1 deliberate skip, Integration 44/44, EndToEnd 7/7, browser 9/9, load 2/2.
+- [DECISIONS] 2026-12-26T18:37Z [USER] Chose 2.5 kW per home, superseding 3 kW. Approved commit, push, PR and squash merge of `feature/worst-case-grid`.
+
+**Earlier handoff — 2026-12-25T00:14Z [TOOL]:** PR #60 is merged (`develop` 3270150). The profiler (0087) is on `feature/profiler` in `C:\Code\VPP-Project-parcels`, uncommitted and tested. The battery label change is on `feature/battery-labels` in `C:\Code\VPP-Project`, also uncommitted and tested.
 - [USER] 2026-12-25T00:14Z Asked for a profiler of the whole system, to guide further performance work.
 - [DISCOVERIES] 2026-12-25T00:14Z [TOOL] The database is the limit from 10,000 homes up: at 75,000 the simulator waits 77% of the time and all 8 writers are always busy (232 ms per 5,000 readings). Next candidates: the separate time index on `device_readings`, cheaper duplicate checks or COPY, then `/home-map` (262 ms, twice a second).
 - [OUTCOMES] 2026-12-25T00:14Z [TOOL] Profiler branch: core 1137 passed/1 deliberate skip, Integration 50/50, EndToEnd 7/7, browser 8/8, load 3/3.

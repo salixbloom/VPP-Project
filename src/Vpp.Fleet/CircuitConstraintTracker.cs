@@ -25,15 +25,23 @@ namespace Vpp.Fleet;
 /// </summary>
 public sealed class CircuitConstraintTracker
 {
-    private readonly ConcurrentDictionary<uint, bool> _constrained = new();
+    private readonly ConcurrentDictionary<uint, (bool Constrained, bool RelievedByDischarge)> _constrained = new();
 
     /// <summary>Records a transition.</summary>
     public void Record(GridConstraint constraint)
     {
         ArgumentNullException.ThrowIfNull(constraint);
-        _constrained[constraint.CircuitId] = constraint.Constrained;
+        _constrained[constraint.CircuitId] = (constraint.Constrained, constraint.RelievedByDischarge);
     }
 
     /// <summary>Whether this circuit is currently known to be constrained.</summary>
-    public bool IsConstrained(uint circuitId) => _constrained.GetValueOrDefault(circuitId, false);
+    public bool IsConstrained(uint circuitId) => _constrained.GetValueOrDefault(circuitId).Constrained;
+
+    /// <summary>
+    /// Whether a circuit's state rules out a battery setpoint. Discharging is allowed when homes are drawing too
+    /// much, because it helps (decision 0096).
+    /// </summary>
+    public bool Blocks(uint circuitId, float setpointKw) =>
+        _constrained.GetValueOrDefault(circuitId) is { Constrained: true } state
+        && !(state.RelievedByDischarge && setpointKw <= 0);
 }

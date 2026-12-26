@@ -42,7 +42,7 @@
             }
             else
             {
-                <strong>VPP: standby@(Stale ? " (last known)" : "")</strong>
+                <strong>VPP: @CityStatus.BetweenCalls(City.Mix)@(Stale ? " (last known)" : "")</strong>
                 <span>@(next is null ? "Next call: none" : $"Next call: {(Clock ?? SimClock.None).At(next.TriggerSimTimeSeconds)}")</span>
             }
         </div>

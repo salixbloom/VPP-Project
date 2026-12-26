@@ -15,7 +15,7 @@
     double share = target > 0 ? Math.Clamp(supply / target * 100, 0, 100) : 0;
 }
 <section class="view vpp-card @(active.Length == 0 ? "" : Stale ? "last-known" : missing is null ? "live" : "short")" aria-label="VPP now">
-    <svg viewBox="0 0 220 126" role="img" aria-label="@(active.Length > 0 ? $"VPP {(Stale ? "last known output" : "output")} {supply:F0} of {target:F0} kW" : "VPP on standby")">
+    <svg viewBox="0 0 220 126" role="img" aria-label="@(active.Length > 0 ? $"VPP {(Stale ? "last known output" : "output")} {supply:F0} of {target:F0} kW" : $"VPP {CityStatus.BetweenCalls(City.Mix)}")">
         <path class="scale" d="@Scale" pathLength="100" stroke-dasharray="0.4 9.56" />
         <path class="track" d="@Arc" />
         @if (active.Length > 0)
@@ -44,7 +44,7 @@
         }
         else if (next is not null)
         {
-            <h2>VPP: standby</h2>
+            <h2>VPP: @CityStatus.BetweenCalls(City.Mix)</h2>
             <div class="readouts"><Readout Label="Next call">@clock.At(next.TriggerSimTimeSeconds) (in @SimClock.Length(next.TriggerSimTimeSeconds - now))</Readout><Readout Label="Circuit">@next.CircuitId</Readout><Readout Label="Target">@next.TargetKw.ToString("N0") kW</Readout></div>
             @if (CityStatus.TooLittleFor(City, next) is { } available)
             {
@@ -54,7 +54,7 @@
         }
         else
         {
-            <h2>VPP: standby</h2>
+            <h2>VPP: @CityStatus.BetweenCalls(City.Mix)</h2>
             <div class="readouts"><Readout Label="Next call">none</Readout><Readout Label="Enrolled batteries">@((batteries?.Enrolled ?? 0).ToString("N0"))</Readout></div>
         }
     </div>

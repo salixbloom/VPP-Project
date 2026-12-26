@@ -99,6 +99,11 @@ internal sealed record ScenarioDefinition(
             writer.Write("solarPanelsHeat");
         }
 
+        if (File.PowerCuts)
+        {
+            writer.Write("powerCuts");
+        }
+
         // Scenarios with no gain keep their existing checkpoint identity.
         if (File.FrequencyGainKw != 0f)
         {
