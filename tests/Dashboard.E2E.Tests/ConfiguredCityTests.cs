@@ -173,7 +173,12 @@ public sealed class ConfiguredCityTests(ConfiguredCityFixture city, BrowserFixtu
             await clouds.ClickAsync();
             await Expect(clouds).ToHaveAttributeAsync("aria-pressed", "true");
             await page.GetByRole(AriaRole.Button, new() { Name = "Clear sky" }).ClickAsync();
-            await Expect(clouds).ToBeDisabledAsync(new() { Timeout = 60_000 });
+            // The last clouds take five sim minutes to leave, so hurry them along.
+            await page.GetByLabel("Custom speed").FillAsync("30");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Set speed", Exact = true }).ClickAsync();
+            await Expect(clouds).ToBeDisabledAsync(new() { Timeout = 120_000 });
+            await page.GetByRole(AriaRole.Button, new() { Name = "1x", Exact = true }).ClickAsync();
+            await Expect(controls).ToContainTextAsync("Speed: 1.0x", new() { Timeout = 60_000 });
 
             // Select a sector, click a live home point, then select a different
             // home through the linked fleet list.
