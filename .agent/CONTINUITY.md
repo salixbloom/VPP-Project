@@ -3,7 +3,10 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Latest handoff — 2026-12-27T01:36Z [TOOL]:** PR #69 (quiet test logs) is merged (`develop` 5cc76d5), all checks passed. 0097 is on `feature/varied-water-heaters` in `C:\Code\VPP-Project-worst-case`, uncommitted. Commit, PR and merge not yet approved.
+**Latest handoff — 2026-12-27T03:17Z [TOOL]:** PR #70 (0097) is merged (`develop` 7e0580a), all checks passed. The nightly fix is on `feature/fix-nightly`; the user asked for the fix and a manual nightly run. Merge not yet approved.
+- [CODE] 2026-12-27T03:17Z Nightly now installs the browser and runs the container suites one after another, as `ci.yml` does. All 10 failures of the 2026-12-26 run were "Executable doesn't exist". Mutation testing (2,390 mutants, over 3 h) is not fixed.
+
+**Earlier handoff — 2026-12-27T01:36Z [TOOL]:** PR #69 (quiet test logs) is merged (`develop` 5cc76d5), all checks passed. 0097 is on `feature/varied-water-heaters` in `C:\Code\VPP-Project-worst-case`, uncommitted. Commit, PR and merge not yet approved.
 - [USER] 2026-12-27T01:36Z Water heaters must not run in step: own heat loss, 120 to 140 °F settings, start near 95% of setting. Emergency calls must not pile up penalties when almost all batteries are busy.
 - [CODE] 2026-12-27T01:36Z Heater setting, loss and start come from `DrawPurpose.WaterHeater`. Backup calls promise what batteries accepted. Every device reports on the last tick of a run.
 - [DISCOVERIES] 2026-12-27T01:36Z [TOOL] 15,000-home day: heaters on at once 99% to 19%; homes out 1,338 to 0 with the VPP, 4,140 to 2,167 without; penalties $12,244 to $0; 45 calls, all met.

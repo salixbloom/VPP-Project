@@ -48,8 +48,43 @@ jobs:
       - name: Build
         run: dotnet build SpokaneVpp.sln --no-restore --configuration Release
 
-      - name: Test (solution categories)
-        run: dotnet test SpokaneVpp.sln --no-build --configuration Release
+      # The browser tests need their own browser, which is not a NuGet package. Same step as ci.yml.
+      - name: Install Playwright browsers
+        run: pwsh tests/Dashboard.E2E.Tests/bin/Release/net11.0/playwright.ps1 install chromium --with-deps
+
+      # Every category, but the ones that start containers run one after another. Side by side they
+      # starve each other of CPU on this runner (see docker-tests in ci.yml).
+      - name: Test (everything without containers)
+        run: >
+          dotnet test SpokaneVpp.sln
+          --no-build --configuration Release
+          --
+          --filter-not-trait "Category=EndToEnd"
+          --filter-not-trait "Category=Integration"
+          --filter-not-trait "Category=Playwright"
+          --filter-not-trait "Category=Load"
+
+      - name: Test (EndToEnd)
+        run: >
+          dotnet test SpokaneVpp.sln
+          --no-build --configuration Release
+          --
+          --filter-trait "Category=EndToEnd"
+
+      - name: Test (Integration)
+        run: >
+          dotnet test SpokaneVpp.sln
+          --no-build --configuration Release
+          --
+          --filter-trait "Category=Integration"
+
+      - name: Test (Playwright and Load)
+        run: >
+          dotnet test SpokaneVpp.sln
+          --no-build --configuration Release
+          --
+          --filter-trait "Category=Playwright"
+          --filter-trait "Category=Load"
 
       - name: Cache pinned Spokane source inputs
         uses: actions/cache@v6
