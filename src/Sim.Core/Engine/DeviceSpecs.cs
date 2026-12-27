@@ -1,5 +1,6 @@
 using Sim.Core.Cities;
 using Sim.Core.Devices;
+using Sim.Core.Random;
 
 namespace Sim.Core.Engine;
 
@@ -73,7 +74,7 @@ internal static class DeviceSpecs
     }
 
     /// <summary>
-    /// A water heater's parameters from its nameplate row.
+    /// A water heater's parameters from its nameplate row, with the home's own setting and heat loss (decision 0097).
     /// <para>
     /// Draw limit decides the kind: a small element is a heat-pump unit, a large one resistance.
     /// Crude, and deliberately so - the file has no column saying which, and inferring from the
@@ -82,18 +83,33 @@ internal static class DeviceSpecs
     /// </summary>
     /// <param name="table">The device table.</param>
     /// <param name="index">Row within the table.</param>
+    /// <param name="seed">Scenario seed.</param>
+    /// <param name="homeId">The home it stands in.</param>
     /// <returns>A spec for <see cref="WaterHeater"/>.</returns>
-    internal static WaterHeaterSpec WaterHeater(DeviceTable table, int index)
+    internal static WaterHeaterSpec WaterHeater(DeviceTable table, int index, ulong seed, uint homeId)
     {
         float elementKw = table.MaxChargeKw[index];
 
-        if (elementKw <= 0.0f)
+        WaterHeaterSpec kind = elementKw is > 0.0f and < 2.5f ? WaterHeaterSpec.HeatPump : WaterHeaterSpec.Resistance;
+        return kind with
         {
-            return WaterHeaterSpec.Resistance;
-        }
-
-        return elementKw < 2.5f
-            ? WaterHeaterSpec.HeatPump with { ElementKw = elementKw }
-            : WaterHeaterSpec.Resistance with { ElementKw = elementKw };
+            ElementKw = elementKw > 0.0f ? elementKw : kind.ElementKw,
+            SetpointC = (float)SimRandom.UniformRange(seed, homeId, DrawPurpose.WaterHeater, 0, 0, CoolestSettingC, HottestSettingC),
+            StandbyLossWPerK = kind.StandbyLossWPerK
+                * (float)SimRandom.UniformRange(seed, homeId, DrawPurpose.WaterHeater, 0, 1, 1 - LossSpread, 1 + LossSpread),
+        };
     }
+
+    /// <summary>
+    /// Where a tank stands when the run begins. It coasts down through its deadband at a nearly steady rate, so at a
+    /// moment picked at random it is equally likely to be anywhere in it: 92 to 100% of its setting in °F.
+    /// </summary>
+    internal static float StartingTankC(WaterHeaterSpec spec, ulong seed, uint homeId) => spec.SetpointC
+        - (spec.DeadbandC * (float)SimRandom.Uniform(seed, homeId, DrawPurpose.WaterHeater, 0, 2));
+
+    private const double CoolestSettingC = 440.0 / 9.0; // 120 °F
+    private const double HottestSettingC = 60.0;        // 140 °F
+
+    /// <summary>Heaters rated 0.92 down to 0.86 lose from 35% less to 35% more than the typical one.</summary>
+    private const double LossSpread = 0.35;
 }

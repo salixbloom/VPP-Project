@@ -94,11 +94,7 @@ internal sealed partial class GridReliefService(ILogger<GridReliefService> logge
             if (!called && now >= circuit.BackupUntil && load > BackupAtShare * limit)
             {
                 float extra = (float)(load - (BackupToShare * limit));
-                circuit.BackupUntil = now + BackupSeconds;
-                DispatchScheduleEntry backup = new(circuit.Id, now, extra, BackupSeconds, Terms(extra));
-                driver.AddEmergency(backup);
-                LogBackup(circuit.Id, load, limit, extra);
-                await CallAsync(circuit, backup, ct).ConfigureAwait(false);
+                await BackupAsync(circuit, now, extra, load, limit, ct).ConfigureAwait(false);
             }
         }
 
@@ -163,19 +159,46 @@ internal sealed partial class GridReliefService(ILogger<GridReliefService> logge
 
     private async Task CallAsync(CircuitDay circuit, DispatchScheduleEntry call, CancellationToken ct)
     {
-        long start = call.TriggerSimTimeSeconds;
-        long end = start + call.DurationSeconds;
+        DispatchTargetResult result = await DischargeAsync(circuit, call.TargetKw, call.TriggerSimTimeSeconds,
+            call.DurationSeconds, ct).ConfigureAwait(false);
+        driver.RecordEmergency(new ClosedLoopFiring(call, new PoolDispatchAttempt(true, null, result)));
+    }
+
+    /// <summary>
+    /// Offers what the free batteries can give towards an unforeseen need. The promise is what they accepted, never
+    /// the whole need: a shortfall on power that was never there would only be a fine (decision 0097).
+    /// </summary>
+    private async Task BackupAsync(CircuitDay circuit, long now, float extraKw, double loadKw, double limitKw, CancellationToken ct)
+    {
+        DispatchTargetResult result = await DischargeAsync(circuit, extraKw, now, BackupSeconds, ct).ConfigureAwait(false);
+        float promisedKw = Math.Min(extraKw, result.AchievedKw / DispatchMargin);
+        if (promisedKw <= 0f)
+        {
+            return;
+        }
+
+        circuit.BackupUntil = now + BackupSeconds;
+        DispatchScheduleEntry backup = new(circuit.Id, now, promisedKw, BackupSeconds, Terms(promisedKw));
+        driver.AddEmergency(backup);
+        driver.RecordEmergency(new ClosedLoopFiring(backup, new PoolDispatchAttempt(true, null, result)));
+        LogBackup(circuit.Id, loadKw, limitKw, extraKw, promisedKw);
+    }
+
+    private async Task<DispatchTargetResult> DischargeAsync(
+        CircuitDay circuit, float targetKw, long start, uint durationSeconds, CancellationToken ct)
+    {
+        long end = start + durationSeconds;
         uint[] ready = [.. circuit.Batteries.Select(battery => battery.DeviceId)
             .Where(battery => _busyUntil.GetValueOrDefault(battery) <= start)];
         meter.Begin(ready, start, end);
-        DispatchTargetResult result = await dispatch.DispatchTargetAsync(ready, call.TargetKw * DispatchMargin, start,
-            call.DurationSeconds, ct).ConfigureAwait(false);
+        DispatchTargetResult result = await dispatch.DispatchTargetAsync(ready, targetKw * DispatchMargin, start,
+            durationSeconds, ct).ConfigureAwait(false);
         foreach (DispatchOutcome outcome in result.Outcomes.Where(outcome => outcome.Command is not null))
         {
             _busyUntil[outcome.DeviceId] = end;
         }
 
-        driver.RecordEmergency(new ClosedLoopFiring(call, new PoolDispatchAttempt(true, null, result)));
+        return result;
     }
 
     private MarketCallTerms Terms(float kw) => new(Emergency, 0, kw, notice.EmergencyUsdPerKwh);
@@ -196,8 +219,8 @@ internal sealed partial class GridReliefService(ILogger<GridReliefService> logge
     private partial void LogPlanned(uint circuitId, float targetKw, long startSeconds, uint durationSeconds);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Circuit {CircuitId} is at {LoadKw} kW of {LimitKw}: backup call for {ExtraKw} kW")]
-    private partial void LogBackup(uint circuitId, double loadKw, double limitKw, float extraKw);
+        Message = "Circuit {CircuitId} is at {LoadKw} kW of {LimitKw} and needs {ExtraKw} kW less: backup call for {PromisedKw} kW")]
+    private partial void LogBackup(uint circuitId, double loadKw, double limitKw, float extraKw, float promisedKw);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Grid relief check at {SimTimeSeconds}s failed: {Reason}")]
     private partial void LogCheckFailed(long simTimeSeconds, string reason);

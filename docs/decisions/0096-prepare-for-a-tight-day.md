@@ -22,7 +22,8 @@ aggressively when the forecast expects a need, for a fixed fee for access to the
   batteries charge from the grid at once, as fast as the circuit can spare, and are then held full. If none is
   needed they are left alone.
 - **Backup calls are automatic.** Every five simulated minutes a circuit above 95% of its limit gets a 15-minute
-  call from batteries not already on one, sized to bring it to 90%.
+  call from batteries not already on one, sized to bring it to 90%, or to what those batteries can give
+  ([0097](0097-no-two-water-heaters-alike.md)).
 - **An overload blocks only what makes it worse.** This amends 0059, which refused every command on an overloaded
   circuit, including the discharge that would relieve it. `GridConstraint` now says which way the overload runs.
 - **Charging and holding are not calls,** so they do not count toward an owner's daily limit.
@@ -41,6 +42,7 @@ aggressively when the forecast expects a need, for a fixed fee for access to the
 
 ## Consequences
 
+These days came before [0097](0097-no-two-water-heaters-alike.md), which has newer figures.
 The owner chose 2.5 kW per home after seeing these full 15,000-home days. Days with the VPP ran the real services:
 
 | Grid limit | VPP | Demand peak | Most homes without power at once |

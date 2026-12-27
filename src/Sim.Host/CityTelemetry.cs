@@ -51,11 +51,16 @@ internal sealed class CityTelemetry
         _findDue = FindDue;
     }
 
+    private bool _final;
+
     internal bool IsDeviceOnCircuit(uint deviceId, uint circuitId) =>
         _deviceCircuits.TryGetValue(deviceId, out uint registered) && registered == circuitId;
 
-    internal void Collect(List<Publication> output)
+    /// <param name="output">Takes the messages of this tick.</param>
+    /// <param name="final">Whether the run ends here. Every device then reports, so nothing is left waiting for it.</param>
+    internal void Collect(List<Publication> output, bool final = false)
     {
+        _final = final;
         long now = _state.SimTimeSeconds;
         for (int circuit = 0; circuit < _telemetry.Length; circuit++)
         {
@@ -154,7 +159,7 @@ internal sealed class CityTelemetry
         for (int device = start; device < end; device++)
         {
             ref readonly DeviceReport report = ref _devices[device];
-            if (report.Policy.ShouldReport(_communications.SampleReading(report.Table, report.Row), report.LastSent, out _)
+            if (_final || report.Policy.ShouldReport(_communications.SampleReading(report.Table, report.Row), report.LastSent, out _)
                 || _communications.LastDeliveredSeconds(report.Table, report.Row) > report.LastPublished)
             {
                 _due[start + count++] = device;
@@ -167,7 +172,9 @@ internal sealed class CityTelemetry
     private void Report(ref DeviceReport report)
     {
         DeviceObservation sample = _communications.SampleReading(report.Table, report.Row);
-        if (report.Policy.ShouldReport(sample, report.LastSent, out bool heartbeat)
+        bool changed = report.Policy.ShouldReport(sample, report.LastSent, out bool heartbeat);
+        heartbeat |= !changed;
+        if ((changed || _final)
             && _communications.TrySendReading(sample with { IsHeartbeat = heartbeat }))
         {
             report.LastSent = sample;

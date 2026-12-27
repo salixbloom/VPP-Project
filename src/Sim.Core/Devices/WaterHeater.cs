@@ -22,7 +22,9 @@ public enum WaterHeaterKind
 /// </summary>
 /// <param name="Kind">What makes the heat.</param>
 /// <param name="TankLitres">Tank volume, litres. 190 L (50 gal) is the common residential size.</param>
-/// <param name="SetpointC">Target temperature, °C. 49 °C (120 °F) is the usual setting.</param>
+/// <param name="SetpointC">
+/// Target temperature, °C. 49 °C (120 °F) is the factory setting. The engines give each home its own (decision 0097).
+/// </param>
 /// <param name="DeadbandC">
 /// How far the tank may fall below setpoint before the element fires, °C. Wider than a thermostat's
 /// because a tank is stratified and a few degrees at the sensor is normal.
@@ -37,8 +39,8 @@ public enum WaterHeaterKind
 /// a thermal battery with a leak, and it is why pre-heating is not free.
 /// </param>
 /// <param name="MaxSafeC">
-/// Upper safety limit, °C. A real tank has a thermal cut-out; modelling it means a runaway shows up
-/// as a clamped temperature rather than as boiling water.
+/// Upper safety limit, °C. A real tank has a thermal cut-out, which usually opens at 170 °F (76.7 °C). Modelling it
+/// means a runaway shows up as a clamped temperature rather than as boiling water.
 /// </param>
 public sealed record WaterHeaterSpec(
     WaterHeaterKind Kind,
@@ -75,7 +77,7 @@ public sealed record WaterHeaterSpec(
         ElementKw: 4.5f,
         Cop: 1.0f,
         StandbyLossWPerK: 1.6f,
-        MaxSafeC: 60.0f);
+        MaxSafeC: 76.7f);
 
     /// <summary>
     /// A 270 L heat-pump unit. Larger tank and a smaller element, which is how the slower recovery
@@ -89,7 +91,7 @@ public sealed record WaterHeaterSpec(
         ElementKw: 1.4f,
         Cop: 3.0f,
         StandbyLossWPerK: 1.2f,
-        MaxSafeC: 60.0f);
+        MaxSafeC: 76.7f);
 
     /// <summary>Throws if any parameter is outside its physical range.</summary>
     /// <exception cref="ArgumentOutOfRangeException">A parameter is invalid.</exception>

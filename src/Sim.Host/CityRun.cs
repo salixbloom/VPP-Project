@@ -248,7 +248,7 @@ internal sealed partial class CityRun
             using (CollectStage.Measure())
             {
                 SealGridTransitions();
-                _telemetry.Collect(_outbox);
+                _telemetry.Collect(_outbox, final: State.SimTimeSeconds >= _scenario?.File.DurationSeconds);
             }
 
             if (suppressOperationalTelemetry)
