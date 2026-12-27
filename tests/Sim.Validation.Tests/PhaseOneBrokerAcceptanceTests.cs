@@ -138,7 +138,7 @@ public sealed class PhaseOneBrokerAcceptanceTests
         long publications = prior?.Acknowledged ?? 0;
         async Task Send(MqttApplicationMessage message, CancellationToken token)
         {
-            await RatedGridRun.PublishAsync(publisher, message, token);
+            await BrokerConnection.PublishAsync(publisher, message, token);
             Interlocked.Increment(ref publications);
         }
 

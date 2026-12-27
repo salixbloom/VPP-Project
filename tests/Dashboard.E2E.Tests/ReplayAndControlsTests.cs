@@ -9,7 +9,7 @@ namespace Dashboard.E2E.Tests;
 
 /// <summary>
 /// Its own collection, isolated from <c>EndToEnd.Tests.AppHostCollectionDefinition</c> and from
-/// <see cref="Dashboard.E2E.Tests.DashboardLoadTests"/>' own collection: this test clicks Pause
+/// every other collection in this project: this test clicks Pause
 /// and injects a comms outage against a real, running stub, which would corrupt any other test
 /// reading the same instance's sim time or publish counters concurrently.
 /// </summary>

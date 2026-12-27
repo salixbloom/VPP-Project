@@ -115,8 +115,7 @@ public static class CityGenerators
 
                         if (homes.Count > 0)
                         {
-                            (float charge, float discharge, double capacity) = Nameplate(kind);
-                            builder.WithDevice(kind, homes, charge, discharge, capacity);
+                            builder.WithDevice(kind, homes);
                         }
                     }
 
@@ -133,21 +132,6 @@ public static class CityGenerators
         DeviceKind.HeatPump,
         DeviceKind.WaterHeater,
     ];
-
-    /// <summary>
-    /// Plausible nameplate values per kind, matching the shapes decision 0001 requires: PV only
-    /// exports, chargers only draw, batteries do both.
-    /// </summary>
-    private static (float ChargeKw, float DischargeKw, double CapacityKwh) Nameplate(
-        DeviceKind kind) => kind switch
-        {
-            DeviceKind.Battery => (5.0f, 5.0f, 13.5),
-            DeviceKind.EvCharger => (7.2f, 0.0f, 0.0),
-            DeviceKind.SolarPv => (0.0f, 6.0f, 0.0),
-            DeviceKind.HeatPump => (4.0f, 0.0f, 0.0),
-            DeviceKind.WaterHeater => (4.5f, 0.0f, 10.0),
-            _ => (0.0f, 0.0f, 0.0),
-        };
 
     /// <summary>
     /// A home index within a city. Useful for properties of the form "for any home in any city".

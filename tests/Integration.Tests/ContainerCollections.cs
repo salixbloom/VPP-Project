@@ -1,3 +1,6 @@
+using Microsoft.Extensions.Configuration;
+using MQTTnet;
+using MQTTnet.Formatter;
 using Tests.Shared;
 using Xunit;
 
@@ -25,6 +28,33 @@ public sealed class MosquittoContainer : IAsyncLifetime
 
     /// <summary>The mapped broker port.</summary>
     public int Port => _fixture.Port;
+
+    /// <summary>
+    /// Settings that point a service at this broker, plus any <paramref name="extra"/> ones. A new
+    /// instance per call, because some tests change theirs.
+    /// </summary>
+    internal IConfiguration Configuration(params KeyValuePair<string, string?>[] extra) => new ConfigurationBuilder()
+        .AddInMemoryCollection([
+            new("MQTT_BROKER_HOST", Host),
+            new("MQTT_BROKER_PORT", Port.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            .. extra,
+        ])
+        .Build();
+
+    /// <summary>A client connected to this broker, which the caller disposes.</summary>
+    internal async Task<IMqttClient> ConnectClientAsync(string clientId, CancellationToken ct)
+    {
+        IMqttClient client = new MqttClientFactory().CreateMqttClient();
+        await client.ConnectAsync(
+            new MqttClientOptionsBuilder()
+                .WithTcpServer(Host, Port)
+                .WithClientId(clientId)
+                .WithCleanSession()
+                .WithProtocolVersion(MqttProtocolVersion.V500)
+                .Build(),
+            ct);
+        return client;
+    }
 
     /// <inheritdoc />
     public ValueTask InitializeAsync() => new(_fixture.StartAsync(TestContext.Current.CancellationToken));

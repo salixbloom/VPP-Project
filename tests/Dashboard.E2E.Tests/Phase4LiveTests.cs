@@ -4,7 +4,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Aspire.Hosting.Testing;
 using Dashboard.Services;
-using EndToEnd.Tests;
 using Microsoft.Playwright;
 using Shouldly;
 using Sim.Core.Cities;
@@ -13,14 +12,12 @@ using static Microsoft.Playwright.Assertions;
 
 namespace Dashboard.E2E.Tests;
 
-public sealed class Phase4Fixture : IAsyncLifetime
+public sealed class Phase4Fixture : ScenarioFixture
 {
-    private string? _scenarioPath;
-    internal AppHostFixture Host { get; } = new();
     internal int Homes { get; private set; } = 1000;
     internal string Product { get; } = Environment.GetEnvironmentVariable("VPP_PHASE4_PRODUCT") ?? "Capacity";
 
-    public async ValueTask InitializeAsync()
+    public override async ValueTask InitializeAsync()
     {
         string path = Path.Combine(RepositoryLocator.Root, "scenarios", "dashboard-test-1k.json");
         JsonObject scenario = JsonNode.Parse(await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken))!.AsObject();
@@ -39,29 +36,11 @@ public sealed class Phase4Fixture : IAsyncLifetime
             }
         }
 
-        _scenarioPath = Path.GetTempFileName();
-        await File.WriteAllTextAsync(_scenarioPath, scenario.ToJsonString(), TestContext.Current.CancellationToken);
-        await Host.InitializeAsync([
-            $"--SIM_SCENARIO_PATH={_scenarioPath}",
+        await StartAsync(
+            scenario,
             $"--RULES_PROFILE={(Product == "UtilityEvent" ? "SpokaneToday" : "RtoBaaja2108")}",
             $"--LIVE_MARKET_PRODUCT={Product}", "--MARKET_MAX_CALLS=1", "--MARKET_DURATION_SECONDS=300",
-            "--MARKET_LIMIT_KW=200", "--UTILITY_PEAK_KW=20",
-        ]);
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        try
-        {
-            await Host.DisposeAsync();
-        }
-        finally
-        {
-            if (_scenarioPath is not null)
-            {
-                File.Delete(_scenarioPath);
-            }
-        }
+            "--MARKET_LIMIT_KW=200", "--UTILITY_PEAK_KW=20");
     }
 }
 

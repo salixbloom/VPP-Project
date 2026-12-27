@@ -42,7 +42,6 @@ internal sealed class CityMonitor(BackendClient backend) : BackgroundService
                 await PollAsync(stoppingToken).ConfigureAwait(false);
             }
 
-
             // On a very large city a reading is slow to compute. Stay under a quarter of the time.
             TimeSpan rest = Stopwatch.GetElapsedTime(started) * 3;
             await Task.Delay(rest > Interval ? rest : Interval, stoppingToken).ConfigureAwait(false);

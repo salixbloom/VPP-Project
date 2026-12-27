@@ -45,11 +45,9 @@ builder.Services.AddSingleton<BackendClient>(
     services => new BackendClient(services.GetRequiredService<IHttpClientFactory>()));
 builder.Services.AddSingleton<CityMonitor>();
 builder.Services.AddHostedService(services => services.GetRequiredService<CityMonitor>());
-builder.Services.AddSingleton<SyntheticLayout>();
 builder.Services.AddSingleton<MapBroadcastService>(
     services => new MapBroadcastService(
         services.GetRequiredService<BackendClient>(),
-        services.GetRequiredService<SyntheticLayout>(),
         services.GetRequiredService<IHubContext<DashboardHub>>()));
 builder.Services.AddHostedService(services => services.GetRequiredService<MapBroadcastService>());
 if (builder.Configuration.GetConnectionString("telemetry") is { } archiveConnection)

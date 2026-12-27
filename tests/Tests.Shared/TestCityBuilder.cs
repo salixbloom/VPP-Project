@@ -114,6 +114,10 @@ public sealed class TestCityBuilder
     /// should behave like a generated one, and two tables of plausible numbers that drift apart
     /// would be worse than one.
     /// </para>
+    /// <para>
+    /// The shapes are those decision 0001 requires: PV only exports, chargers only draw, batteries
+    /// do both.
+    /// </para>
     /// </summary>
     /// <param name="kind">The device kind.</param>
     /// <returns>Charge limit, discharge limit and capacity.</returns>

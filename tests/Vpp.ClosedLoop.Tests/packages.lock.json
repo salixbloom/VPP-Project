@@ -276,7 +276,6 @@
       "tests.shared": {
         "type": "Project",
         "dependencies": {
-          "Contracts": "[1.0.0, )",
           "CsCheck": "[5.0.2, )",
           "Microsoft.Extensions.TimeProvider.Testing": "[11.1.0, )",
           "Shouldly": "[4.3.0, )",
@@ -289,17 +288,6 @@
         "type": "Project",
         "dependencies": {
           "Contracts": "[1.0.0, )"
-        }
-      },
-      "vpp.closedloop": {
-        "type": "Project",
-        "dependencies": {
-          "Contracts": "[1.0.0, )",
-          "Vpp.Bidding": "[1.0.0, )",
-          "Vpp.Forecast": "[1.0.0, )",
-          "Vpp.Market": "[1.0.0, )",
-          "Vpp.Rules": "[1.0.0, )",
-          "Vpp.Settlement": "[1.0.0, )"
         }
       },
       "vpp.forecast": {

@@ -31,7 +31,7 @@ namespace Sim.Core.Tests;
 // selection of unit tests, which is why one class per category is the end state.
 //
 // The end state is one class per category, which is already the convention elsewhere in this
-// project (SimTimeProviderTests and UnitsTests each split a Property class out). 1.3 adds
+// project (BatteryTests and UnitsTests each split a Property class out). 1.3 adds
 // Analytical, Property, Metamorphic and Golden tests for the thermal model and is where that
 // layout gets established for engine tests; splitting this file first would be churn for no
 // behaviour change.
@@ -52,8 +52,7 @@ public sealed class ReferenceEngineTests
     /// at the environment.
     /// </remarks>
     /// <param name="state">State to fill.</param>
-    /// <param name="offset">Shifts the pattern, so two fills differ.</param>
-    private static void FillDevicePower(SimState state, int offset = 0)
+    private static void FillDevicePower(SimState state)
     {
         for (int t = 0; t < state.Devices.Count; t++)
         {
@@ -64,7 +63,7 @@ public sealed class ReferenceEngineTests
             {
                 // A spread of values rather than a constant: a constant would make a mis-indexed
                 // sum produce the right total by accident.
-                int n = i + offset + ((int)device.Kind * 7);
+                int n = i + ((int)device.Kind * 7);
                 power[i] = device.Kind == DeviceKind.SolarPv
                     ? -(0.25f + (n % 5) * 0.5f)   // PV only exports
                     : 0.5f + (n % 7) * 0.75f;
@@ -342,6 +341,7 @@ public sealed class ReferenceEngineTests
     {
         TestCityBuilder builder = new();
         builder.WithSubstations(2);
+        int homeCount = 0;
 
         for (int circuit = 0; circuit < 6; circuit++)
         {
@@ -349,48 +349,35 @@ public sealed class ReferenceEngineTests
             {
                 // Uneven home counts: equal ones would let an off-by-one in the range arithmetic
                 // cancel out.
-                builder.WithTransformer(circuit, 3 + ((circuit + transformer) % 4));
+                int homes = 3 + ((circuit + transformer) % 4);
+                builder.WithTransformer(circuit, homes);
+                homeCount += homes;
             }
         }
-
-        City city0 = builder.Build();
 
         // Devices, or there is nothing to compute. The first version of this fixture had none, so
         // every net load was zero, every hash was the hash of zeros, and the determinism and
         // metamorphic tests above passed while proving nothing. The sensitivity guard caught it.
         //
-        // Rebuilt with the same topology plus a device mix: a base load everywhere, and the other
-        // kinds on overlapping subsets so homes differ from each other and some export.
-        TestCityBuilder withDevices = new();
-        withDevices.WithSubstations(2);
-
-        for (int circuit = 0; circuit < 6; circuit++)
-        {
-            for (int transformer = 0; transformer < 5; transformer++)
-            {
-                withDevices.WithTransformer(circuit, 3 + ((circuit + transformer) % 4));
-            }
-        }
-
-        int homeCount = city0.HomeCount;
-
-        withDevices.WithDevice(DeviceKind.BaseLoad, Enumerable.Range(0, homeCount));
-        withDevices.WithDevice(
+        // The device mix is a base load everywhere, and the other kinds on overlapping subsets so
+        // homes differ from each other and some export.
+        builder.WithDevice(DeviceKind.BaseLoad, Enumerable.Range(0, homeCount));
+        builder.WithDevice(
             DeviceKind.SolarPv,
             Enumerable.Range(0, homeCount).Where(h => h % 3 == 0),
             maxDischargeKw: 6.0f);
-        withDevices.WithDevice(
+        builder.WithDevice(
             DeviceKind.Battery,
             Enumerable.Range(0, homeCount).Where(h => h % 4 == 1),
             maxChargeKw: 5.0f,
             maxDischargeKw: 5.0f,
             capacityKwh: 13.5);
-        withDevices.WithDevice(
+        builder.WithDevice(
             DeviceKind.HeatPump,
             Enumerable.Range(0, homeCount).Where(h => h % 5 == 2),
             maxChargeKw: 4.0f);
 
-        return withDevices.Build();
+        return builder.Build();
     }
 
     /// <summary>
@@ -563,6 +550,27 @@ public sealed class ReferenceEngineTests
         Should.Throw<ArgumentOutOfRangeException>(() => engine.Step(0));
         Should.Throw<ArgumentOutOfRangeException>(() => engine.Step(-1));
         Should.Throw<ArgumentOutOfRangeException>(() => engine.Run(0));
+    }
+
+    [Fact]
+    public void Stepping_a_region_with_many_batteries_allocates_nothing()
+    {
+        const int HomeCount = 1_500;
+        City city = new TestCityBuilder()
+            .WithTransformer(circuit: 0, HomeCount)
+            .WithDevice(DeviceKind.BaseLoad, Enumerable.Range(0, HomeCount))
+            .WithDevice(DeviceKind.Battery, Enumerable.Range(0, HomeCount))
+            .Build();
+        ReferenceEngine engine = new(new SimState(city), maxDegreeOfParallelism: 1);
+        engine.Partition.HomeRanges[0].Count.ShouldBe(HomeCount);
+
+        // The first steps initialize the models' static tables.
+        engine.Run(3);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        engine.Run(10);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        allocated.ShouldBe(0L);
     }
 
     /// <summary>

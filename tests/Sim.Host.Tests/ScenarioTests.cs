@@ -38,11 +38,10 @@ public sealed class ScenarioTests
             """;
         CityRun run = CityRun.LoadScenario(fixture.Write("heat.json", input), NewLag());
         CancellationToken ct = TestContext.Current.CancellationToken;
-        static Task Send(MqttApplicationMessage _, CancellationToken ct) => Task.CompletedTask;
-        await run.StepAndPublishAsync(Send, null, null, ct);
+        await Tick(run);
         run.State.OutdoorC.ShouldBe(22f);
         run.InjectHeatSpike();
-        await run.StepAndPublishAsync(Send, null, null, ct);
+        await Tick(run);
         run.State.OutdoorC.ShouldBe(30f);
         run.HeatSpikeEndSeconds.ShouldBe(3601L);
         string checkpoint = Path.Combine(fixture.Directory, "heat.bin");
@@ -56,8 +55,8 @@ public sealed class ScenarioTests
         string resumed = input.TrimEnd().TrimEnd('}') + ", \"snapshots\": { \"restorePath\": \"heat.bin\" } }";
         CityRun restored = CityRun.LoadScenario(fixture.Write("heat-resume.json", resumed), NewLag());
         restored.HeatSpikeEndSeconds.ShouldBe(3601L);
-        await restored.StepAndPublishAsync(Send, null, null, ct);
-        await run.StepAndPublishAsync(Send, null, null, ct);
+        await Tick(restored);
+        await Tick(run);
         restored.State.OutdoorC.ShouldBe(run.State.OutdoorC);
         restored.State.HomeNetKw.ToArray().ShouldBe(run.State.HomeNetKw.ToArray());
     }
@@ -84,7 +83,7 @@ public sealed class ScenarioTests
         using ScenarioFixture fixture = new();
         CityRun original = CityRun.LoadScenario(fixture.Scenario("legacy-start.json", 5, []), NewLag());
         CancellationToken ct = TestContext.Current.CancellationToken;
-        await original.StepAndPublishAsync((_, _) => Task.CompletedTask, null, null, ct);
+        await Tick(original);
         string checkpoint = Path.Combine(fixture.Directory, "legacy.bin");
         original.SaveCheckpoint(checkpoint);
         byte[] current = await File.ReadAllBytesAsync(checkpoint, ct);
@@ -115,30 +114,28 @@ public sealed class ScenarioTests
             }
             """;
         CityRun run = CityRun.LoadScenario(fixture.Write("weather.json", input), NewLag());
-        CancellationToken ct = TestContext.Current.CancellationToken;
-        static Task Send(MqttApplicationMessage _, CancellationToken ct) => Task.CompletedTask;
-        await run.StepAndPublishAsync(Send, null, null, ct);
+        await Tick(run);
         run.ApplyWeather(new WeatherAdjustment(-5, 0.25f, 4));
-        await run.StepAndPublishAsync(Send, null, null, ct);
+        await Tick(run);
         run.State.OutdoorC.ShouldBe(17);
         run.State.IrradianceWPerM2.ShouldBe(100);
         run.SaveCheckpoint(Path.Combine(fixture.Directory, "weather.bin"));
         string restoredInput = input.TrimEnd().TrimEnd('}') + ", \"snapshots\":{\"restorePath\":\"weather.bin\"}}";
         CityRun restored = CityRun.LoadScenario(fixture.Write("weather-resume.json", restoredInput), NewLag());
-        await restored.StepAndPublishAsync(Send, null, null, ct);
+        await Tick(restored);
         restored.State.OutdoorC.ShouldBe(17);
         restored.State.IrradianceWPerM2.ShouldBe(100);
         restored.WeatherStatus().EndSeconds.ShouldBe(5);
         restored.ApplyWeather(WeatherAdjustment.Clear);
-        await restored.StepAndPublishAsync(Send, null, null, ct);
+        await Tick(restored);
         restored.State.OutdoorC.ShouldBe(22);
         restored.State.IrradianceWPerM2.ShouldBe(400);
 
-        await run.StepAndPublishAsync(Send, null, null, ct);
-        await run.StepAndPublishAsync(Send, null, null, ct);
-        await run.StepAndPublishAsync(Send, null, null, ct);
+        await Tick(run);
+        await Tick(run);
+        await Tick(run);
         run.WeatherStatus().ShouldBe(new LiveWeatherStatus(5, 22, 400, -1, 0, 1));
-        await run.StepAndPublishAsync(Send, null, null, ct);
+        await Tick(run);
         run.State.OutdoorC.ShouldBe(22);
         run.State.IrradianceWPerM2.ShouldBe(400);
     }

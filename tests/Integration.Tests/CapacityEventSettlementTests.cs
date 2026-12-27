@@ -11,7 +11,7 @@ public sealed class CapacityEventSettlementTests
     [Fact]
     public void Recorded_delivery_produces_revenue_and_shortfall_penalty_with_exact_split()
     {
-        CompletedCapacityEvent completed = new(1, 600, 600, [new(1, 1, 100, 5m)]);
+        SettlementEvent completed = new(1, 600, 600, [new(1, 1, 100, 5m)]);
         CapacitySettlementSettings settings = new(true, 300m, 0.01m, 80m);
         IReadOnlyList<LedgerEntry> entries = CapacityEventSettlement.Calculate(completed, settings);
         entries.Count.ShouldBe(2);
@@ -29,7 +29,7 @@ public sealed class CapacityEventSettlementTests
     {
         CapacitySettlementSettings settings = new(true, 300m, 0.01m, 80m);
         // 100 kW for two hours is 200 kWh, and 150 arrive.
-        CompletedCapacityEvent call = new(3, 3600, 7200, [new(1, 1, 50, 100m), new(2, 2, 50, 50m), new(3, 3, 50, 0m)],
+        SettlementEvent call = new(3, 3600, 7200, [new(1, 1, 50, 100m), new(2, 2, 50, 50m), new(3, 3, 50, 0m)],
             new("Emergency", 0, 100, 2m), 100);
         IReadOnlyList<LedgerEntry> entries = CapacityEventSettlement.Calculate(call, settings);
         entries.Single(entry => entry.DeviceId == 1).CustomerShareUsd.ShouldBe(200m);
@@ -41,14 +41,14 @@ public sealed class CapacityEventSettlementTests
         // $300 a day for a year over 30 hours is $3,650 for each MWh missed.
         penalty.VppShareUsd.ShouldBe(-50m * 3.65m, 0.000001m);
 
-        CompletedCapacityEvent met = call with { Devices = [new(1, 1, 50, 200m)] };
+        SettlementEvent met = call with { Devices = [new(1, 1, 50, 200m)] };
         CapacityEventSettlement.Calculate(met, settings).ShouldHaveSingleItem().TotalUsd.ShouldBe(400m);
     }
 
     [Fact]
     public void Access_fees_pay_every_owner_the_same_and_leave_the_vpp_the_rest_of_the_standby_payment()
     {
-        CompletedCapacityEvent day = new(1, 0, 86_400, [new(1, 1, 5, 0m), new(2, 2, 10, 0m)], new("Access", 0, 0, 1.5m));
+        SettlementEvent day = new(1, 0, 86_400, [new(1, 1, 5, 0m), new(2, 2, 10, 0m)], new("Access", 0, 0, 1.5m));
         IReadOnlyList<LedgerEntry> entries = CapacityEventSettlement.Calculate(day, new(true, 300m, 0.01m, 80m));
         entries.Select(entry => entry.CustomerShareUsd).ShouldBe([1.5m, 1.5m]);
         entries.Select(entry => entry.TotalUsd).ShouldBe([1.5m, 3m]);
@@ -81,14 +81,14 @@ public sealed class CapacityEventSettlementTests
     public void Utility_and_wholesale_settlements_apply_product_rules_and_preserve_money()
     {
         CapacitySettlementSettings settings = new(true, 300m, 0.01m, 80m);
-        CompletedCapacityEvent energy = new(1, 3600, 3600, [new(1, 1, 50, 40m), new(2, 2, 50, 50m, true)],
+        SettlementEvent energy = new(1, 3600, 3600, [new(1, 1, 50, 40m), new(2, 2, 50, 50m, true)],
             new("DayAheadEnergy", 1, 100, 80m, 100m), 120);
         IReadOnlyList<LedgerEntry> entries = CapacityEventSettlement.Calculate(energy, settings);
         entries.ShouldNotContain(entry => entry.DeviceId == 2);
         entries.Single(entry => entry.DeviceId == 1).TotalUsd.ShouldBe(3m);
         entries.Single(entry => entry.DeviceId == 0).CustomerShareUsd.ShouldBe(0);
         entries.Sum(entry => entry.CustomerShareUsd + entry.VppShareUsd).ShouldBe(entries.Sum(entry => entry.TotalUsd));
-        CompletedCapacityEvent utility = energy with
+        SettlementEvent utility = energy with
         {
             Market = new("UtilityEvent", 2, 100, 0.5m),
         };

@@ -18,7 +18,7 @@ namespace Integration.Tests;
 /// No broker, no database: this is a synthetic correspondence check, not an end-to-end run, so it
 /// carries no <c>Integration</c> tag and needs no Docker - only <c>Sim.Host</c>'s
 /// <c>InternalsVisibleTo</c> (already granted to this project) to reach
-/// <see cref="RatedGridRun.CreateConstraint"/>, the same conversion the real publisher uses.
+/// <see cref="CityRun.CreateConstraint"/>, the same conversion the real publisher uses.
 /// </para>
 /// </summary>
 [Trait("Category", "Oracle")]
@@ -52,9 +52,9 @@ public sealed class UtilityConstraintOracleTests
         GridTransition transition = monitor.Transitions[0];
         transition.Loading.Overloaded.ShouldBeTrue("sanity: this scenario must actually be an overload");
 
-        // The same conversion the real publisher (RatedGridRun.StepAndPublishAsync) uses, not a
+        // The same conversion the real publisher (CityRun.StepAndPublishAsync) uses, not a
         // hand-built GridConstraint that only coincidentally matches its shape.
-        GridConstraint constraint = RatedGridRun.CreateConstraint(transition, netKw: 75);
+        GridConstraint constraint = CityRun.CreateConstraint(transition, netKw: 75);
         constraint.Constrained.ShouldBeTrue();
 
         CircuitConstraintTracker tracker = new();
@@ -70,7 +70,7 @@ public sealed class UtilityConstraintOracleTests
         dispatcher.Dispatch([1], -2f, 0, 60)[0].Denial.ShouldBe(DenialReason.None);
 
         // The same circuit overloaded by exports is the other way round: more discharge would worsen it.
-        tracker.Record(RatedGridRun.CreateConstraint(transition, netKw: -75));
+        tracker.Record(CityRun.CreateConstraint(transition, netKw: -75));
         dispatcher.Dispatch([1], -2f, 0, 60)[0].Denial.ShouldBe(DenialReason.CircuitConstrained);
     }
 

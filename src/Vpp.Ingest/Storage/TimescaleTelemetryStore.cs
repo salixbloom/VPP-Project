@@ -70,9 +70,7 @@ internal sealed class TimescaleTelemetryStore(NpgsqlDataSource dataSource) : ITe
         connecting.Dispose();
         try
         {
-#pragma warning disable CA2100 // UpsertSql is this file's own constant, never external input.
             NpgsqlCommand command = new(UpsertSql, connection);
-#pragma warning restore CA2100
             try
             {
                 command.Parameters.Add(new NpgsqlParameter { Value = deviceId, NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Integer });

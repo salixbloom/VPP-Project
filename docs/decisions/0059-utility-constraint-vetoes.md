@@ -69,13 +69,13 @@ no infrastructure" bar).
 **The `Oracle` test compares VPP belief against sim truth, not a hand-built flag against itself.**
 `UtilityConstraintOracleTests` constructs a real `Sim.Grid.GridMonitor` with real `GridRatings`,
 feeds it a genuinely overloaded circuit, and converts the resulting `GridTransition` through
-`RatedGridRun.CreateConstraint` - the exact function the real publisher uses - before handing it
+`CityRun.CreateConstraint` (then `RatedGridRun`) - the exact function the real publisher uses - before handing it
 to `CircuitConstraintTracker` and proving `Dispatcher` refuses. A companion case does the same
 for a circuit within its rating, proving the tracker does not block legitimate dispatch when sim
 truth says there is no overload. No Docker or broker involved: a synthetic correspondence check
 tagged only `Oracle`, not `Integration`, so it runs in the Docker-free CI job - reached from
 `Integration.Tests` only because that project already has `InternalsVisibleTo` access to
-`Sim.Host`'s internal `RatedGridRun`.
+`Sim.Host`'s internal `CityRun`.
 
 ## Consequences
 

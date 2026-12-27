@@ -124,6 +124,21 @@ internal static class HomeRun
     /// <summary>A schedule with no setbacks, for tests about the band rather than about schedules.</summary>
     internal static ThermostatSchedule Flat(float heatingC, float coolingC) =>
         new(new SetpointWindow(0, heatingC, coolingC));
+
+    /// <summary>The built-in archetype with the given name.</summary>
+    /// <param name="name">Exact archetype name.</param>
+    internal static HomeArchetype ByName(string name)
+    {
+        foreach (HomeArchetype archetype in HomeArchetype.All)
+        {
+            if (string.Equals(archetype.Name, name, StringComparison.Ordinal))
+            {
+                return archetype;
+            }
+        }
+
+        throw new ArgumentException($"No archetype named '{name}'.", nameof(name));
+    }
 }
 
 /// <summary>
@@ -143,7 +158,7 @@ public sealed class HvacUnitTests
     [InlineData("cold-climate-heat-pump")]
     public void The_thermostat_holds_the_home_within_its_deadband(string archetypeName)
     {
-        HomeArchetype baseArchetype = ByName(archetypeName);
+        HomeArchetype baseArchetype = HomeRun.ByName(archetypeName);
 
         // A flat schedule, because a setback is a deliberate excursion out of the comfort band and
         // this test is about the controller holding a band, not about schedules.
@@ -310,19 +325,6 @@ public sealed class HvacUnitTests
             archetype.Equipment.CoolingCapacityKw);
 
         return (float)(capacity * (stepSeconds / 3600.0) / archetype.CapacityKwhPerC);
-    }
-
-    private static HomeArchetype ByName(string name)
-    {
-        foreach (HomeArchetype archetype in HomeArchetype.All)
-        {
-            if (string.Equals(archetype.Name, name, StringComparison.Ordinal))
-            {
-                return archetype;
-            }
-        }
-
-        throw new ArgumentException($"No archetype named '{name}'.", nameof(name));
     }
 }
 
@@ -495,16 +497,6 @@ public sealed class HvacMetamorphicTests
     /// </summary>
     private static double Slack(double magnitude) => Math.Max(0.01, 0.005 * magnitude);
 
-    private static HomeArchetype Flat(string archetypeName, float heatingC, float coolingC)
-    {
-        foreach (HomeArchetype archetype in HomeArchetype.All)
-        {
-            if (string.Equals(archetype.Name, archetypeName, StringComparison.Ordinal))
-            {
-                return archetype with { Schedule = HomeRun.Flat(heatingC, coolingC) };
-            }
-        }
-
-        throw new ArgumentException($"No archetype named '{archetypeName}'.", nameof(archetypeName));
-    }
+    private static HomeArchetype Flat(string archetypeName, float heatingC, float coolingC) =>
+        HomeRun.ByName(archetypeName) with { Schedule = HomeRun.Flat(heatingC, coolingC) };
 }

@@ -18,12 +18,13 @@
         double? error = comparable.Length > 0 ? comparable.Average(p => Math.Abs(p.ActualKw!.Value - p.P50Kw!.Value)) : null;
         AvailabilityPointDto[] points = [.. series.Points.OrderByDescending(p => p.SimTimeSeconds).Take(20)];
         float maximum = Math.Max(1, points.Max(p => Math.Max(p.ActualKw ?? 0, p.P50Kw ?? 0)));
+        bool spokaneToday = Forecast.Profile == "SpokaneToday";
         <div class="controls-row">
-            <label for="forecast-circuit">@(Forecast.Profile == "SpokaneToday" ? "Utility circuit" : "Pool")</label>
+            <label for="forecast-circuit">@(spokaneToday ? "Utility circuit" : "Pool")</label>
             <select id="forecast-circuit" @bind="_circuit">
                 @foreach (AvailabilitySeriesDto item in Forecast.Series)
                 {
-                    <option value="@item.CircuitId">@(item.CircuitId == 0 ? (Forecast.Profile == "SpokaneToday" ? "All utility circuits" : "All poolable circuits") : $"Circuit {item.CircuitId}")</option>
+                    <option value="@item.CircuitId">@(item.CircuitId == 0 ? (spokaneToday ? "All utility circuits" : "All poolable circuits") : $"Circuit {item.CircuitId}")</option>
                 }
             </select>
             <div class="readouts"><Readout Label="Rules">@Forecast.Profile</Readout><Readout Label="Updated">@At(Forecast.SimTimeSeconds)</Readout></div>

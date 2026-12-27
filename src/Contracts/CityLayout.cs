@@ -5,6 +5,7 @@ namespace Contracts;
 /// circuits, each holding a grid of its homes. Used when a city has no positions of its own, unlike
 /// one placed on real parcels, whose registry carries them (decision 0086). Sharing
 /// one layout is what makes a shadow drawn over a home the shadow that dims its panels (decision 0082).
+/// These points are never real geography, so they must not be drawn over a real map (decision 0069).
 /// </summary>
 public static class CityLayout
 {

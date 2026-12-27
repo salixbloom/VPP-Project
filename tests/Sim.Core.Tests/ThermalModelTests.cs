@@ -11,7 +11,7 @@ namespace Sim.Core.Tests;
 /// <see cref="ThermalModel"/> against answers known independently of it.
 /// <para>
 /// One class per category, which is <c>PLAN.md</c>'s category table taken literally and the
-/// convention already used by <c>UnitsTests</c> and <c>SimTimeProviderTests</c>. 1.2's determinism
+/// convention already used by <c>UnitsTests</c> and <c>BatteryTests</c>. 1.2's determinism
 /// and metamorphic tests were filed under <c>Unit</c> and had to be re-tagged; starting the thermal
 /// tests the right way avoids repeating that.
 /// </para>

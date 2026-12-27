@@ -40,7 +40,7 @@ types they are built on are defined. Build the rest of `Tests.Shared` now:
 | Tolerance assertions | **Built** - `Tolerance.cs`, domain-free |
 | Golden-file helpers | **Built** - `GoldenFile.cs`, works over values and CSV |
 | Container fixtures | **Built** - `MosquittoFixture`, `TimescaleFixture` |
-| Message generators | **Built** - `MessageGenerators.cs`, over the 0.4 contracts |
+| Message generators | Built, then removed 2026-12-27: only their own tests used them |
 | `TestCityBuilder` | **Deferred to 1.1** |
 | Home/device/weather/scenario generators | **Deferred to 1.1** |
 

@@ -2,7 +2,6 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Aspire.Hosting.Testing;
 using Dashboard.Services;
-using EndToEnd.Tests;
 using Microsoft.Playwright;
 using Shouldly;
 using Xunit;
@@ -10,42 +9,22 @@ using static Microsoft.Playwright.Assertions;
 
 namespace Dashboard.E2E.Tests;
 
-public sealed class LiveViewsFixture : IAsyncLifetime
+public sealed class LiveViewsFixture : ScenarioFixture
 {
-    private string? _scenarioPath;
-    internal AppHostFixture Host { get; } = new();
-
-    public async ValueTask InitializeAsync()
+    public override async ValueTask InitializeAsync()
     {
         string scenario = Path.Combine(RepositoryLocator.Root, "scenarios", "dashboard-test-1k.json");
         JsonNode configured = JsonNode.Parse(await File.ReadAllTextAsync(scenario, TestContext.Current.CancellationToken))!;
         configured["syntheticCity"]!["homeCount"]!.GetValue<int>().ShouldBe(1000);
         // The same scenario, with shorter wall pacing for CI.
         configured["speed"] = 20;
-        _scenarioPath = Path.GetTempFileName();
-        await File.WriteAllTextAsync(_scenarioPath, configured.ToJsonString(), TestContext.Current.CancellationToken);
         string dispatch = Path.Combine(RepositoryLocator.Root, "scenarios", "dashboard-test-dispatch.json");
-        await Host.InitializeAsync([
-            $"--SIM_SCENARIO_PATH={_scenarioPath}", $"--DISPATCH_SCHEDULE_PATH={dispatch}",
+        await StartAsync(
+            configured,
+            $"--DISPATCH_SCHEDULE_PATH={dispatch}",
             "--RULES_PROFILE=RtoBaaja2108", "--LIVE_CAPACITY_SETTLEMENT=true",
             "--CAPACITY_PRICE_USD_PER_MW_DAY=300", "--CAPACITY_SHORTFALL_USD_PER_KW=0.01",
-            "--CUSTOMER_SHARE_PERCENT=80",
-        ]);
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        try
-        {
-            await Host.DisposeAsync();
-        }
-        finally
-        {
-            if (_scenarioPath is not null)
-            {
-                File.Delete(_scenarioPath);
-            }
-        }
+            "--CUSTOMER_SHARE_PERCENT=80");
     }
 }
 

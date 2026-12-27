@@ -19,7 +19,6 @@ public sealed class EventDrivenEngine
     private readonly DeviceRow[] _chargers;
     private readonly ThermalCoast[] _coasting;
     private readonly long[] _homeUpdates;
-    private readonly ParallelOptions _parallelOptions;
     private readonly Action<int> _advanceRegion;
     private readonly ulong _seed;
     private readonly int _utcOffsetSeconds;
@@ -58,7 +57,6 @@ public sealed class EventDrivenEngine
         _utcOffsetSeconds = utcOffsetSeconds;
         _eventWeather = weather as IEventWeatherSource;
         _observeEverySecond = gridObserver is not null || powerCuts is not null;
-        _parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = maxDegreeOfParallelism };
         _advanceRegion = AdvanceRegion;
 
         _requiresSecondTicks = new bool[state.City.HomeCount];
@@ -174,22 +172,12 @@ public sealed class EventDrivenEngine
             }
 
             _kernel.BeginStep(1);
-            if (_calendars.Length == 1 || _parallelOptions.MaxDegreeOfParallelism == 1)
-            {
-                for (int region = 0; region < _calendars.Length; region++)
-                {
-                    AdvanceRegion(region);
-                }
-            }
-            else
-            {
-                Parallel.For(0, _calendars.Length, _parallelOptions, _advanceRegion);
-            }
+            _kernel.ForEachRegion(_advanceRegion);
 
             if (now >= _nextRebase)
             {
-                _kernel.AggregateTransformers(new RegionRange(0, State.City.TransformerCount));
-                _nextRebase = SaturatingAdd(now, RebaseIntervalSeconds);
+                GridRollUp.AggregateTransformers(State, new RegionRange(0, State.City.TransformerCount));
+                _nextRebase = DeviceDeadlines.At(now, RebaseIntervalSeconds);
             }
 
             _kernel.CompleteStep(now + 1);
@@ -362,28 +350,11 @@ public sealed class EventDrivenEngine
             next = ((localSecond / 3600) + 1) * 3600;
         }
 
-        OccupancyProfile profile = OccupancyProfile.All[city.HomeScheduleIndex[home]];
-        if (profile.AwayDuringDay)
-        {
-            uint homeId = city.HomeIds[home];
-            long day = Occupancy.LocalDay(now, _utcOffsetSeconds);
-            if (!Occupancy.IsOnVacation(_seed, homeId, profile, day))
-            {
-                int departure = Occupancy.DepartureSecond(_seed, homeId, profile, day);
-                int arrival = Occupancy.ReturnSecond(_seed, homeId, profile, day);
-                if (localSecond < departure)
-                {
-                    next = Math.Min(next, departure);
-                }
-                else if (localSecond < arrival)
-                {
-                    next = Math.Min(next, arrival);
-                }
-            }
-        }
-
         // Vacation status can change at midnight even for a full-time occupant.
-        return SaturatingAdd(now, next - localSecond);
+        OccupancyProfile profile = OccupancyProfile.All[city.HomeScheduleIndex[home]];
+        return Math.Min(
+            DeviceDeadlines.At(now, next - localSecond),
+            DeviceEventCalendar.NextOccupancyChange(_seed, city.HomeIds[home], profile, now, _utcOffsetSeconds));
     }
 
     private readonly record struct DeviceRow(DeviceState? State, int Row)
@@ -392,7 +363,4 @@ public sealed class EventDrivenEngine
         internal double RemainingNeed => State is null ? 0.0 : State.RemainingNeedKwh[Row];
         internal float PowerKw => State is null ? 0f : State.PowerKw[Row];
     }
-
-    private static long SaturatingAdd(long now, int seconds) =>
-        now > long.MaxValue - seconds ? long.MaxValue : now + seconds;
 }

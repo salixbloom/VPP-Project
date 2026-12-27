@@ -48,7 +48,7 @@ internal static class CityStatus
 
     /// <summary>A few late readings are normal; one device in fifty is not.</summary>
     public static bool ManyMissing(PowerMixDto mix) =>
-        mix.Kinds.Sum(row => row.Devices - row.Reporting) * 50 > mix.Kinds.Sum(row => row.Devices);
+        mix.MissingCount() * 50 > mix.DeviceCount();
 
     /// <summary>How far the running calls are below their target, or null while they meet it or are still settling.</summary>
     public static double? ShortfallKw(CityState city)
@@ -66,7 +66,7 @@ internal static class CityStatus
         }
 
         double target = active.Sum(call => (double)call.TargetKw);
-        double actual = city.Mix.Kinds.Sum(row => row.VppSupplyKw);
+        double actual = city.Mix.VppSupplyKw();
         return actual < EnoughShare * target ? target - actual : null;
     }
 
@@ -85,7 +85,7 @@ internal static class CityStatus
             .Select(call => $"Shortfall likely: circuit {call.CircuitId}, {clock.At(call.TriggerSimTimeSeconds)}")];
 
     /// <summary>What the VPP is doing while no call is running.</summary>
-    public static string BetweenCalls(PowerMixDto? mix) => mix?.Kinds.FirstOrDefault(row => row.Kind == "Battery") switch
+    public static string BetweenCalls(PowerMixDto? mix) => mix?.Batteries() switch
     {
         { VppDrawKw: > 0 and double kw } => $"charging {kw.ToString("N0", CultureInfo.InvariantCulture)} kW",
         { Held: > 0 } => "holding charge",
@@ -119,8 +119,8 @@ internal static class CityStatus
         {
             if (ManyMissing(mix))
             {
-                int devices = mix.Kinds.Sum(row => row.Devices);
-                int missing = devices - mix.Kinds.Sum(row => row.Reporting);
+                int devices = mix.DeviceCount();
+                int missing = mix.MissingCount();
                 problems.Add($"Devices offline: {missing.ToString("N0", CultureInfo.InvariantCulture)} of {devices.ToString("N0", CultureInfo.InvariantCulture)}");
             }
 

@@ -75,7 +75,7 @@
                 <circle class="now" cx="@N(now.X)" cy="@N(model.YOf(now.Power.UsedKw))" r="4" />
                 <line class="crosshair" y1="@N(DayChartModel.Top - 6)" y2="@N(DayChartModel.Bottom)" />
             </svg>
-            <div class="now-halo" style="left:@N(model.Points[^1].X / 10)%;top:@N(model.YOf(model.Points[^1].Power.UsedKw) / 2.56)%"></div>
+            <div class="now-halo" style="left:@N(now.X / 10)%;top:@N(model.YOf(now.Power.UsedKw) / 2.56)%"></div>
             <div class="chart-tip" hidden></div>
         </div>
         <details>
@@ -109,7 +109,7 @@
     private IJSObjectReference? _module;
     private DayChartModel? _model;
     private string _points = "[]";
-    private (int Count, long Last, string Calls, DateTime? Start) _drawn;
+    private (long Last, string Calls, DateTime? Start) _drawn;
     private bool _changed = true;
     private bool _attached;
 
@@ -130,7 +130,7 @@
             return;
         }
 
-        _drawn = (City.History.Count, last, calls, start);
+        _drawn = (last, calls, start);
         _model = DayChartModel.Build(City.History, City.Events);
         SimClock clock = Clock ?? SimClock.None;
         _points = _model is null ? "[]" : JsonSerializer.Serialize(_model.Points.Select(point => new object[]

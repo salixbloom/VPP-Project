@@ -15,7 +15,7 @@ path, where it has no business being.
 Sim time is a **`long` count of seconds since a fixed epoch**, carried explicitly in every message
 and passed to every function that needs it. Never wall-clock time in simulation logic.
 
-- Services follow `ClockState` messages through `SimTimeProvider : TimeProvider` (`PLAN.md` 0.5).
+- Services read sim time from the messages they receive ([0099](0099-no-simulation-clock.md)).
 - Tests use `FakeTimeProvider` or sim time, never `Thread.Sleep`.
 - Calendar concerns - local time, daylight saving, day of week for occupant schedules - are resolved
   by converting sim time at the point of use, not by storing local time.

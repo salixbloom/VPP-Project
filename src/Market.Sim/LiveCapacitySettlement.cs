@@ -37,10 +37,6 @@ internal sealed record CapacitySettlementSettings(bool Enabled, decimal PriceUsd
     }
 }
 
-internal sealed record EventDeviceDelivery(uint DeviceId, uint HomeId, float CommittedKw, decimal MeasuredKwh, bool NetMetered = false);
-internal sealed record CompletedCapacityEvent(uint CircuitId, long TriggerSimTimeSeconds, uint DurationSeconds,
-    IReadOnlyList<EventDeviceDelivery> Devices, MarketCallTerms? Market = null, float TargetKw = 0);
-internal sealed record CapacityEventFeed(string Profile, IReadOnlyList<CompletedCapacityEvent> Events);
 internal sealed record CapacitySettlementStatus(bool Enabled, decimal PriceUsdPerMwDay,
     decimal ShortfallUsdPerKw, decimal CustomerSharePercent, int SettledEvents, string? Product = null,
     int AccessFees = 0, decimal EmergencyShortfallUsdPerKwh = 0);
@@ -48,10 +44,10 @@ internal sealed record CapacitySettlementStatus(bool Enabled, decimal PriceUsdPe
 /// <summary>Turns a scheduled capacity commitment and actual metered delivery into ledger entries.</summary>
 internal static class CapacityEventSettlement
 {
-    internal static IReadOnlyList<LedgerEntry> Calculate(CompletedCapacityEvent completed, CapacitySettlementSettings settings)
+    internal static IReadOnlyList<LedgerEntry> Calculate(SettlementEvent completed, CapacitySettlementSettings settings)
     {
-        string product = completed.Market?.Product ?? "Capacity";
-        if (product == "Access")
+        string product = completed.Market?.Product ?? LedgerServices.Capacity;
+        if (product == LedgerServices.Access)
         {
             // The market pays for standby all day. The owner gets a fixed fee out of it and the VPP keeps the rest.
             decimal fee = completed.Market!.ClearingPriceUsd;
@@ -59,14 +55,19 @@ internal static class CapacityEventSettlement
                 completed.DurationSeconds, fee, ((decimal)device.CommittedKw / 1000m * settings.PriceUsdPerMwDay) - fee))];
         }
 
-        if (product == "Emergency")
+        if (product == LedgerServices.Emergency)
         {
             return SettleEmergency(completed, settings);
         }
 
+        if (product == LedgerServices.UtilityEvent)
+        {
+            return [.. completed.Devices.Select(device => SettleUtilityEvent(completed, device))];
+        }
+
         List<LedgerEntry> entries = [];
         List<EventDeviceDelivery> devices = [.. completed.Devices];
-        if (completed.Market is not null && product != "UtilityEvent")
+        if (completed.Market is not null)
         {
             float remaining = Math.Max(0, completed.TargetKw - devices.Sum(device => device.CommittedKw));
             if (remaining > 0.001f)
@@ -77,16 +78,6 @@ internal static class CapacityEventSettlement
 
         foreach (EventDeviceDelivery device in devices)
         {
-            if (product == "UtilityEvent")
-            {
-                UtilityEventPayment payment = SpokaneTodayProgram.Pay(
-                    new PeakEvent(completed.TriggerSimTimeSeconds, completed.TriggerSimTimeSeconds + completed.DurationSeconds),
-                    Math.Max(0, device.MeasuredKwh), completed.Market!.ClearingPriceUsd);
-                entries.Add(new(device.DeviceId, "UtilityEvent", completed.TriggerSimTimeSeconds,
-                    completed.DurationSeconds, payment.PaymentUsd, 0));
-                continue;
-            }
-
             MarketProduct marketProduct = Enum.Parse<MarketProduct>(product);
             if (!NetMeteringRule.IsPayable(device.NetMetered, marketProduct))
             {
@@ -120,11 +111,20 @@ internal static class CapacityEventSettlement
         return entries;
     }
 
+    private static LedgerEntry SettleUtilityEvent(SettlementEvent completed, EventDeviceDelivery device)
+    {
+        UtilityEventPayment payment = SpokaneTodayProgram.Pay(
+            new PeakEvent(completed.TriggerSimTimeSeconds, completed.TriggerSimTimeSeconds + completed.DurationSeconds),
+            Math.Max(0, device.MeasuredKwh), completed.Market!.ClearingPriceUsd);
+        return new(device.DeviceId, LedgerServices.UtilityEvent, completed.TriggerSimTimeSeconds,
+            completed.DurationSeconds, payment.PaymentUsd, 0);
+    }
+
     /// <summary>Owners are paid for what their batteries delivered. Only the VPP answers for what is missing.</summary>
-    private static List<LedgerEntry> SettleEmergency(CompletedCapacityEvent completed, CapacitySettlementSettings settings)
+    private static List<LedgerEntry> SettleEmergency(SettlementEvent completed, CapacitySettlementSettings settings)
     {
         List<LedgerEntry> entries = [.. completed.Devices.Where(device => device.MeasuredKwh > 0)
-            .Select(device => new LedgerEntry(device.DeviceId, "Emergency", completed.TriggerSimTimeSeconds,
+            .Select(device => new LedgerEntry(device.DeviceId, LedgerServices.Emergency, completed.TriggerSimTimeSeconds,
                 completed.DurationSeconds, device.MeasuredKwh * completed.Market!.ClearingPriceUsd, 0))];
         decimal missingKwh = ((decimal)completed.TargetKw * completed.DurationSeconds / 3600m)
             - completed.Devices.Sum(device => Math.Max(0, device.MeasuredKwh));
@@ -169,34 +169,7 @@ internal sealed partial class LiveCapacitySettlement(
         {
             try
             {
-                using HttpClient client = clients.CreateClient("vpp-ingest");
-                CapacityEventFeed? feed = await client.GetFromJsonAsync<CapacityEventFeed>("/settlement-events", stoppingToken)
-                    .ConfigureAwait(false);
-                if (feed is not null)
-                {
-                    foreach (CompletedCapacityEvent completed in feed.Events)
-                    {
-                        if (feed.Profile == "SpokaneToday" && completed.Market?.Product != "UtilityEvent")
-                        {
-                            continue;
-                        }
-
-                        // A circuit's access fee can start in the same second as a call.
-                        var key = (completed.CircuitId, completed.TriggerSimTimeSeconds, completed.Market?.Product);
-                        if (_processed.Contains(key))
-                        {
-                            continue;
-                        }
-
-                        await ledger.AppendBatchAsync(CapacityEventSettlement.Calculate(completed, settings), stoppingToken)
-                            .ConfigureAwait(false);
-
-                        _processed.Add(key);
-                        _accessFees = _processed.Count(item => item.Product == "Access");
-                        _settledEvents = _processed.Count;
-                        LogSettled(completed.CircuitId, completed.TriggerSimTimeSeconds, completed.Devices.Count);
-                    }
-                }
+                await SettleAsync(stoppingToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested
                 && ex is HttpRequestException or JsonException or NpgsqlException or TaskCanceledException)
@@ -205,6 +178,40 @@ internal sealed partial class LiveCapacitySettlement(
             }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
+    }
+
+    private async Task SettleAsync(CancellationToken ct)
+    {
+        using HttpClient client = clients.CreateClient(HttpClientNames.Ingest);
+        SettlementEventFeed? feed = await client.GetFromJsonAsync<SettlementEventFeed>("/settlement-events", ct)
+            .ConfigureAwait(false);
+        if (feed is null)
+        {
+            return;
+        }
+
+        foreach (SettlementEvent completed in feed.Events)
+        {
+            if (feed.Profile == "SpokaneToday" && completed.Market?.Product != LedgerServices.UtilityEvent)
+            {
+                continue;
+            }
+
+            // A circuit's access fee can start in the same second as a call.
+            var key = (completed.CircuitId, completed.TriggerSimTimeSeconds, completed.Market?.Product);
+            if (_processed.Contains(key))
+            {
+                continue;
+            }
+
+            await ledger.AppendBatchAsync(CapacityEventSettlement.Calculate(completed, settings), ct)
+                .ConfigureAwait(false);
+
+            _processed.Add(key);
+            _accessFees = _processed.Count(item => item.Product == LedgerServices.Access);
+            _settledEvents = _processed.Count;
+            LogSettled(completed.CircuitId, completed.TriggerSimTimeSeconds, completed.Devices.Count);
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Settled capacity event {CircuitId} at {StartSeconds}s for {Devices} devices")]

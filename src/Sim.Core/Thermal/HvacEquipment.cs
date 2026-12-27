@@ -154,7 +154,7 @@ public sealed record HvacEquipment(
     /// Whether backup resistance heat is needed, and therefore the answer <c>PLAN.md</c> 1.3's
     /// backup test asks about.
     /// <para>
-    /// Two conditions, which is what PLAN's "below a cutoff and during setback recovery" means:
+    /// Any one of three conditions, which is what PLAN's "below a cutoff and during setback recovery" means:
     /// </para>
     /// <list type="number">
     /// <item>
@@ -224,6 +224,7 @@ public sealed record HvacEquipment(
     /// </summary>
     /// <param name="outdoorC">Outdoor temperature, °C.</param>
     /// <param name="requiredThermalKw">Heat required to hold setpoint, kW.</param>
+    /// <param name="droopC">Degrees below setpoint the home currently sits; zero or less if at or above.</param>
     /// <returns>The thermal and electrical result.</returns>
     private HvacOutput Heat(float outdoorC, double requiredThermalKw, float droopC)
     {
@@ -269,6 +270,7 @@ public sealed record HvacEquipment(
     /// </summary>
     /// <param name="outdoorC">Outdoor temperature, °C.</param>
     /// <param name="requiredThermalKw">Heat required to hold setpoint, kW.</param>
+    /// <param name="droopC">Degrees below setpoint the home currently sits; zero or less if at or above.</param>
     /// <returns>The thermal and electrical result.</returns>
     private HvacOutput HeatWithPump(float outdoorC, double requiredThermalKw, float droopC)
     {

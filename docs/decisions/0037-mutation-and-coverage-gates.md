@@ -219,3 +219,5 @@ this script. **Fixing a bug in one of two sibling scripts is not fixing the bug.
 - `scripts/mutation.sh` - Stryker for `Sim.Core` across all three test projects that exercise it,
   run by `nightly.yml`. Distinguishes "nothing attempted" from "all attempts failed", and fails if a
   skipped project has gained tests.
+
+**Update 2026-12-27:** `SimTimer` is gone ([0099](0099-no-simulation-clock.md)); the finding about redundant code still stands.

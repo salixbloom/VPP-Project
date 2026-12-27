@@ -33,8 +33,7 @@ internal sealed record HomePowerFlow(PowerWire Grid, PowerWire Vpp, bool Enrolle
         {
             float? kw = null;
             bool dispatched = false;
-            foreach (DeviceSnapshotDto reading in kind.Select(device => device.Reading).OfType<DeviceSnapshotDto>()
-                .Where(reading => reading.Confidence > 0))
+            foreach (DeviceSnapshotDto reading in LiveReadings(kind))
             {
                 kw = (kw ?? 0) + reading.LastPowerKw;
                 if (reading.UnderDispatch)
@@ -61,13 +60,15 @@ internal sealed record HomePowerFlow(PowerWire Grid, PowerWire Vpp, bool Enrolle
     internal static PowerMixDto Mix(HomeDetailDto detail) => new(detail.SimTimeSeconds,
         [.. detail.Devices.GroupBy(device => device.Kind).Select(kind =>
         {
-            DeviceSnapshotDto[] live = [.. kind.Select(device => device.Reading).OfType<DeviceSnapshotDto>()
-                .Where(reading => reading.Confidence > 0)];
+            DeviceSnapshotDto[] live = [.. LiveReadings(kind)];
             float[] kw = [.. live.Select(reading => reading.LastPowerKw)];
             return new PowerMixRowDto(kind.Key, kw.Sum(value => Math.Max(0, value)), kw.Sum(value => Math.Max(0, -value)),
                 kind.Count(), kw.Length, live.Where(reading => reading.UnderDispatch).Sum(reading => Math.Max(0, -reading.LastPowerKw)),
                 live.Count(reading => reading.UnderDispatch), kind.Count(device => device.Enrolled));
         })]);
+
+    private static IEnumerable<DeviceSnapshotDto> LiveReadings(IEnumerable<HomeDeviceDetailDto> devices) =>
+        devices.Select(device => device.Reading).OfType<DeviceSnapshotDto>().Where(reading => reading.Confidence > 0);
 }
 
 /// <summary>Display names, a fixed order, and shares for device kinds.</summary>

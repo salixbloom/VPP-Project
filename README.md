@@ -174,7 +174,7 @@ xunit.v3 runs on Microsoft.Testing.Platform, so filters go after a bare `--` and
 | Area | Contents |
 | --- | --- |
 | `src/Sim.*` | The simulated city: `Sim.Core` (device physics, both engines), `Sim.CityBuilder`, `Sim.Grid`, `Sim.Weather`, `Sim.Host` (the process that runs and publishes a city) |
-| `src/Vpp.*` | The VPP server's pure engines: `Vpp.Rules`, `Vpp.Ingest`, `Vpp.Fleet`, `Vpp.Eligibility`, `Vpp.Pooling`, `Vpp.Dispatch`, `Vpp.Market`, `Vpp.Settlement`, `Vpp.Forecast`, `Vpp.Bidding`, `Vpp.ClosedLoop` |
+| `src/Vpp.*` | The VPP server's pure engines: `Vpp.Rules`, `Vpp.Ingest`, `Vpp.Fleet`, `Vpp.Pooling` (with eligibility), `Vpp.Dispatch`, `Vpp.Market`, `Vpp.Settlement`, `Vpp.Forecast`, `Vpp.Bidding` |
 | `src/Market.Sim` | The market/settlement host |
 | `src/Dashboard` | The Blazor Server operator dashboard |
 | `src/Contracts` | Protobuf message schemas shared by every service |

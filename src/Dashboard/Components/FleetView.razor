@@ -57,7 +57,7 @@
         HashSet<uint> eligibleIds = Utility is { } service
             ? [.. service.Circuits.SelectMany(circuit => circuit.DeviceIds)]
             : [.. Eligibility.Where(e => e.IsEligible).Select(e => e.DeviceId)];
-        int start = Math.Min(_page * PageSize, ((Devices.Count - 1) / PageSize) * PageSize);
+        int start = Paging.StartOf(_page, PageSize, Devices.Count);
         <div class="readouts"><Readout Label="Devices">@Devices.Count.ToString("N0")</Readout><Readout Label="Eligible">@eligibleIds.Count.ToString("N0")</Readout></div>
         <table>
             <thead>

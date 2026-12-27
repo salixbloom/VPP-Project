@@ -32,6 +32,7 @@ internal sealed class CityTelemetry
     private readonly int[] _dueCounts;
     private readonly ParallelOptions _parallel;
     private readonly Action<int> _findDue;
+    private bool _final;
 
     internal CityTelemetry(SimState state, DeviceCommunications communications, int maxDegreeOfParallelism = -1)
     {
@@ -50,8 +51,6 @@ internal sealed class CityTelemetry
         _parallel = new ParallelOptions { MaxDegreeOfParallelism = maxDegreeOfParallelism };
         _findDue = FindDue;
     }
-
-    private bool _final;
 
     internal bool IsDeviceOnCircuit(uint deviceId, uint circuitId) =>
         _deviceCircuits.TryGetValue(deviceId, out uint registered) && registered == circuitId;

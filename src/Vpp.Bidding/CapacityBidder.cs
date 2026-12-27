@@ -21,16 +21,8 @@ public static class CapacityBidder
         ulong bidId, long seasonStartSeconds, uint seasonDurationSeconds,
         float p90Kw, float safetyMarginFraction, bool circuitConstrained)
     {
-        if (!float.IsFinite(p90Kw) || p90Kw < 0f)
-        {
-            throw new ArgumentOutOfRangeException(nameof(p90Kw), p90Kw, "Must be finite and nonnegative.");
-        }
-
-        if (!float.IsFinite(safetyMarginFraction) || safetyMarginFraction is < 0f or >= 1f)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(safetyMarginFraction), safetyMarginFraction, "Must be a fraction in [0, 1).");
-        }
+        BidGuard.Nonnegative(p90Kw, nameof(p90Kw));
+        BidGuard.Fraction(safetyMarginFraction, nameof(safetyMarginFraction));
 
         if (circuitConstrained)
         {

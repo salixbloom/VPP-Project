@@ -83,7 +83,7 @@ public static class Thermostat
         // Either we were off, or we just satisfied the band. Heating is tested first; the two can
         // never both be true, because ThermostatSchedule's constructor rejects a window whose
         // heating setpoint is at or above its cooling setpoint, and the bands can only overlap if
-        // the deadband exceeds the gap between them - which StartsWithinDeadband guards.
+        // the deadband exceeds the gap between them - which IsDeadbandSafe guards.
         if (indoorC <= setpoints.HeatingC - half)
         {
             return HvacMode.Heating;

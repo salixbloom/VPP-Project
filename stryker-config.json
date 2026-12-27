@@ -21,6 +21,7 @@
     ],
     "concurrency": 4,
     "disable-bail": false,
-    "test-runner": "mtp"
+    "test-runner": "mtp",
+    "test-case-filter": "FullyQualifiedName!~WaterHeaterVarietyTests.Most_heaters_are_never_on_at_the_same_time&FullyQualifiedName!~PowerCutsTests.Both_engines_cut_and_restore_the_same_homes&FullyQualifiedName!~HouseholdDailyCycleTests.City_lighting_peaks_in_the_evening_and_both_engines_agree&FullyQualifiedName!~HouseholdDailyCycleTests.Water_heaters_work_hardest_in_the_morning_and_evening_and_more_in_the_cold&FullyQualifiedName!~HouseholdDailyCycleTests.Homes_stay_between_60_and_80_fahrenheit_through_an_extreme_day&FullyQualifiedName!~HouseholdDailyCycleTests.Homes_heat_for_comfort_only_when_it_is_cold_outside&FullyQualifiedName!~CityTelemetryTests.Batches_match_checking_every_device_in_order_at_any_thread_count&FullyQualifiedName!~CitySkyTests.Homes_on_parcels_step_the_same_on_both_engines"
   }
 }

@@ -137,19 +137,19 @@ dotnet_diagnostic.CA1812.severity = none
 # services' diagnostics endpoints. The serializer constructs them by reflection.
 dotnet_diagnostic.CA1812.severity = none
 
-[tests/Dashboard.E2E.Tests/{BrowserFixture,StandaloneDashboardFixture,MapResponsivenessTests,ReplayAndControlsTests,DashboardLoadTests,ConfiguredCityTests,CompletedRunTests,LiveViewsTests,Phase4LiveTests,DispatchLoadTests}.cs]
+[tests/Dashboard.E2E.Tests/{BrowserFixture,StandaloneDashboardFixture,ScenarioFixture,MapResponsivenessTests,ReplayAndControlsTests,ConfiguredCityTests,CompletedRunTests,LiveViewsTests,Phase4LiveTests,DispatchLoadTests}.cs]
 # Same reasoning as the ContainerCollections/AppHostFixture suppression above, plus PipelineTests'
 # CA1812 one: every fixture and [CollectionDefinition] here must be public for xunit's reflection
-# to find it, and the nested IngestStats records in the last two files exist only as
+# to find it, and the nested records in these files exist only as
 # System.Text.Json deserialization targets, constructed by reflection the analyzer cannot see.
 dotnet_diagnostic.CA1515.severity = none
 dotnet_diagnostic.CA1812.severity = none
 
-[src/Dashboard/Services/{BackendDtos,ViewState,MapSnapshot,DashboardHub,SyntheticLayout}.cs]
+[src/Dashboard/Services/{BackendDtos,ViewState,MapSnapshot,DashboardHub}.cs]
 # CA1515 wants these internal, but a Razor component parameter can never be less accessible than
 # the (always public) component class that declares it, and DashboardHub's client method name
 # (decision 0069) is reached by SignalR's own JS client, outside this assembly entirely either
-# way. Scoped to these five files - every other type in Dashboard still defaults to internal.
+# way. Scoped to these four files - every other type in Dashboard still defaults to internal.
 dotnet_diagnostic.CA1515.severity = none
 
 [tests/Tests.Shared{,.Tests}/**.cs]

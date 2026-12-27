@@ -387,7 +387,6 @@
       "tests.shared": {
         "type": "Project",
         "dependencies": {
-          "Contracts": "[1.0.0, )",
           "CsCheck": "[5.0.2, )",
           "Microsoft.Extensions.TimeProvider.Testing": "[11.1.0, )",
           "Shouldly": "[4.3.0, )",

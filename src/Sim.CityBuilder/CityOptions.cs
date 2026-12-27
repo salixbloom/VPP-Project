@@ -56,8 +56,8 @@ internal sealed record CityOptions(
         string? spokaneData = null;
         bool verifySpokane = false;
         bool syntheticOptions = false;
-        CityParameters p = CityParameters.Small;
-        AdoptionRates a = AdoptionRates.Default;
+        CityParameters parameters = CityParameters.Small;
+        AdoptionRates adoption = AdoptionRates.Default;
 
         for (int i = 0; i < args.Length; i += 2)
         {
@@ -88,40 +88,40 @@ internal sealed record CityOptions(
                     outputPath = value;
                     break;
                 case "--homes":
-                    p = p with { HomeCount = ParseInt(flag, value) };
+                    parameters = parameters with { HomeCount = ParseInt(flag, value) };
                     break;
                 case "--substations":
-                    p = p with { SubstationCount = ParseInt(flag, value) };
+                    parameters = parameters with { SubstationCount = ParseInt(flag, value) };
                     break;
                 case "--circuits":
-                    p = p with { CircuitCount = ParseInt(flag, value) };
+                    parameters = parameters with { CircuitCount = ParseInt(flag, value) };
                     break;
                 case "--transformers-per-circuit":
-                    p = p with { TransformersPerCircuit = ParseInt(flag, value) };
+                    parameters = parameters with { TransformersPerCircuit = ParseInt(flag, value) };
                     break;
                 case "--homes-per-transformer":
-                    p = p with { HomesPerTransformer = ParseInt(flag, value) };
+                    parameters = parameters with { HomesPerTransformer = ParseInt(flag, value) };
                     break;
                 case "--seed":
-                    p = p with { Seed = ParseULong(flag, value) };
+                    parameters = parameters with { Seed = ParseULong(flag, value) };
                     break;
                 case "--battery":
-                    a = a with { Battery = ParseFraction(flag, value) };
+                    adoption = adoption with { Battery = ParseFraction(flag, value) };
                     break;
                 case "--ev":
-                    a = a with { EvCharger = ParseFraction(flag, value) };
+                    adoption = adoption with { EvCharger = ParseFraction(flag, value) };
                     break;
                 case "--solar":
-                    a = a with { SolarPv = ParseFraction(flag, value) };
+                    adoption = adoption with { SolarPv = ParseFraction(flag, value) };
                     break;
                 case "--heat-pump":
-                    a = a with { HeatPump = ParseFraction(flag, value) };
+                    adoption = adoption with { HeatPump = ParseFraction(flag, value) };
                     break;
                 case "--water-heater":
-                    a = a with { WaterHeater = ParseFraction(flag, value) };
+                    adoption = adoption with { WaterHeater = ParseFraction(flag, value) };
                     break;
                 case "--enrollment":
-                    a = a with { Enrollment = ParseFraction(flag, value) };
+                    adoption = adoption with { Enrollment = ParseFraction(flag, value) };
                     break;
                 default:
                     throw new ArgumentException($"Unknown option '{flag}'.", nameof(args));
@@ -138,7 +138,7 @@ internal sealed record CityOptions(
             throw new ArgumentException("Spokane mode derives household, HVAC and topology counts from source data.", nameof(args));
         }
 
-        return new CityOptions(outputPath, p with { Adoption = a }, ShowHelp: false, spokaneData, verifySpokane);
+        return new CityOptions(outputPath, parameters with { Adoption = adoption }, ShowHelp: false, spokaneData, verifySpokane);
     }
 
     private static int ParseInt(string flag, string value) =>

@@ -1,6 +1,6 @@
 # 0068. The full loop as a pure orchestrator, not a live Market.Sim host
 
-Status: Accepted
+Status: Accepted. Now a test harness in `Vpp.ClosedLoop.Tests` ([0100](0100-projects-hold-what-runs.md))
 Date: 2026-12-20
 
 ## Context

@@ -58,10 +58,8 @@ public sealed class FleetState(DeviceRegistry registry)
     {
         ArgumentNullException.ThrowIfNull(reading);
 
-        DeviceKind kind = registry.Find(reading.DeviceId)?.Kind ?? DeviceKind.Unspecified;
-        _lastReadings[reading.DeviceId] = new LastReading(
-            reading.SimTimeSeconds, reading.PowerKw, reading.StateOfChargeFraction,
-            reading.TemperatureC, kind, reading.UnderDispatch);
+        Seed(reading.DeviceId, reading.SimTimeSeconds, reading.PowerKw, reading.StateOfChargeFraction,
+            reading.TemperatureC, reading.UnderDispatch);
     }
 
     /// <summary>

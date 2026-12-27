@@ -88,7 +88,6 @@ public sealed record OccupancyProfile(
         HouseholdSchedule.ShiftWork,
         DepartureMeanSecondOfDay: 14 * 3600,
         DepartureSpreadSeconds: 2400,
-
         ReturnMeanSecondOfDay: (21 * 3600) + 2700,
         ReturnSpreadSeconds: 2400,
         AwayDuringDay: true,
@@ -174,7 +173,7 @@ public sealed record OccupancyProfile(
         ArgumentOutOfRangeException.ThrowIfNegative(DepartureSpreadSeconds);
         ArgumentOutOfRangeException.ThrowIfNegative(ReturnSpreadSeconds);
         ArgumentOutOfRangeException.ThrowIfNegative(VacationDaysPerYear);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(VacationDaysPerYear, 365);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(VacationDaysPerYear, Occupancy.VacationCycleDays);
         ArgumentOutOfRangeException.ThrowIfNegative(OccupiedGainKw);
         ArgumentOutOfRangeException.ThrowIfNegative(HotWaterDailyKwh);
         ArgumentOutOfRangeException.ThrowIfNegative(DailyDrivingKwh);
@@ -185,20 +184,22 @@ public sealed record OccupancyProfile(
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(DiscomfortToleranceC);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(EventToleranceSeconds);
 
-        if (AwayDuringDay)
+        if (!AwayDuringDay)
         {
-            // Draws are clamped into the day, so a mean within a few spreads of either boundary
-            // loses one tail and biases the realised mean. Three standard deviations leaves about
-            // 0.1% clamped, which is negligible; closer than that is a measurable artefact rather
-            // than rounding. Found the hard way: the first ShiftWork profile sat 0.67 spreads from
-            // midnight and its mean came out 396 s early.
-            ValidateDistanceFromMidnight(
-                DepartureMeanSecondOfDay, DepartureSpreadSeconds, nameof(DepartureSpreadSeconds));
-            ValidateDistanceFromMidnight(
-                ReturnMeanSecondOfDay, ReturnSpreadSeconds, nameof(ReturnSpreadSeconds));
+            return;
         }
 
-        if (AwayDuringDay && ReturnMeanSecondOfDay <= DepartureMeanSecondOfDay)
+        // Draws are clamped into the day, so a mean within a few spreads of either boundary
+        // loses one tail and biases the realised mean. Three standard deviations leaves about
+        // 0.1% clamped, which is negligible; closer than that is a measurable artefact rather
+        // than rounding. Found the hard way: the first ShiftWork profile sat 0.67 spreads from
+        // midnight and its mean came out 396 s early.
+        ValidateDistanceFromMidnight(
+            DepartureMeanSecondOfDay, DepartureSpreadSeconds, nameof(DepartureSpreadSeconds));
+        ValidateDistanceFromMidnight(
+            ReturnMeanSecondOfDay, ReturnSpreadSeconds, nameof(ReturnSpreadSeconds));
+
+        if (ReturnMeanSecondOfDay <= DepartureMeanSecondOfDay)
         {
             throw new ArgumentOutOfRangeException(
                 nameof(ReturnMeanSecondOfDay),

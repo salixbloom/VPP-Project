@@ -1,6 +1,6 @@
 # 0056. The eligibility engine's mapping from live state to `FacilitySnapshot`
 
-Status: Accepted
+Status: Accepted. Now a folder of `Vpp.Pooling` ([0100](0100-projects-hold-what-runs.md))
 Date: 2026-12-19
 
 ## Context

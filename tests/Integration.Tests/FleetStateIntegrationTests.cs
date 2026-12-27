@@ -1,11 +1,8 @@
 using System.Collections.Concurrent;
 using Contracts;
 using Contracts.V1;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using MQTTnet;
-using MQTTnet.Formatter;
 using Npgsql;
 using Shouldly;
 using Tests.Shared;
@@ -27,33 +24,18 @@ public sealed class FleetStateIntegrationTests
 
     public FleetStateIntegrationTests(MosquittoContainer broker) => _broker = broker;
 
-    private IConfiguration BrokerConfig() => new ConfigurationBuilder()
-        .AddInMemoryCollection([
-            new("MQTT_BROKER_HOST", _broker.Host),
-            new("MQTT_BROKER_PORT", _broker.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-        ])
-        .Build();
-
     [Fact]
     public async Task RegistrySubscriber_loads_a_published_registry()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         DeviceRegistry registry = new();
         using RegistrySubscriber subscriber = new(
-            NullLogger<RegistrySubscriber>.Instance, BrokerConfig(), registry);
+            NullLogger<RegistrySubscriber>.Instance, _broker.Configuration(), registry);
 
         await subscriber.StartAsync(ct);
         try
         {
-            using IMqttClient publisher = new MqttClientFactory().CreateMqttClient();
-            await publisher.ConnectAsync(
-                new MqttClientOptionsBuilder()
-                    .WithTcpServer(_broker.Host, _broker.Port)
-                    .WithClientId("registry-test-publisher")
-                    .WithCleanSession()
-                    .WithProtocolVersion(MqttProtocolVersion.V500)
-                    .Build(),
-                ct);
+            using IMqttClient publisher = await _broker.ConnectClientAsync("registry-test-publisher", ct);
 
             Registry published = new()
             {
@@ -70,15 +52,8 @@ public sealed class FleetStateIntegrationTests
                 },
             };
 
-            byte[] payload;
-            using (PooledMessage pooled = MessageSerializer.Serialize(published))
-            {
-                payload = pooled.Span.ToArray();
-            }
-
             await Eventually.PublishUntilAsync(
-                () => publisher.PublishAsync(
-                    new MqttApplicationMessageBuilder().WithTopic(Topics.Registry).WithPayload(payload).Build(), ct),
+                () => publisher.PublishMessageAsync(Topics.Registry, published, ct),
                 () => registry.Find(11) is not null);
 
             registry.RunId.ShouldBe(3u);
@@ -98,33 +73,15 @@ public sealed class FleetStateIntegrationTests
         ClockTracker clock = new();
         ConcurrentQueue<long> advances = new();
         clock.Advanced += advances.Enqueue;
-        using ClockSubscriber subscriber = new(NullLogger<ClockSubscriber>.Instance, BrokerConfig(), clock);
+        using ClockSubscriber subscriber = new(NullLogger<ClockSubscriber>.Instance, _broker.Configuration(), clock);
 
         await subscriber.StartAsync(ct);
         try
         {
-            using IMqttClient publisher = new MqttClientFactory().CreateMqttClient();
-            await publisher.ConnectAsync(
-                new MqttClientOptionsBuilder()
-                    .WithTcpServer(_broker.Host, _broker.Port)
-                    .WithClientId("clock-test-publisher")
-                    .WithCleanSession()
-                    .WithProtocolVersion(MqttProtocolVersion.V500)
-                    .Build(),
-                ct);
+            using IMqttClient publisher = await _broker.ConnectClientAsync("clock-test-publisher", ct);
 
-            async Task PublishClock(long simTimeSeconds)
-            {
-                byte[] payload;
-                using (PooledMessage pooled = MessageSerializer.Serialize(
-                    new ClockState { SimTimeSeconds = simTimeSeconds, Mode = ClockMode.AsFastAsPossible }))
-                {
-                    payload = pooled.Span.ToArray();
-                }
-
-                await publisher.PublishAsync(
-                    new MqttApplicationMessageBuilder().WithTopic(Topics.Clock).WithPayload(payload).Build(), ct);
-            }
+            async Task PublishClock(long simTimeSeconds) => await publisher.PublishMessageAsync(
+                Topics.Clock, new ClockState { SimTimeSeconds = simTimeSeconds, Mode = ClockMode.AsFastAsPossible }, ct);
 
             // Only the first publish can race the subscription: see PublishUntilAsync.
             await Eventually.PublishUntilAsync(

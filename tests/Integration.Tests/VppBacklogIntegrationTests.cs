@@ -1,10 +1,8 @@
 using System.Buffers;
 using System.Collections.Concurrent;
-using System.Globalization;
 using Contracts;
 using Contracts.V1;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using MQTTnet;
 using MQTTnet.Formatter;
@@ -42,11 +40,7 @@ public sealed class VppBacklogIntegrationTests(MosquittoContainer broker) : ICla
             {"startUtc":"2024-07-15T18:00:00Z","durationSeconds":3600,"seed":5,"speed":0,
              "syntheticCity":{"homeCount":40,"circuitCount":10,"transformersPerCircuit":1,"homesPerTransformer":4}}
             """, ct);
-        IConfiguration config = new ConfigurationBuilder().AddInMemoryCollection([
-            new("MQTT_BROKER_HOST", broker.Host),
-            new("MQTT_BROKER_PORT", broker.Port.ToString(CultureInfo.InvariantCulture)),
-            new("SIM_SCENARIO_PATH", scenario),
-        ]).Build();
+        IConfiguration config = broker.Configuration(new KeyValuePair<string, string?>("SIM_SCENARIO_PATH", scenario));
 
         SimControlState control = new();
         using IngestProgressTracker progress = new();
@@ -81,7 +75,7 @@ public sealed class VppBacklogIntegrationTests(MosquittoContainer broker) : ICla
         using SimulationMetrics metrics = new(lag);
         using ProgressReporter reporter = new(NullLogger<ProgressReporter>.Instance, config, progress);
         using TelemetryPublisher publisher = new(NullLogger<TelemetryPublisher>.Instance, config, new PublishLog(),
-            lag, metrics, new NoOpLifetime(), control);
+            lag, metrics, new RecordingLifetime(), control);
         try
         {
             await reporter.StartAsync(ct);
@@ -100,13 +94,5 @@ public sealed class VppBacklogIntegrationTests(MosquittoContainer broker) : ICla
                 .Select(batch => (long)batch.Sequence).Distinct().Order()
                 .ShouldBe(Enumerable.Range(1, (int)CheckedSeconds).Select(second => (long)second), $"circuit {circuit}");
         }
-    }
-
-    private sealed class NoOpLifetime : IHostApplicationLifetime
-    {
-        public CancellationToken ApplicationStarted => CancellationToken.None;
-        public CancellationToken ApplicationStopping => CancellationToken.None;
-        public CancellationToken ApplicationStopped => CancellationToken.None;
-        public void StopApplication() { }
     }
 }

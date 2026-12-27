@@ -46,16 +46,6 @@
           "OpenTelemetry.Instrumentation.Runtime": "[1.21.0, )"
         }
       },
-      "vpp.market": {
-        "type": "Project"
-      },
-      "vpp.settlement": {
-        "type": "Project",
-        "dependencies": {
-          "Contracts": "[1.0.0, )",
-          "Vpp.Market": "[1.0.0, )"
-        }
-      },
       "Google.Protobuf": {
         "type": "CentralTransitive",
         "requested": "[3.36.2, )",

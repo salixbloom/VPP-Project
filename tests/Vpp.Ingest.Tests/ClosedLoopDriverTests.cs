@@ -6,6 +6,7 @@ using Vpp.Fleet;
 using Vpp.Ingest;
 using Vpp.Pooling;
 using Vpp.Rules;
+using Vpp.Settlement;
 using Xunit;
 
 namespace Vpp.Ingest.Tests;
@@ -22,18 +23,23 @@ namespace Vpp.Ingest.Tests;
 [Trait("Category", "Unit")]
 public sealed class ClosedLoopDriverTests
 {
-    private static (ClosedLoopDriver Driver, DispatchPublisherService Dispatch) BuildDriver(DispatchSchedule schedule)
+    private static (ClosedLoopDriver Driver, DispatchPublisherService Dispatch) BuildDriver(
+        DispatchSchedule schedule, RulesProfile? profile = null)
     {
+        profile ??= RulesProfile.RtoBaaja2108;
         DeviceRegistry registry = new(); // empty: nothing is ever eligible
         FleetState fleet = new(registry);
         CircuitConstraintTracker constraints = new();
-        Dispatcher dispatcher = new(registry, fleet, new EventHistory(), constraints);
+        EventHistory history = new();
+        Dispatcher dispatcher = new(registry, fleet, history, constraints);
         DispatchPublisherService dispatch = new(
             NullLogger<DispatchPublisherService>.Instance, new ConfigurationBuilder().Build(), dispatcher);
         PoolingEngine poolingEngine = new(registry, fleet, constraints);
+        MarketCandidates candidates = new(registry, fleet, history, poolingEngine, constraints,
+            new HomeMapState(), new ClockTracker(), profile);
 
         ClosedLoopDriver driver = new(
-            NullLogger<ClosedLoopDriver>.Instance, schedule, dispatch, poolingEngine, RulesProfile.RtoBaaja2108);
+            NullLogger<ClosedLoopDriver>.Instance, schedule, dispatch, poolingEngine, profile, candidates);
         return (driver, dispatch);
     }
 
@@ -90,6 +96,27 @@ public sealed class ClosedLoopDriverTests
             history.Single().Entry.CircuitId.ShouldBe(1u);
             history.Single().Attempt.Attempted.ShouldBeFalse("no device was ever registered");
             history.Single().Attempt.RefusalReason.ShouldBe("NoEligibleDeviceOnCircuit");
+        }
+    }
+
+    /// <summary>Utility events and day-ahead calls draw on the market candidates, not on the circuit's pool,
+    /// so an empty fleet refuses them for a different reason than the plain entry above.</summary>
+    [Theory]
+    [InlineData(LedgerServices.UtilityEvent, nameof(RulesProfile.SpokaneToday))]
+    [InlineData(LedgerServices.DayAheadEnergy, nameof(RulesProfile.RtoBaaja2108))]
+    public async Task A_call_for_metered_energy_is_refused_when_no_market_candidate_is_eligible(string product, string profileName)
+    {
+        DispatchScheduleEntry entry = new(1, 100, 5f, 60, new(product, 1, 5f, 1m));
+        (ClosedLoopDriver driver, DispatchPublisherService dispatch) = BuildDriver(
+            new DispatchSchedule([entry]), RulesProfile.All.Single(profile => profile.Name == profileName));
+        using (dispatch)
+        {
+            driver.OnClockAdvanced(100);
+
+            ClosedLoopFiring firing = (await HistoryEventually(driver, 1)).Single();
+            firing.Entry.ShouldBe(entry);
+            firing.Attempt.Attempted.ShouldBeFalse();
+            firing.Attempt.RefusalReason.ShouldBe("NoEligibleMarketDevices");
         }
     }
 

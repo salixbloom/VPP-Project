@@ -22,7 +22,7 @@ public sealed class AppHostWiringTests
     /// a fixed number of parent hops, so it does not break when the output path changes
     /// (Debug/Release, or a TFM bump adding a directory level).
     /// </summary>
-    private static string RepositoryRoot
+    internal static string RepositoryRoot
     {
         get
         {

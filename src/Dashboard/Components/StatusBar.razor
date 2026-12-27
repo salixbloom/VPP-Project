@@ -6,8 +6,9 @@
     <h1>Spokane VPP</h1>
     @{
         DateTime? local = Clock?.Local(Now);
-        LiveEventDto[] active = [.. VppCalls.Ordered(City.Events).Where(call => call.IsActive())];
-        LiveEventDto? next = VppCalls.Ordered(City.Events).FirstOrDefault(call => call.IsUpcoming());
+        LiveEventDto[] calls = VppCalls.Ordered(City.Events);
+        LiveEventDto[] active = [.. calls.Where(call => call.IsActive())];
+        LiveEventDto? next = calls.FirstOrDefault(call => call.IsUpcoming());
     }
     <div class="bar-item" data-bar="time">
         <svg class="sky-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="@SkyIcon(local)" /></svg>
@@ -84,7 +85,7 @@
     [CascadingParameter] public SimClock? Clock { get; set; }
 
     private long Now => City.Mix?.SimTimeSeconds ?? 0;
-    private double SupplyKw => City.Mix?.Kinds.Sum(row => row.VppSupplyKw) ?? 0;
+    private double SupplyKw => City.Mix?.VppSupplyKw() ?? 0;
 
     private string Pace => Control switch
     {

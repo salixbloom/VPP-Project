@@ -4,7 +4,6 @@ using System.Threading.Channels;
 using Contracts;
 using Contracts.V1;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using MQTTnet;
 using MQTTnet.Formatter;
@@ -25,7 +24,7 @@ namespace Integration.Tests;
 /// sim-time numbers the next delivered batch carries - never by waiting and asserting silence.
 /// <c>AGENTS.md</c> bars wall-clock time as a test's proof mechanism; this is the one Integration
 /// test in the solution whose subject genuinely paces itself by a real <c>Task.Delay</c> with no
-/// injectable clock (<c>PublishStubAsync</c> was built that way for Phase 0.6's live end-to-end
+/// injectable clock (<c>StubTelemetry.PublishAsync</c> was built that way for Phase 0.6's live end-to-end
 /// demo, before any control surface existed to pause it), so letting a short, real interval pass
 /// while paused/outaged is unavoidable staging - but nothing is asserted about that wait itself.
 /// Pausing means the next batch picks up exactly one interval after where it left off (nothing
@@ -44,13 +43,8 @@ public sealed class SimControlIntegrationTests : IClassFixture<MosquittoContaine
 
     public SimControlIntegrationTests(MosquittoContainer broker) => _broker = broker;
 
-    private IConfiguration StubConfig() => new ConfigurationBuilder()
-        .AddInMemoryCollection([
-            new("MQTT_BROKER_HOST", _broker.Host),
-            new("MQTT_BROKER_PORT", _broker.Port.ToString(CultureInfo.InvariantCulture)),
-            new("PUBLISH_INTERVAL_SECONDS", IntervalSeconds.ToString(CultureInfo.InvariantCulture)),
-        ])
-        .Build();
+    private IConfiguration StubConfig() => _broker.Configuration(
+        new KeyValuePair<string, string?>("PUBLISH_INTERVAL_SECONDS", IntervalSeconds.ToString(CultureInfo.InvariantCulture)));
 
     private async Task<IMqttClient> ConnectSubscriberAsync(Channel<TelemetryBatch> batches, CancellationToken ct)
     {
@@ -88,7 +82,7 @@ public sealed class SimControlIntegrationTests : IClassFixture<MosquittoContaine
         using SimulationMetrics metrics = new(lag);
         using TelemetryPublisher publisher = new(
             NullLogger<TelemetryPublisher>.Instance, StubConfig(), new PublishLog(), lag, metrics,
-            new NoOpLifetime(), control);
+            new RecordingLifetime(), control);
 
         try
         {
@@ -100,7 +94,7 @@ public sealed class SimControlIntegrationTests : IClassFixture<MosquittoContaine
 
             // Pause immediately after observing the second batch - well inside the interval before
             // a third could ever be computed, so there is no race to win: the publisher cannot have
-            // started computing batch 3 yet (PublishStubAsync.Pause 0208's loop rechecks Paused only
+            // started computing batch 3 yet (StubTelemetry's loop rechecks Paused only
             // after this interval's own delay finishes).
             control.Pause();
 
@@ -133,7 +127,7 @@ public sealed class SimControlIntegrationTests : IClassFixture<MosquittoContaine
         using SimulationMetrics metrics = new(lag);
         using TelemetryPublisher publisher = new(
             NullLogger<TelemetryPublisher>.Instance, StubConfig(), new PublishLog(), lag, metrics,
-            new NoOpLifetime(), control);
+            new RecordingLifetime(), control);
 
         try
         {
@@ -183,7 +177,7 @@ public sealed class SimControlIntegrationTests : IClassFixture<MosquittoContaine
             config["SIM_HOLD_WHEN_COMPLETE"] = hold ? "true" : null;
 
             SimControlState control = new();
-            NoOpLifetime lifetime = new();
+            RecordingLifetime lifetime = new();
             PublishLag lag = new(TimeProvider.System);
             using SimulationMetrics metrics = new(lag);
             using TelemetryPublisher publisher = new(
@@ -199,18 +193,5 @@ public sealed class SimControlIntegrationTests : IClassFixture<MosquittoContaine
         {
             File.Delete(scenarioPath);
         }
-    }
-
-    private sealed class NoOpLifetime : IHostApplicationLifetime
-    {
-        public CancellationToken ApplicationStarted => CancellationToken.None;
-
-        public CancellationToken ApplicationStopping => CancellationToken.None;
-
-        public CancellationToken ApplicationStopped => CancellationToken.None;
-
-        public bool Stopped { get; private set; }
-
-        public void StopApplication() => Stopped = true;
     }
 }

@@ -217,25 +217,20 @@ internal static class CityGenerator
     /// <param name="parameters">Generation parameters.</param>
     /// <param name="homeIds">Home ids.</param>
     /// <returns>Per-home index into <c>OccupancyProfile.All</c>.</returns>
-    internal static int[] AssignSchedules(CityParameters parameters, uint[] homeIds)
-    {
-        double[]? mix = parameters.ScheduleMix;
-
-        return AssignFromMix(
+    internal static int[] AssignSchedules(CityParameters parameters, uint[] homeIds) =>
+        AssignFromMix(
             parameters.Seed,
             CityStream.HouseholdSchedule,
             homeIds,
             OccupancyProfile.All.Length,
-            mix,
+            parameters.ScheduleMix,
             nameof(parameters));
-    }
 
     /// <summary>
     /// Draws a per-home categorical index from a relative-weight mix.
     /// <para>
-    /// Shared by the archetype and schedule assignments, which were the same twenty lines twice.
-    /// Factored out rather than duplicated because the zero-weight guarantee is easy to get right
-    /// once and easy to forget the second time.
+    /// Shared by the archetype and schedule assignments because the zero-weight guarantee is easy to
+    /// get right once and easy to forget the second time.
     /// </para>
     /// </summary>
     /// <param name="seed">The city seed.</param>
@@ -436,16 +431,7 @@ internal static class CityGenerator
         return tables;
     }
 
-    private static List<int> AllHomes(int homeCount)
-    {
-        List<int> homes = new(homeCount);
-        for (int i = 0; i < homeCount; i++)
-        {
-            homes.Add(i);
-        }
-
-        return homes;
-    }
+    private static List<int> AllHomes(int homeCount) => [.. Enumerable.Range(0, homeCount)];
 
     private static DeviceTable BuildTable(
         DeviceKind kind,
@@ -465,6 +451,12 @@ internal static class CityGenerator
 
         (float charge, float discharge, double kwh) = Nameplate(kind);
 
+        // Enrolment is per device, so the stream is offset by the kind. Without that, a home's
+        // battery and water heater would share a draw and always agree, making enrolment
+        // perfectly correlated within a home - a pattern nobody asked for and which would be
+        // invisible in the aggregate rate.
+        ulong enrollmentStream = (ulong)CityStream.Enrollment + ((ulong)kind * 1000UL);
+
         for (int i = 0; i < count; i++)
         {
             int home = homeIndices[i];
@@ -474,12 +466,6 @@ internal static class CityGenerator
             maxCharge[i] = spokaneHvac?[home].PeakKw ?? charge;
             maxDischarge[i] = discharge;
             capacity[i] = kwh;
-
-            // Enrolment is per device, so the stream is offset by the kind. Without that, a home's
-            // battery and water heater would share a draw and always agree, making enrolment
-            // perfectly correlated within a home - a pattern nobody asked for and which would be
-            // invisible in the aggregate rate.
-            ulong enrollmentStream = (ulong)CityStream.Enrollment + ((ulong)kind * 1000UL);
 
             enrolled[i] = kind is not (DeviceKind.BaseLoad or DeviceKind.Lighting)
                 && (spokaneHvac is null || spokaneHvac[home].Enrollable)

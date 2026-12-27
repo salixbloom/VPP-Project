@@ -1,3 +1,4 @@
+using Contracts;
 using Dashboard.Services;
 using Shouldly;
 using Xunit;
@@ -15,9 +16,8 @@ public sealed class MapSnapshotTests
             new(20, 2, null, false, false, false, true),
             new(10, 1, 4, true, true, true, false),
         ];
-        SyntheticLayout layout = new();
-        MapSnapshot first = MapBroadcastService.BuildSnapshot(new(42, homes), layout);
-        MapSnapshot reversed = MapBroadcastService.BuildSnapshot(new(43, homes.Reverse().ToArray()), layout);
+        MapSnapshot first = MapBroadcastService.BuildSnapshot(new(42, homes));
+        MapSnapshot reversed = MapBroadcastService.BuildSnapshot(new(43, homes.Reverse().ToArray()));
         first.Points.ShouldBe(reversed.Points);
         first.Points.Select(home => home.HomeId).ShouldBe([10u, 20u]);
         (first.Points[0].X, first.Points[0].Y).ShouldNotBe((first.Points[1].X, first.Points[1].Y));
@@ -33,10 +33,9 @@ public sealed class MapSnapshotTests
             new(10, 1, 4, true, true, true, false, MapX: 0.25f, MapY: 0.75f),
             new(20, 2, 4, true, true, true, false),
         ];
-        SyntheticLayout layout = new();
-        IReadOnlyList<HomePoint> points = MapBroadcastService.BuildSnapshot(new(42, homes), layout).Points;
+        IReadOnlyList<HomePoint> points = MapBroadcastService.BuildSnapshot(new(42, homes)).Points;
         (points[0].X, points[0].Y).ShouldBe((0.25f, 0.75f));
-        (points[1].X, points[1].Y).ShouldBe(layout.PositionOf(2, 1, 2, 0, 1));
+        (points[1].X, points[1].Y).ShouldBe(CityLayout.PositionOf(1, 2, 0, 1));
     }
 
     [Fact]
@@ -45,8 +44,8 @@ public sealed class MapSnapshotTests
         HomeMapRowDto placed = new(10, 1, 4, true, true, true, false, MapX: 0.25f, MapY: 0.75f);
         HomeMapRowDto invented = new(20, 2, 4, true, true, true, false);
 
-        MapBroadcastService.BuildSnapshot(new(42, [placed]), new()).RealGround.ShouldBeTrue();
-        MapBroadcastService.BuildSnapshot(new(42, [placed, invented]), new()).RealGround.ShouldBeFalse();
-        MapBroadcastService.BuildSnapshot(new(42, []), new()).RealGround.ShouldBeFalse();
+        MapBroadcastService.BuildSnapshot(new(42, [placed])).RealGround.ShouldBeTrue();
+        MapBroadcastService.BuildSnapshot(new(42, [placed, invented])).RealGround.ShouldBeFalse();
+        MapBroadcastService.BuildSnapshot(new(42, [])).RealGround.ShouldBeFalse();
     }
 }

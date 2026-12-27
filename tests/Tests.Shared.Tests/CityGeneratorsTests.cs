@@ -9,9 +9,8 @@ namespace Tests.Shared.Tests;
 /// <summary>
 /// Checks that <see cref="CityGenerators"/> produces well-formed cities.
 /// <para>
-/// This is the same argument as for the message generators: a generator that drifted outside the
-/// invariants would weaken every property test built on it without failing anything itself. These
-/// are the tests that would notice.
+/// A generator that drifted outside the invariants would weaken every property test built on it
+/// without failing anything itself. These are the tests that would notice.
 /// </para>
 /// </summary>
 [Trait("Category", "Property")]

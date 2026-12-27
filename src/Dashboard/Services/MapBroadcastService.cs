@@ -1,3 +1,4 @@
+using Contracts;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Hosting;
 using ServiceDefaults;
@@ -13,7 +14,7 @@ namespace Dashboard.Services;
 /// good snapshot was, rather than falling silent.
 /// </summary>
 internal sealed class MapBroadcastService(
-    BackendClient backend, SyntheticLayout layout, IHubContext<DashboardHub> hub) : BackgroundService
+    BackendClient backend, IHubContext<DashboardHub> hub) : BackgroundService
 {
     /// <summary>How often the backend is actually polled.</summary>
     public static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(500);
@@ -48,7 +49,7 @@ internal sealed class MapBroadcastService(
             {
                 using (BuildStage.Measure())
                 {
-                    _latest = BuildSnapshot(data, layout);
+                    _latest = BuildSnapshot(data);
                 }
             }
         }
@@ -66,7 +67,7 @@ internal sealed class MapBroadcastService(
         }
     }
 
-    internal static MapSnapshot BuildSnapshot(HomeMapResponseDto data, SyntheticLayout layout)
+    internal static MapSnapshot BuildSnapshot(HomeMapResponseDto data)
     {
         var circuits = data.Homes.GroupBy(home => home.CircuitId).OrderBy(group => group.Key).ToArray();
         List<HomePoint> points = new(data.Homes.Count);
@@ -76,7 +77,7 @@ internal sealed class MapBroadcastService(
             for (int rank = 0; rank < homes.Length; rank++)
             {
                 HomeMapRowDto home = homes[rank];
-                (float x, float y) = home is { MapX: { } mapX, MapY: { } mapY } ? (mapX, mapY) : layout.PositionOf(home.CircuitId, circuitRank, circuits.Length, rank, homes.Length);
+                (float x, float y) = home is { MapX: { } mapX, MapY: { } mapY } ? (mapX, mapY) : CityLayout.PositionOf(circuitRank, circuits.Length, rank, homes.Length);
                 points.Add(new HomePoint(home.HomeId, home.CircuitId, x, y, home.NetLoadKw,
                     home.CircuitConstrained, home.Eligible, home.UnderDispatch, home.Measured, home.LiveKw));
             }

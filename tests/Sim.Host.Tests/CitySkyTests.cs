@@ -39,13 +39,7 @@ public sealed class CitySkyTests : IDisposable
     public void Heavy_overcast_on_a_winter_day_leaves_solar_panels_under_one_percent()
     {
         // The checked-in winter day, with high overcast from start to end. Panels are rated at 1,000 W/m².
-        DirectoryInfo root = new(AppContext.BaseDirectory);
-        while (!File.Exists(Path.Combine(root.FullName, "SpokaneVpp.sln")))
-        {
-            root = root.Parent!;
-        }
-
-        string scenarios = Path.Combine(root.FullName, "scenarios");
+        string scenarios = ScenarioDirectory.FullPath;
         ScenarioDefinition winter = ScenarioFile.Read(Path.Combine(scenarios, "dashboard-winter-day-1k.json")).Build(scenarios);
         Sky heavy = CitySky.Over(winter.City, winter.File.Seed, [new SkyChange(0, SkyKind.OvercastHigh)]);
         double[] share = [.. Enumerable.Range(0, 1440).Select(minute => minute * 60L)

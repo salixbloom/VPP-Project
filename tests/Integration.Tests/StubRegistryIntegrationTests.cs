@@ -1,7 +1,5 @@
-using System.Globalization;
 using Contracts.V1;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Sim.Host;
@@ -28,13 +26,6 @@ public sealed class StubRegistryIntegrationTests : IClassFixture<MosquittoContai
 
     public StubRegistryIntegrationTests(MosquittoContainer broker) => _broker = broker;
 
-    private IConfiguration StubConfig() => new ConfigurationBuilder()
-        .AddInMemoryCollection([
-            new("MQTT_BROKER_HOST", _broker.Host),
-            new("MQTT_BROKER_PORT", _broker.Port.ToString(CultureInfo.InvariantCulture)),
-        ])
-        .Build();
-
     [Fact]
     public async Task Stub_telemetry_loop_registers_its_two_fake_devices_before_any_telemetry()
     {
@@ -45,12 +36,12 @@ public sealed class StubRegistryIntegrationTests : IClassFixture<MosquittoContai
         PublishLog log = new();
         using SimulationMetrics metrics = new(lag);
         using TelemetryPublisher publisher = new(
-            NullLogger<TelemetryPublisher>.Instance, StubConfig(), log, lag, metrics,
-            new NoOpLifetime(), control);
+            NullLogger<TelemetryPublisher>.Instance, _broker.Configuration(), log, lag, metrics,
+            new RecordingLifetime(), control);
 
         DeviceRegistry registry = new();
         using RegistrySubscriber subscriber = new(
-            NullLogger<RegistrySubscriber>.Instance, StubConfig(), registry);
+            NullLogger<RegistrySubscriber>.Instance, _broker.Configuration(), registry);
 
         // Subscriber started AFTER the publisher: proves the registry is retained, not just sent
         // once to whoever happens to already be connected. Aspire does not order Vpp.Ingest's own
@@ -108,13 +99,13 @@ public sealed class StubRegistryIntegrationTests : IClassFixture<MosquittoContai
                   }
                 }
                 """, ct);
-            IConfiguration config = StubConfig();
+            IConfiguration config = _broker.Configuration();
             config["SIM_SCENARIO_PATH"] = scenarioPath;
             PublishLag lag = new(TimeProvider.System);
             PublishLog log = new();
             using SimulationMetrics metrics = new(lag);
             using TelemetryPublisher publisher = new(NullLogger<TelemetryPublisher>.Instance,
-                config, log, lag, metrics, new NoOpLifetime(), new SimControlState());
+                config, log, lag, metrics, new RecordingLifetime(), new SimControlState());
             DeviceRegistry registry = new();
             using RegistrySubscriber subscriber = new(NullLogger<RegistrySubscriber>.Instance, config, registry);
             await publisher.StartAsync(ct);
@@ -146,19 +137,6 @@ public sealed class StubRegistryIntegrationTests : IClassFixture<MosquittoContai
         finally
         {
             File.Delete(scenarioPath);
-        }
-    }
-
-    private sealed class NoOpLifetime : IHostApplicationLifetime
-    {
-        public CancellationToken ApplicationStarted => CancellationToken.None;
-
-        public CancellationToken ApplicationStopping => CancellationToken.None;
-
-        public CancellationToken ApplicationStopped => CancellationToken.None;
-
-        public void StopApplication()
-        {
         }
     }
 }

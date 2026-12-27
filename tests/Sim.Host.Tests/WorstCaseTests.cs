@@ -64,7 +64,6 @@ public sealed class WorstCaseTests
         DirectoryInfo directory = Directory.CreateTempSubdirectory("vpp-worst-case-");
         try
         {
-            CancellationToken ct = TestContext.Current.CancellationToken;
             CityRun run = Load("run", null);
             string checkpoint = Path.Combine(directory.FullName, "heat.bin");
             await Advance(run, 120);
@@ -88,14 +87,6 @@ public sealed class WorstCaseTests
                     "weather":{"outdoorC":40,"irradianceWPerM2":900}{{{snapshots}}}}
                     """);
                 return CityRun.LoadScenario(path, new PublishLag(new FakeTimeProvider()));
-            }
-
-            async Task Advance(CityRun city, int seconds)
-            {
-                for (int second = 0; second < seconds; second++)
-                {
-                    await city.StepAndPublishAsync((_, _) => Task.CompletedTask, null, null, ct);
-                }
             }
         }
         finally
@@ -152,7 +143,7 @@ public sealed class WorstCaseTests
         ScenarioDefinition scenario = WorstCase();
         scenario.City.HomeCount.ShouldBe(15_000);
         scenario.File.PowerCuts.ShouldBeTrue();
-        using JsonDocument notice = JsonDocument.Parse(File.ReadAllText(Path.Combine(Scenarios(), "worst-case-notice.json")));
+        using JsonDocument notice = JsonDocument.Parse(File.ReadAllText(Path.Combine(ScenarioDirectory.FullPath, "worst-case-notice.json")));
         notice.RootElement.GetProperty("gridKwPerHome").GetSingle().ShouldBe(scenario.File.SyntheticCity!.GridKwPerHome!.Value);
         notice.RootElement.GetProperty("expectedKwPerHome").GetArrayLength().ShouldBe(24);
     }
@@ -204,7 +195,6 @@ public sealed class WorstCaseTests
         DirectoryInfo directory = Directory.CreateTempSubdirectory("vpp-power-cuts-");
         try
         {
-            CancellationToken ct = TestContext.Current.CancellationToken;
             CityRun run = Load("run", null);
             await Advance(run, 400);
             run.HomesOut.ShouldBeGreaterThan(0);
@@ -228,18 +218,18 @@ public sealed class WorstCaseTests
                     """);
                 return CityRun.LoadScenario(path, new PublishLag(new FakeTimeProvider()));
             }
-
-            async Task Advance(CityRun city, int seconds)
-            {
-                for (int second = 0; second < seconds; second++)
-                {
-                    await city.StepAndPublishAsync((_, _) => Task.CompletedTask, null, null, ct);
-                }
-            }
         }
         finally
         {
             directory.Delete(recursive: true);
+        }
+    }
+
+    private static async Task Advance(CityRun city, int seconds)
+    {
+        for (int second = 0; second < seconds; second++)
+        {
+            await city.StepAndPublishAsync((_, _) => Task.CompletedTask, null, null, TestContext.Current.CancellationToken);
         }
     }
 
@@ -260,16 +250,5 @@ public sealed class WorstCaseTests
     }
 
     private static ScenarioDefinition WorstCase() =>
-        ScenarioFile.Read(Path.Combine(Scenarios(), "worst-case.json")).Build(Scenarios());
-
-    private static string Scenarios()
-    {
-        DirectoryInfo? root = new(AppContext.BaseDirectory);
-        while (root is not null && !File.Exists(Path.Combine(root.FullName, "SpokaneVpp.sln")))
-        {
-            root = root.Parent;
-        }
-
-        return Path.Combine(root!.FullName, "scenarios");
-    }
+        ScenarioFile.Read(Path.Combine(ScenarioDirectory.FullPath, "worst-case.json")).Build(ScenarioDirectory.FullPath);
 }

@@ -48,13 +48,14 @@ public static class Occupancy
     public static long LocalDay(long simTimeSeconds, int utcOffsetSeconds)
     {
         long local = simTimeSeconds + utcOffsetSeconds;
-
-        // Floor division, not truncation: C# integer division rounds towards zero, which would
-        // make the day before the epoch share a day number with the day after it.
-        return local >= 0
-            ? local / SecondsPerDay
-            : ((local + 1) / SecondsPerDay) - 1;
+        return FloorDivide(local, SecondsPerDay);
     }
+
+    // Floor division, not truncation: C# integer division rounds towards zero, which would
+    // make the day before the epoch share a day number with the day after it.
+    private static long FloorDivide(long value, int divisor) => value >= 0
+        ? value / divisor
+        : ((value + 1) / divisor) - 1;
 
     /// <summary>Local second of day, in <c>[0, 86400)</c>.</summary>
     /// <param name="simTimeSeconds">Sim time.</param>
@@ -170,9 +171,7 @@ public static class Occupancy
         }
 
         // Which year of the cycle, and where in it. Floor division again so pre-epoch days behave.
-        long year = localDay >= 0
-            ? localDay / VacationCycleDays
-            : ((localDay + 1) / VacationCycleDays) - 1;
+        long year = FloorDivide(localDay, VacationCycleDays);
 
         int dayOfYear = (int)(((localDay % VacationCycleDays) + VacationCycleDays)
             % VacationCycleDays);
@@ -315,7 +314,7 @@ public static class Occupancy
         int utcOffsetSeconds, double stepSeconds)
     {
         int secondOfDay = LocalSecondOfDay(simTimeSeconds, utcOffsetSeconds);
-        double hour = secondOfDay / 3600.0;
+        double hour = secondOfDay / Units.SecondsPerHour;
 
         // Two Gaussian humps: showers around 07:00, then dishes, laundry and baths around 20:30. The weights sum to roughly one over the day, so the
         // daily total lands near the profile's figure without a normalisation pass.
@@ -323,7 +322,7 @@ public static class Occupancy
         double evening = Hump(hour, centre: 20.5, width: 1.4) * 0.55;
         double shareOfDayPerHour = morning + evening;
 
-        double expectedKwh = profile.HotWaterDailyKwh * shareOfDayPerHour * (stepSeconds / 3600.0);
+        double expectedKwh = profile.HotWaterDailyKwh * shareOfDayPerHour * (stepSeconds / Units.SecondsPerHour);
 
         // Draws are bursty, so the value is scattered rather than smooth. Bounded at zero: a
         // negative draw would add heat to the tank out of nowhere.
@@ -381,11 +380,9 @@ public static class Occupancy
     {
         ArgumentNullException.ThrowIfNull(profile);
 
-        double discomfort = Math.Max(0.0, discomfortC);
         double seconds = Math.Max(0.0, eventSeconds);
 
-        double discomfortTerm = Logistic(
-            (2.0 / profile.DiscomfortToleranceC) * (discomfort - profile.DiscomfortToleranceC));
+        double discomfortTerm = OverrideProbability(discomfortC, profile);
 
         double durationTerm = Logistic(
             (4.0 / profile.EventToleranceSeconds) * (seconds - profile.EventToleranceSeconds));

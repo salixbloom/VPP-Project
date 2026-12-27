@@ -106,3 +106,5 @@ test's claim true, but that design choice is not the same as having measured it.
   assembly; `Dashboard.Tests` reaches them through a scoped `InternalsVisibleTo`, the same pattern
   every other test project in this solution already uses rather than making production types
   public purely for testing.
+
+**Update 2026-12-27:** `SyntheticLayout` only forwarded to `Contracts.CityLayout`, so callers now use that directly.

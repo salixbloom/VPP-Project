@@ -162,8 +162,10 @@ public sealed class Sky : ILocalSunlight
         long row = (long)Math.Floor(down);
         float u = Smooth((float)(across - column));
         float v = Smooth((float)(down - row));
-        float top = Corner(column, row, layer) + ((Corner(column + 1, row, layer) - Corner(column, row, layer)) * u);
-        float bottom = Corner(column, row + 1, layer) + ((Corner(column + 1, row + 1, layer) - Corner(column, row + 1, layer)) * u);
+        float topLeft = Corner(column, row, layer);
+        float bottomLeft = Corner(column, row + 1, layer);
+        float top = topLeft + ((Corner(column + 1, row, layer) - topLeft) * u);
+        float bottom = bottomLeft + ((Corner(column + 1, row + 1, layer) - bottomLeft) * u);
         return top + ((bottom - top) * v);
     }
 

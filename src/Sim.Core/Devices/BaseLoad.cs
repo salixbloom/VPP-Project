@@ -78,10 +78,10 @@ public sealed class BaseLoadProfile
     public int IntervalCount => _weights.Length;
 
     /// <summary>Length of one interval, seconds.</summary>
-    public double IntervalSeconds => (double)ThermostatSecondsPerDay / _weights.Length;
+    public double IntervalSeconds => (double)SecondsPerDay / _weights.Length;
 
     /// <summary>Seconds in a day, duplicated locally to keep this type free of other dependencies.</summary>
-    private const int ThermostatSecondsPerDay = 86_400;
+    private const int SecondsPerDay = 86_400;
 
     /// <summary>
     /// A synthetic residential shape with the two peaks every published residential load curve
@@ -110,7 +110,7 @@ public sealed class BaseLoadProfile
     {
         ArgumentOutOfRangeException.ThrowIfNegative(localSecondOfDay);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(
-            localSecondOfDay, ThermostatSecondsPerDay);
+            localSecondOfDay, SecondsPerDay);
 
         int index = (int)(localSecondOfDay / IntervalSeconds);
 

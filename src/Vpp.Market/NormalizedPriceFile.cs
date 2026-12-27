@@ -56,7 +56,7 @@ public static class NormalizedPriceFile
                 DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset start)
             || !long.TryParse(fields[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out long lengthSeconds)
             || lengthSeconds <= 0
-            || !decimal.TryParse(fields[3], NumberStyles.Number | NumberStyles.AllowLeadingSign,
+            || !decimal.TryParse(fields[3], NumberStyles.Number,
                 CultureInfo.InvariantCulture, out decimal price))
         {
             throw new FormatException($"{fileName} line {lineNumber}: malformed {expectedProduct} price row.");

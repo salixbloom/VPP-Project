@@ -21,7 +21,7 @@
                 @{ PowerSample? peak = City.History.MaxBy(sample => sample.UsedKw); }
                 <span>@(Stale ? "City use (last known)" : "City use")</span>
                 <strong>@(City.Mix is null ? "—" : $"{City.Mix.Kinds.Sum(row => row.DrawKw):N0} kW")</strong>
-                <span>@(peak is null ? "" : $"Peak: {peak.UsedKw:N0} kW at {(Clock ?? SimClock.None).At(peak.SimTimeSeconds)}")</span>
+                <span>@(peak is null ? "" : $"Peak: {peak.UsedKw:N0} kW at {At(peak.SimTimeSeconds)}")</span>
             </div>
             <div>
                 <span>Earned this run</span>
@@ -32,7 +32,7 @@
     </div>
     <DayChart City="City" />
     <section class="view" aria-label="City power use">
-        <h2>@(Stale ? $"City power at {(Clock ?? SimClock.None).At(City.Mix?.SimTimeSeconds ?? 0)}" : "City power")</h2>
+        <h2>@(Stale ? $"City power at {At(City.Mix?.SimTimeSeconds ?? 0)}" : "City power")</h2>
         <PowerMix Mix="City.Mix" />
     </section>
     <section class="view" aria-label="VPP calls">
@@ -49,7 +49,7 @@
                 <tbody>
                     @foreach (LiveEventDto call in calls.Take(ShownCalls))
                     {
-                        <tr><td>@((Clock ?? SimClock.None).At(call.TriggerSimTimeSeconds))</td><td>@call.CircuitId</td>
+                        <tr><td>@At(call.TriggerSimTimeSeconds)</td><td>@call.CircuitId</td>
                             <td>@call.TargetKw.ToString("N0") kW</td><td><span class="pill @call.Tone(isShort)">@call.Result(isShort)</span></td></tr>
                     }
                 </tbody>
@@ -66,5 +66,6 @@
     [Parameter] public EventCallback OnShowEvents { get; set; }
     [CascadingParameter] public SimClock? Clock { get; set; }
 
+    private string At(long time) => (Clock ?? SimClock.None).At(time);
     private static string Usd(decimal value) => (value < 0 ? "-$" : "$") + Math.Abs(value).ToString("N2", CultureInfo.InvariantCulture);
 }

@@ -8,14 +8,6 @@
           "Google.Protobuf": "[3.36.2, )"
         }
       },
-      "vpp.eligibility": {
-        "type": "Project",
-        "dependencies": {
-          "Contracts": "[1.0.0, )",
-          "Vpp.Fleet": "[1.0.0, )",
-          "Vpp.Rules": "[1.0.0, )"
-        }
-      },
       "vpp.fleet": {
         "type": "Project",
         "dependencies": {

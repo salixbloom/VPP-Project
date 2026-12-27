@@ -252,37 +252,20 @@
         await RefreshAsync();
     }
 
-    private async Task SelectHomeAsync(uint homeId)
+    private async Task SelectHomeAsync(uint homeId) => await MoveToAsync(_selection with { HomeId = homeId });
+
+    private async Task LeaveHomeAsync() => await MoveToAsync(_selection with { HomeId = null });
+
+    private async Task ClearSelectionAsync() => await MoveToAsync(new MapSelection(null, null));
+
+    private async Task MoveToAsync(MapSelection selection)
     {
-        MapSelection selection = _selection with { HomeId = homeId };
         if (_map is not null)
         {
             await _map.FocusAsync(selection);
         }
 
         await SelectMapAsync(selection);
-    }
-
-    private async Task LeaveHomeAsync()
-    {
-        MapSelection circuit = _selection with { HomeId = null };
-        if (_map is not null)
-        {
-            await _map.FocusAsync(circuit);
-        }
-
-        await SelectMapAsync(circuit);
-    }
-
-    private async Task ClearSelectionAsync()
-    {
-        MapSelection cleared = new(null, null);
-        if (_map is not null)
-        {
-            await _map.FocusAsync(cleared);
-        }
-
-        await SelectMapAsync(cleared);
     }
 
     private async Task RefreshExplorerAsync(CancellationToken ct)

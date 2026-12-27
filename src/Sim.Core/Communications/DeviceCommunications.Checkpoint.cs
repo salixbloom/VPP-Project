@@ -98,7 +98,7 @@ public sealed partial class DeviceCommunications
             _pendingOrDeliveredCommands.Add(reader.ReadUInt64());
         }
 
-        int commands = CheckpointColumns.ReadCount(reader, 37);
+        int commands = CheckpointColumns.ReadCount(reader, sizeof(long) + DeviceCheckpoint.CommandBytes + sizeof(bool));
         for (int i = 0; i < commands; i++)
         {
             long due = reader.ReadInt64();
@@ -106,7 +106,7 @@ public sealed partial class DeviceCommunications
             _commands.Enqueue(new(command, FindDevice(command.DeviceId), reader.ReadBoolean()), (due, command.CommandId));
         }
 
-        int acks = CheckpointColumns.ReadCount(reader, 34);
+        int acks = CheckpointColumns.ReadCount(reader, sizeof(long) + DeviceCheckpoint.AckBytes + sizeof(bool));
         for (int i = 0; i < acks; i++)
         {
             long due = reader.ReadInt64();
@@ -114,7 +114,7 @@ public sealed partial class DeviceCommunications
             _acks.Enqueue(new(ack, FindDevice(ack.DeviceId), reader.ReadBoolean()), (due, ack.CommandId));
         }
 
-        int readings = CheckpointColumns.ReadCount(reader, 43);
+        int readings = CheckpointColumns.ReadCount(reader, sizeof(long) + sizeof(ulong) + DeviceCheckpoint.ObservationBytes);
         for (int i = 0; i < readings; i++)
         {
             long due = reader.ReadInt64();
@@ -124,7 +124,7 @@ public sealed partial class DeviceCommunications
             _readings.Enqueue(new(reading, FindDevice(reading.DeviceId)), (due, sequence));
         }
 
-        int delivered = CheckpointColumns.ReadCount(reader, 25);
+        int delivered = CheckpointColumns.ReadCount(reader, DeviceCheckpoint.AckBytes);
         for (int i = 0; i < delivered; i++)
         {
             _deliveredAcks.Enqueue(DeviceCheckpoint.ReadAck(reader));

@@ -35,7 +35,7 @@
                     HomeMapRowDto[] matching = Homes.Homes
                         .Where(home => home.HomeId.ToString(CultureInfo.InvariantCulture).Contains(_search, StringComparison.Ordinal))
                         .ToArray();
-                    int start = Math.Min(_page * PageSize, Math.Max(0, ((matching.Length - 1) / PageSize) * PageSize));
+                    int start = Paging.StartOf(_page, PageSize, matching.Length);
                 }
                 <table>
                     <thead><tr><th>Home</th><th>Load (kW)</th><th>Source</th><th>On a VPP call</th></tr></thead>

@@ -78,14 +78,7 @@ public class StepKernelBenchmarks
         int[] homesPer = [12, 9, 15, 11, 13];
 
         int transformerCount = Circuits * TransformersPerCircuit;
-        int homeCount = 0;
-        for (int c = 0; c < Circuits; c++)
-        {
-            for (int t = 0; t < TransformersPerCircuit; t++)
-            {
-                homeCount += homesPer[t];
-            }
-        }
+        int homeCount = Circuits * homesPer.Sum();
 
         uint[] homeIds = new uint[homeCount];
         int[] homeTransformer = new int[homeCount];
@@ -141,11 +134,7 @@ public class StepKernelBenchmarks
 
     private static DeviceTable Table(DeviceKind kind, int homeCount, int stride, uint firstId)
     {
-        int count = 0;
-        for (int h = 0; h < homeCount; h += stride)
-        {
-            count++;
-        }
+        int count = (homeCount + stride - 1) / stride;
 
         uint[] ids = new uint[count];
         int[] homes = new int[count];
