@@ -9,10 +9,10 @@ import argparse
 import io
 import zipfile
 from pathlib import Path
-from xml.etree import ElementTree
 
 from spokane import download as _download_pinned
 from spokane import verify, write_csv
+from xlsx import sheet_rows
 
 ARCHIVE_FILE = "f8612025.zip"
 ARCHIVE_URL = f"https://www.eia.gov/electricity/data/eia861/zip/{ARCHIVE_FILE}"
@@ -25,37 +25,9 @@ SERVICE_TYPE = "Bundled"
 
 OUTPUT_COLUMNS = ("year", "utility", "state", "rate_usd_per_kwh")
 
-XLSX_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
-
 
 def download(raw):
-    raw.mkdir(parents=True, exist_ok=True)
     _download_pinned(raw, sources=((ARCHIVE_FILE, ARCHIVE_URL, ARCHIVE_SHA256),))
-
-
-def _shared_strings(xlsx_bytes):
-    with zipfile.ZipFile(io.BytesIO(xlsx_bytes)) as package:
-        root = ElementTree.fromstring(package.read("xl/sharedStrings.xml"))
-        strings = []
-        for item in root.findall(f"{XLSX_NS}si"):
-            texts = item.findall(f".//{XLSX_NS}t")
-            strings.append("".join(t.text or "" for t in texts))
-
-        sheet = ElementTree.fromstring(package.read("xl/worksheets/sheet1.xml"))
-        return strings, sheet
-
-
-def _cell_value(cell, strings):
-    value = cell.find(f"{XLSX_NS}v")
-    if value is None or value.text is None:
-        return None
-    if cell.get("t") == "s":
-        return strings[int(value.text)]
-    return value.text
-
-
-def _column_letters(ref):
-    return "".join(ch for ch in ref if ch.isalpha())
 
 
 def read_avista_wa_residential_rate(archive_path):
@@ -63,12 +35,7 @@ def read_avista_wa_residential_rate(archive_path):
     with zipfile.ZipFile(archive_path) as outer:
         xlsx_bytes = outer.read(SALES_ENTRY)
 
-    strings, sheet = _shared_strings(xlsx_bytes)
-    for row in sheet.find(f"{XLSX_NS}sheetData").findall(f"{XLSX_NS}row"):
-        cells = {}
-        for cell in row.findall(f"{XLSX_NS}c"):
-            cells[_column_letters(cell.get("r"))] = _cell_value(cell, strings)
-
+    for cells in sheet_rows(io.BytesIO(xlsx_bytes)):
         if (cells.get("C") == UTILITY and cells.get("G") == STATE
                 and cells.get("E") == SERVICE_TYPE):
             year = cells.get("A")

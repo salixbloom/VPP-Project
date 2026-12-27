@@ -4,7 +4,6 @@ using System.Threading.Channels;
 using Contracts;
 using Contracts.V1;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using MQTTnet;
 using MQTTnet.Formatter;
@@ -44,13 +43,8 @@ public sealed class SimControlIntegrationTests : IClassFixture<MosquittoContaine
 
     public SimControlIntegrationTests(MosquittoContainer broker) => _broker = broker;
 
-    private IConfiguration StubConfig() => new ConfigurationBuilder()
-        .AddInMemoryCollection([
-            new("MQTT_BROKER_HOST", _broker.Host),
-            new("MQTT_BROKER_PORT", _broker.Port.ToString(CultureInfo.InvariantCulture)),
-            new("PUBLISH_INTERVAL_SECONDS", IntervalSeconds.ToString(CultureInfo.InvariantCulture)),
-        ])
-        .Build();
+    private IConfiguration StubConfig() => _broker.Configuration(
+        new KeyValuePair<string, string?>("PUBLISH_INTERVAL_SECONDS", IntervalSeconds.ToString(CultureInfo.InvariantCulture)));
 
     private async Task<IMqttClient> ConnectSubscriberAsync(Channel<TelemetryBatch> batches, CancellationToken ct)
     {
@@ -88,7 +82,7 @@ public sealed class SimControlIntegrationTests : IClassFixture<MosquittoContaine
         using SimulationMetrics metrics = new(lag);
         using TelemetryPublisher publisher = new(
             NullLogger<TelemetryPublisher>.Instance, StubConfig(), new PublishLog(), lag, metrics,
-            new NoOpLifetime(), control);
+            new RecordingLifetime(), control);
 
         try
         {
@@ -133,7 +127,7 @@ public sealed class SimControlIntegrationTests : IClassFixture<MosquittoContaine
         using SimulationMetrics metrics = new(lag);
         using TelemetryPublisher publisher = new(
             NullLogger<TelemetryPublisher>.Instance, StubConfig(), new PublishLog(), lag, metrics,
-            new NoOpLifetime(), control);
+            new RecordingLifetime(), control);
 
         try
         {
@@ -183,7 +177,7 @@ public sealed class SimControlIntegrationTests : IClassFixture<MosquittoContaine
             config["SIM_HOLD_WHEN_COMPLETE"] = hold ? "true" : null;
 
             SimControlState control = new();
-            NoOpLifetime lifetime = new();
+            RecordingLifetime lifetime = new();
             PublishLag lag = new(TimeProvider.System);
             using SimulationMetrics metrics = new(lag);
             using TelemetryPublisher publisher = new(
@@ -199,18 +193,5 @@ public sealed class SimControlIntegrationTests : IClassFixture<MosquittoContaine
         {
             File.Delete(scenarioPath);
         }
-    }
-
-    private sealed class NoOpLifetime : IHostApplicationLifetime
-    {
-        public CancellationToken ApplicationStarted => CancellationToken.None;
-
-        public CancellationToken ApplicationStopping => CancellationToken.None;
-
-        public CancellationToken ApplicationStopped => CancellationToken.None;
-
-        public bool Stopped { get; private set; }
-
-        public void StopApplication() => Stopped = true;
     }
 }

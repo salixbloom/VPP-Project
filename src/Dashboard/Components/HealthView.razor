@@ -46,5 +46,5 @@
     private long? BatchDifference =>
         PublishStats is null || IngestStats is null
             ? null
-            : Math.Max(0, (long)PublishStats.Batches - IngestStats.Batches);
+            : Math.Max(0, PublishStats.Batches - IngestStats.Batches);
 }

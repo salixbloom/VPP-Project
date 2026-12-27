@@ -30,6 +30,9 @@ public static class ServiceDefaultsExtensions
     /// <summary>Where every service reports its own <see cref="StageTimings"/>.</summary>
     public const string ProfilePath = "/profile";
 
+    private const string HealthPath = "/health";
+    private const string AlivePath = "/alive";
+
     /// <summary>
     /// Adds telemetry, health checks and structured logging. Call once at startup, before the
     /// service adds anything of its own.
@@ -105,7 +108,7 @@ public static class ServiceDefaultsExtensions
         {
             if (context.WebSockets.IsWebSocketRequest
                 || (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText is not { } route
-                || route is ProfilePath or "/health" or "/alive" || route.Contains('.', StringComparison.Ordinal))
+                || route is ProfilePath or HealthPath or AlivePath || route.Contains('.', StringComparison.Ordinal))
             {
                 await next(context).ConfigureAwait(false);
                 return;
@@ -119,10 +122,10 @@ public static class ServiceDefaultsExtensions
         app.MapGet(ProfilePath, () => Results.Json(StageTimings.Snapshot()));
 
         // All checks must pass for the service to be considered ready.
-        app.MapHealthChecks("/health");
+        app.MapHealthChecks(HealthPath);
 
         // Only the liveness-tagged checks: "the process is up", not "it can do its job".
-        app.MapHealthChecks("/alive", new HealthCheckOptions
+        app.MapHealthChecks(AlivePath, new HealthCheckOptions
         {
             Predicate = registration => registration.Tags.Contains(LiveTag),
         });

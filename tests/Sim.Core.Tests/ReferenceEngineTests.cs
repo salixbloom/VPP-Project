@@ -52,8 +52,7 @@ public sealed class ReferenceEngineTests
     /// at the environment.
     /// </remarks>
     /// <param name="state">State to fill.</param>
-    /// <param name="offset">Shifts the pattern, so two fills differ.</param>
-    private static void FillDevicePower(SimState state, int offset = 0)
+    private static void FillDevicePower(SimState state)
     {
         for (int t = 0; t < state.Devices.Count; t++)
         {
@@ -64,7 +63,7 @@ public sealed class ReferenceEngineTests
             {
                 // A spread of values rather than a constant: a constant would make a mis-indexed
                 // sum produce the right total by accident.
-                int n = i + offset + ((int)device.Kind * 7);
+                int n = i + ((int)device.Kind * 7);
                 power[i] = device.Kind == DeviceKind.SolarPv
                     ? -(0.25f + (n % 5) * 0.5f)   // PV only exports
                     : 0.5f + (n % 7) * 0.75f;
@@ -342,6 +341,7 @@ public sealed class ReferenceEngineTests
     {
         TestCityBuilder builder = new();
         builder.WithSubstations(2);
+        int homeCount = 0;
 
         for (int circuit = 0; circuit < 6; circuit++)
         {
@@ -349,48 +349,35 @@ public sealed class ReferenceEngineTests
             {
                 // Uneven home counts: equal ones would let an off-by-one in the range arithmetic
                 // cancel out.
-                builder.WithTransformer(circuit, 3 + ((circuit + transformer) % 4));
+                int homes = 3 + ((circuit + transformer) % 4);
+                builder.WithTransformer(circuit, homes);
+                homeCount += homes;
             }
         }
-
-        City city0 = builder.Build();
 
         // Devices, or there is nothing to compute. The first version of this fixture had none, so
         // every net load was zero, every hash was the hash of zeros, and the determinism and
         // metamorphic tests above passed while proving nothing. The sensitivity guard caught it.
         //
-        // Rebuilt with the same topology plus a device mix: a base load everywhere, and the other
-        // kinds on overlapping subsets so homes differ from each other and some export.
-        TestCityBuilder withDevices = new();
-        withDevices.WithSubstations(2);
-
-        for (int circuit = 0; circuit < 6; circuit++)
-        {
-            for (int transformer = 0; transformer < 5; transformer++)
-            {
-                withDevices.WithTransformer(circuit, 3 + ((circuit + transformer) % 4));
-            }
-        }
-
-        int homeCount = city0.HomeCount;
-
-        withDevices.WithDevice(DeviceKind.BaseLoad, Enumerable.Range(0, homeCount));
-        withDevices.WithDevice(
+        // The device mix is a base load everywhere, and the other kinds on overlapping subsets so
+        // homes differ from each other and some export.
+        builder.WithDevice(DeviceKind.BaseLoad, Enumerable.Range(0, homeCount));
+        builder.WithDevice(
             DeviceKind.SolarPv,
             Enumerable.Range(0, homeCount).Where(h => h % 3 == 0),
             maxDischargeKw: 6.0f);
-        withDevices.WithDevice(
+        builder.WithDevice(
             DeviceKind.Battery,
             Enumerable.Range(0, homeCount).Where(h => h % 4 == 1),
             maxChargeKw: 5.0f,
             maxDischargeKw: 5.0f,
             capacityKwh: 13.5);
-        withDevices.WithDevice(
+        builder.WithDevice(
             DeviceKind.HeatPump,
             Enumerable.Range(0, homeCount).Where(h => h % 5 == 2),
             maxChargeKw: 4.0f);
 
-        return withDevices.Build();
+        return builder.Build();
     }
 
     /// <summary>

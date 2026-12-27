@@ -5,7 +5,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using MQTTnet;
-using MQTTnet.Formatter;
 using Npgsql;
 using Shouldly;
 using Tests.Shared;
@@ -45,12 +44,7 @@ public sealed class IngestPipelineTests
         await using NpgsqlDataSource dataSource = NpgsqlDataSource.Create(db.ConnectionString);
         await TimescaleSchema.EnsureCreatedAsync(dataSource, ct);
 
-        IConfiguration config = new ConfigurationBuilder()
-            .AddInMemoryCollection([
-                new("MQTT_BROKER_HOST", _broker.Host),
-                new("MQTT_BROKER_PORT", _broker.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-            ])
-            .Build();
+        IConfiguration config = _broker.Configuration();
 
         using Meter meter = new("ingest-pipeline-test");
         IngestChannel<DeviceReadingRow> telemetryChannel = new(meter, "test-telemetry");
@@ -84,15 +78,7 @@ public sealed class IngestPipelineTests
             // then is not retained: it would be lost and the test would wait for it in vain.
             await Eventually.UntilAsync(() => Task.FromResult(readiness.SubscriptionCount == 2));
 
-            using IMqttClient publisher = new MqttClientFactory().CreateMqttClient();
-            await publisher.ConnectAsync(
-                new MqttClientOptionsBuilder()
-                    .WithTcpServer(_broker.Host, _broker.Port)
-                    .WithClientId("ingest-pipeline-test-publisher")
-                    .WithCleanSession()
-                    .WithProtocolVersion(MqttProtocolVersion.V500)
-                    .Build(),
-                ct);
+            using IMqttClient publisher = await _broker.ConnectClientAsync("ingest-pipeline-test-publisher", ct);
 
             TelemetryBatch telemetryBatch = new()
             {
@@ -133,31 +119,8 @@ public sealed class IngestPipelineTests
                 },
             };
 
-            byte[] telemetryBytes;
-            using (PooledMessage telemetryPayload = MessageSerializer.Serialize(telemetryBatch))
-            {
-                telemetryBytes = telemetryPayload.Span.ToArray();
-            }
-
-            byte[] meterBytes;
-            using (PooledMessage meterPayload = MessageSerializer.Serialize(meterBatch))
-            {
-                meterBytes = meterPayload.Span.ToArray();
-            }
-
-            await publisher.PublishAsync(
-                new MqttApplicationMessageBuilder()
-                    .WithTopic(Topics.Telemetry(9))
-                    .WithPayload(telemetryBytes)
-                    .Build(),
-                ct);
-
-            await publisher.PublishAsync(
-                new MqttApplicationMessageBuilder()
-                    .WithTopic(Topics.Meters(9))
-                    .WithPayload(meterBytes)
-                    .Build(),
-                ct);
+            await publisher.PublishMessageAsync(Topics.Telemetry(9), telemetryBatch, ct);
+            await publisher.PublishMessageAsync(Topics.Meters(9), meterBatch, ct);
 
             await Eventually.UntilAsync(
                 () => Task.FromResult(fleet.Snapshot(55, 121) is { LastPowerKw: 4.5f }));

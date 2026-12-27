@@ -206,28 +206,20 @@ app.MapPost("/dispatch/acknowledgements", (ulong[] commands, EventHistory histor
     Results.Json(commands.Distinct().Select(id => new { CommandId = id, Ack = history.FindAcknowledgement(id) })
         .Where(item => item.Ack.HasValue)));
 
-// PLAN-phase2.md 2.8 (decision 0060): what the closed-loop driver has fired so far, if one is
-// configured at all. Empty, not missing, when DISPATCH_SCHEDULE_PATH is unset - a caller should
-// not need to know whether the feature is active to ask about it.
-app.MapGet("/closed-loop", (IServiceProvider services, EventHistory history) =>
-{
-    ClosedLoopDriver? driver = services.GetService<ClosedLoopDriver>();
-    return Results.Json(driver is null
-        ? []
-        : driver.History.Select(firing => ClosedLoopFiringResponse.From(firing, history)).ToArray());
-});
+// PLAN-phase2.md 2.8 (decision 0060): what the closed-loop driver has fired so far. Empty, not
+// missing, when nothing has fired - a caller should not need to know whether a schedule is
+// configured to ask about it.
+app.MapGet("/closed-loop", (ClosedLoopDriver driver, EventHistory history) =>
+    Results.Json(driver.History.Select(firing => ClosedLoopFiringResponse.From(firing, history)).ToArray()));
 app.MapGet("/events", async (LiveEventService events, CancellationToken ct) =>
     Results.Json(await events.ReadAsync(ct).ConfigureAwait(false)));
 app.MapGet("/settlement-events", async (LiveEventService events, CancellationToken ct) =>
     Results.Json(await events.ReadSettlementAsync(ct).ConfigureAwait(false)));
 
-// Decision 0060: wired after Build() so the driver is only hooked up once DI has actually
-// constructed it - subscribing a not-yet-built driver's method would be impossible anyway, but
-// doing this here keeps the "is a schedule configured at all" check in one place rather than two.
-if (app.Services.GetService<ClosedLoopDriver>() is { } closedLoopDriver)
-{
-    app.Services.GetRequiredService<ClockTracker>().Advanced += closedLoopDriver.OnClockAdvanced;
-}
+// Decision 0060: wired after Build(), once DI can construct the driver. Always hooked up, even
+// with no schedule configured, because /market/calls can add entries later.
+ClosedLoopDriver closedLoopDriver = app.Services.GetRequiredService<ClosedLoopDriver>();
+app.Services.GetRequiredService<ClockTracker>().Advanced += closedLoopDriver.OnClockAdvanced;
 app.Services.GetRequiredService<ClockTracker>().Advanced += app.Services.GetRequiredService<LiveForecast>().OnClockAdvanced;
 
 NpgsqlDataSource dataSource = app.Services.GetRequiredService<NpgsqlDataSource>();

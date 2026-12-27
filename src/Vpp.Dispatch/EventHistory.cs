@@ -37,10 +37,10 @@ public sealed class EventHistory
             return 0;
         }
 
-        long day = FloorDiv(simTimeSeconds, SecondsPerDay);
+        long day = DayOf(simTimeSeconds);
         lock (events)
         {
-            return events.Count(e => FloorDiv(e.StartTimeSeconds, SecondsPerDay) == day);
+            return events.Count(e => DayOf(e.StartTimeSeconds) == day);
         }
     }
 
@@ -68,10 +68,11 @@ public sealed class EventHistory
     public CommandAcknowledgement? FindAcknowledgement(ulong commandId) =>
         _acknowledgements.TryGetValue(commandId, out CommandAcknowledgement ack) ? ack : null;
 
-    private static long FloorDiv(long value, long divisor)
+    /// <summary>Rounds down, not toward zero, so times before the epoch fall on the right day.</summary>
+    private static long DayOf(long simTimeSeconds)
     {
-        long quotient = value / divisor;
-        return value % divisor != 0 && (value < 0) != (divisor < 0) ? quotient - 1 : quotient;
+        long day = simTimeSeconds / SecondsPerDay;
+        return simTimeSeconds % SecondsPerDay < 0 ? day - 1 : day;
     }
 }
 

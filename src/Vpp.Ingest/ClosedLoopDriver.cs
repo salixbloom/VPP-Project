@@ -21,6 +21,9 @@ internal sealed record ClosedLoopFiring(DispatchScheduleEntry Entry, PoolDispatc
 /// </summary>
 internal sealed partial class ClosedLoopDriver
 {
+    /// <summary>The refusal reason recorded when firing threw rather than being refused.</summary>
+    internal const string DispatchFailed = "DispatchFailed";
+
     private readonly ILogger<ClosedLoopDriver> _logger;
     private readonly List<DispatchScheduleEntry> _entries;
     private readonly HashSet<DispatchScheduleEntry> _started = [];
@@ -46,7 +49,7 @@ internal sealed partial class ClosedLoopDriver
         _candidates = candidates;
     }
 
-    /// <summary>Every entry fired so far, in order.</summary>
+    /// <summary>Every entry, whether or not it has fired yet: scheduled, accepted or emergency.</summary>
     public IReadOnlyList<DispatchScheduleEntry> Entries
     {
         get
@@ -67,19 +70,7 @@ internal sealed partial class ClosedLoopDriver
                 return true;
             }
 
-            if (entry.CircuitId == 0 || !float.IsFinite(entry.TargetKw) || entry.TargetKw <= 0
-                || entry.TriggerSimTimeSeconds <= now || !EventDelivery.IsMeterAligned(entry)
-                || entry.Market is not { } terms || terms.BidId == 0 || !float.IsFinite(terms.ForecastKw)
-                || terms.ForecastKw < entry.TargetKw
-                || (terms.Product is "DayAheadEnergy" or "Reserves"
-                    && (entry.DurationSeconds != 3600 || entry.TriggerSimTimeSeconds % 3600 != 0))
-                || (terms.Product != "DayAheadEnergy" && terms.ClearingPriceUsd < 0)
-                || (_profile.WholesaleMarketAccess
-                    ? terms.Product is not ("Capacity" or "DayAheadEnergy" or "Reserves")
-                    : terms.Product != "UtilityEvent")
-                || _entries.Any(existing => existing.CircuitId == entry.CircuitId
-                    && existing.TriggerSimTimeSeconds < entry.TriggerSimTimeSeconds + entry.DurationSeconds
-                    && existing.TriggerSimTimeSeconds + existing.DurationSeconds > entry.TriggerSimTimeSeconds))
+            if (!IsAcceptable(entry, now))
             {
                 return false;
             }
@@ -88,6 +79,45 @@ internal sealed partial class ClosedLoopDriver
             _entries.Sort((left, right) => left.TriggerSimTimeSeconds.CompareTo(right.TriggerSimTimeSeconds));
             return true;
         }
+    }
+
+    /// <summary>Whether a new call may be scheduled. The caller must hold <see cref="_gate"/>.</summary>
+    private bool IsAcceptable(DispatchScheduleEntry entry, long now)
+    {
+        if (entry.CircuitId == 0 || !float.IsFinite(entry.TargetKw) || entry.TargetKw <= 0)
+        {
+            return false;
+        }
+
+        if (entry.TriggerSimTimeSeconds <= now || !EventDelivery.IsMeterAligned(entry))
+        {
+            return false;
+        }
+
+        if (entry.Market is not { } terms || terms.BidId == 0
+            || !float.IsFinite(terms.ForecastKw) || terms.ForecastKw < entry.TargetKw)
+        {
+            return false;
+        }
+
+        if (terms.Product is MarketProducts.DayAheadEnergy or MarketProducts.Reserves
+            && (entry.DurationSeconds != 3600 || entry.TriggerSimTimeSeconds % 3600 != 0))
+        {
+            return false;
+        }
+
+        if (terms.Product != MarketProducts.DayAheadEnergy && terms.ClearingPriceUsd < 0)
+        {
+            return false;
+        }
+
+        bool productAllowed = _profile.WholesaleMarketAccess
+            ? terms.Product is MarketProducts.Capacity or MarketProducts.DayAheadEnergy or MarketProducts.Reserves
+            : terms.Product == MarketProducts.UtilityEvent;
+
+        return productAllowed
+            && !_entries.Any(existing => EventDelivery.Overlaps(existing, entry.CircuitId,
+                entry.TriggerSimTimeSeconds, entry.TriggerSimTimeSeconds + entry.DurationSeconds));
     }
 
     /// <summary>Lists a call that <see cref="GridReliefService"/> makes itself.</summary>
@@ -108,6 +138,7 @@ internal sealed partial class ClosedLoopDriver
         }
     }
 
+    /// <summary>Every entry fired so far, in the order its attempt finished.</summary>
     public IReadOnlyList<ClosedLoopFiring> History
     {
         get
@@ -148,9 +179,9 @@ internal sealed partial class ClosedLoopDriver
         try
         {
             PoolDispatchAttempt attempt;
-            if (entry.Market is { Product: "UtilityEvent" or "DayAheadEnergy" } terms && _candidates is not null)
+            if (entry.Market is { Product: MarketProducts.UtilityEvent or MarketProducts.DayAheadEnergy } terms && _candidates is not null)
             {
-                MarketCircuitCandidate? candidate = _candidates.Read(entry.DurationSeconds, terms.Product == "DayAheadEnergy",
+                MarketCircuitCandidate? candidate = _candidates.Read(entry.DurationSeconds, terms.Product == MarketProducts.DayAheadEnergy,
                     includeMeteredLoad: false).Circuits
                     .FirstOrDefault(circuit => circuit.CircuitId == entry.CircuitId);
                 attempt = candidate is { AvailableKw: > 0 }
@@ -180,7 +211,7 @@ internal sealed partial class ClosedLoopDriver
         {
             lock (_gate)
             {
-                _history.Add(new ClosedLoopFiring(entry, new PoolDispatchAttempt(false, "DispatchFailed", null)));
+                _history.Add(new ClosedLoopFiring(entry, new PoolDispatchAttempt(false, DispatchFailed, null)));
             }
 
             LogFiringFailed(entry.CircuitId, entry.TriggerSimTimeSeconds, ex.Message);

@@ -2,11 +2,9 @@ using System.Buffers;
 using System.Threading.Channels;
 using Contracts;
 using Contracts.V1;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using MQTTnet;
-using MQTTnet.Formatter;
 using Shouldly;
 using Vpp.Dispatch;
 using Vpp.Fleet;
@@ -29,12 +27,22 @@ public sealed class DispatchIntegrationTests
 
     public DispatchIntegrationTests(MosquittoContainer broker) => _broker = broker;
 
-    private IConfiguration BrokerConfig() => new ConfigurationBuilder()
-        .AddInMemoryCollection([
-            new("MQTT_BROKER_HOST", _broker.Host),
-            new("MQTT_BROKER_PORT", _broker.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-        ])
-        .Build();
+    private static async Task<Channel<DispatchCommand>> ListenForDispatchAsync(
+        IMqttClient listener, uint circuitId, CancellationToken ct)
+    {
+        Channel<DispatchCommand> received = Channel.CreateUnbounded<DispatchCommand>();
+        listener.ApplicationMessageReceivedAsync += args =>
+        {
+            ReadOnlySequence<byte> payload = args.ApplicationMessage.Payload;
+            DispatchCommand command = MessageSerializer.Parse(
+                DispatchCommand.Parser, BuffersExtensions.ToArray(in payload));
+            return received.Writer.WriteAsync(command, ct).AsTask();
+        };
+        await listener.SubscribeAsync(
+            new MqttClientSubscribeOptionsBuilder().WithTopicFilter(f => f.WithTopic(Topics.Dispatch(circuitId))).Build(),
+            ct);
+        return received;
+    }
 
     [Fact]
     public async Task A_dispatched_command_reaches_its_circuit_and_a_later_opt_out_excludes_the_device()
@@ -63,9 +71,9 @@ public sealed class DispatchIntegrationTests
         EventHistory history = new();
         Dispatcher dispatcher = new(registry, fleetState, history);
 
-        using AckSubscriber ackSubscriber = new(NullLogger<AckSubscriber>.Instance, BrokerConfig(), history);
+        using AckSubscriber ackSubscriber = new(NullLogger<AckSubscriber>.Instance, _broker.Configuration(), history);
         using DispatchPublisherService publisherService = new(
-            NullLogger<DispatchPublisherService>.Instance, BrokerConfig(), dispatcher);
+            NullLogger<DispatchPublisherService>.Instance, _broker.Configuration(), dispatcher);
 
         IHostedService[] services = [ackSubscriber, publisherService];
         foreach (IHostedService service in services)
@@ -77,27 +85,8 @@ public sealed class DispatchIntegrationTests
         {
             // A plain subscriber on the circuit's own dispatch topic - the thing a real device
             // would be listening on.
-            using IMqttClient circuitListener = new MqttClientFactory().CreateMqttClient();
-            await circuitListener.ConnectAsync(
-                new MqttClientOptionsBuilder()
-                    .WithTcpServer(_broker.Host, _broker.Port)
-                    .WithClientId("circuit-7-listener")
-                    .WithCleanSession()
-                    .WithProtocolVersion(MqttProtocolVersion.V500)
-                    .Build(),
-                ct);
-
-            Channel<DispatchCommand> received = Channel.CreateUnbounded<DispatchCommand>();
-            circuitListener.ApplicationMessageReceivedAsync += args =>
-            {
-                ReadOnlySequence<byte> payload = args.ApplicationMessage.Payload;
-                DispatchCommand command = MessageSerializer.Parse(
-                    DispatchCommand.Parser, BuffersExtensions.ToArray(in payload));
-                return received.Writer.WriteAsync(command, ct).AsTask();
-            };
-            await circuitListener.SubscribeAsync(
-                new MqttClientSubscribeOptionsBuilder().WithTopicFilter(f => f.WithTopic(Topics.Dispatch(7))).Build(),
-                ct);
+            using IMqttClient circuitListener = await _broker.ConnectClientAsync("circuit-7-listener", ct);
+            Channel<DispatchCommand> received = await ListenForDispatchAsync(circuitListener, circuitId: 7, ct);
 
             IReadOnlyList<DispatchOutcome> firstAttempt =
                 await publisherService.DispatchAsync([42], -2f, startTimeSeconds: 0, durationSeconds: 300, ct);
@@ -114,15 +103,7 @@ public sealed class DispatchIntegrationTests
 
             // Simulate the device's own ack reporting occupant override - exactly what a real
             // device would publish, which AckSubscriber above is listening for.
-            using IMqttClient devicePublisher = new MqttClientFactory().CreateMqttClient();
-            await devicePublisher.ConnectAsync(
-                new MqttClientOptionsBuilder()
-                    .WithTcpServer(_broker.Host, _broker.Port)
-                    .WithClientId("device-42-ack-publisher")
-                    .WithCleanSession()
-                    .WithProtocolVersion(MqttProtocolVersion.V500)
-                    .Build(),
-                ct);
+            using IMqttClient devicePublisher = await _broker.ConnectClientAsync("device-42-ack-publisher", ct);
 
             DispatchAck ack = new()
             {
@@ -131,14 +112,7 @@ public sealed class DispatchIntegrationTests
                 SimTimeSeconds = 100,
                 Result = DispatchResult.RejectedOccupantOverride,
             };
-            byte[] ackPayload;
-            using (PooledMessage pooled = MessageSerializer.Serialize(ack))
-            {
-                ackPayload = pooled.Span.ToArray();
-            }
-
-            await devicePublisher.PublishAsync(
-                new MqttApplicationMessageBuilder().WithTopic(Topics.Acks(7)).WithPayload(ackPayload).Build(), ct);
+            await devicePublisher.PublishMessageAsync(Topics.Acks(7), ack, ct);
 
             await Eventually.UntilAsync(() => history.IsKnownOptedOut(42));
             history.FindAcknowledgement(issuedCommandId).ShouldBe(
@@ -190,32 +164,13 @@ public sealed class DispatchIntegrationTests
 
         Dispatcher dispatcher = new(registry, fleetState, new EventHistory());
         using DispatchPublisherService publisherService = new(
-            NullLogger<DispatchPublisherService>.Instance, BrokerConfig(), dispatcher);
+            NullLogger<DispatchPublisherService>.Instance, _broker.Configuration(), dispatcher);
 
         await publisherService.StartAsync(ct);
         try
         {
-            using IMqttClient circuitListener = new MqttClientFactory().CreateMqttClient();
-            await circuitListener.ConnectAsync(
-                new MqttClientOptionsBuilder()
-                    .WithTcpServer(_broker.Host, _broker.Port)
-                    .WithClientId("circuit-8-listener")
-                    .WithCleanSession()
-                    .WithProtocolVersion(MqttProtocolVersion.V500)
-                    .Build(),
-                ct);
-
-            Channel<DispatchCommand> received = Channel.CreateUnbounded<DispatchCommand>();
-            circuitListener.ApplicationMessageReceivedAsync += args =>
-            {
-                ReadOnlySequence<byte> payload = args.ApplicationMessage.Payload;
-                DispatchCommand command = MessageSerializer.Parse(
-                    DispatchCommand.Parser, BuffersExtensions.ToArray(in payload));
-                return received.Writer.WriteAsync(command, ct).AsTask();
-            };
-            await circuitListener.SubscribeAsync(
-                new MqttClientSubscribeOptionsBuilder().WithTopicFilter(f => f.WithTopic(Topics.Dispatch(8))).Build(),
-                ct);
+            using IMqttClient circuitListener = await _broker.ConnectClientAsync("circuit-8-listener", ct);
+            Channel<DispatchCommand> received = await ListenForDispatchAsync(circuitListener, circuitId: 8, ct);
 
             DispatchTargetResult result = await publisherService.DispatchTargetAsync(
                 [43, 44], targetKw: 5f, startTimeSeconds: 0, durationSeconds: 300, ct);

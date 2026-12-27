@@ -6,7 +6,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MQTTnet;
 using MQTTnet.Exceptions;
-using MQTTnet.Formatter;
 using MQTTnet.Protocol;
 
 namespace Vpp.Ingest;
@@ -71,15 +70,10 @@ internal sealed partial class ProgressReporter(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        string host = config["MQTT_BROKER_HOST"] ?? "localhost";
-        int port = int.TryParse(config["MQTT_BROKER_PORT"], out int p) ? p : 1883;
+        (string host, int port) = MqttConnection.BrokerAddress(config);
         using IMqttClient client = new MqttClientFactory().CreateMqttClient();
-        MqttClientOptions options = new MqttClientOptionsBuilder()
-            .WithTcpServer(host, port)
-            .WithClientId($"vpp-ingest-progress-{Environment.ProcessId}")
-            .WithCleanSession()
-            .WithProtocolVersion(MqttProtocolVersion.V500)
-            .Build();
+        MqttClientOptions options = MqttConnection.Options(
+            host, port, $"vpp-ingest-progress-{Environment.ProcessId}");
 
         try
         {

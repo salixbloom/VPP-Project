@@ -19,20 +19,14 @@ internal sealed record LiveEventFeed(string Profile, long SimTimeSeconds, IReadO
     string? GridAlert = null);
 internal sealed record SettlementEventFeed(string Profile, IReadOnlyList<SettlementEvent> Events);
 
-internal sealed class LiveEventService(IServiceProvider services, DeviceRegistry registry,
+internal sealed class LiveEventService(IServiceProvider services, ClosedLoopDriver driver, DeviceRegistry registry,
     ClockTracker clock, EventHistory history, IEventMeterReader meters, RulesProfile profile, BatteryCallMeter callMeter)
 {
     private readonly ConcurrentDictionary<(uint Circuit, long Start), EventDeliveryResult> _completed = new();
 
     internal async Task<LiveEventFeed> ReadAsync(CancellationToken ct)
     {
-        ClosedLoopDriver? driver = services.GetService<ClosedLoopDriver>();
         long now = clock.SimTimeSeconds;
-        if (driver is null)
-        {
-            return new(profile.Name, now, []);
-        }
-
         IReadOnlyList<ClosedLoopFiring> fired = driver.History;
         List<LiveEventResponse> rows = [];
         foreach (DispatchScheduleEntry entry in driver.Entries)
@@ -48,7 +42,7 @@ internal sealed class LiveEventService(IServiceProvider services, DeviceRegistry
             ClosedLoopFiringResponse dispatch = ClosedLoopFiringResponse.From(firing, history);
             bool overlaps = !IsEmergency(entry) && EventDelivery.HasOverlap(entry, driver.Entries);
             EventDeliveryResult? delivery = overlaps ? null : await ReadDeliveryAsync(firing, fired, now, ct).ConfigureAwait(false);
-            string status = dispatch.RefusalReason == "DispatchFailed" ? "Failed"
+            string status = dispatch.RefusalReason == ClosedLoopDriver.DispatchFailed ? "Failed"
                 : !dispatch.Attempted ? "Refused"
                 : dispatch.IssuedCount == 0 ? "No devices dispatched"
                 : now < entry.TriggerSimTimeSeconds + entry.DurationSeconds ? "Active"
@@ -66,22 +60,18 @@ internal sealed class LiveEventService(IServiceProvider services, DeviceRegistry
 
     internal async Task<SettlementEventFeed> ReadSettlementAsync(CancellationToken ct)
     {
-        if (services.GetService<ClosedLoopDriver>() is not { } driver)
-        {
-            return new(profile.Name, []);
-        }
-
         IReadOnlyList<ClosedLoopFiring> fired = driver.History;
         List<SettlementEvent> result = [.. services.GetService<GridReliefService>()?.AccessFees ?? []];
         foreach (ClosedLoopFiring firing in fired)
         {
-            if (!profile.WholesaleMarketAccess && firing.Entry.Market?.Product != "UtilityEvent"
-                && !IsEmergency(firing.Entry))
+            DispatchScheduleEntry entry = firing.Entry;
+            if (!profile.WholesaleMarketAccess && entry.Market?.Product != MarketProducts.UtilityEvent
+                && !IsEmergency(entry))
             {
                 continue;
             }
 
-            if (!IsEmergency(firing.Entry) && EventDelivery.HasOverlap(firing.Entry, driver.Entries))
+            if (!IsEmergency(entry) && EventDelivery.HasOverlap(entry, driver.Entries))
             {
                 continue;
             }
@@ -89,15 +79,15 @@ internal sealed class LiveEventService(IServiceProvider services, DeviceRegistry
             EventDeliveryResult? delivery = await ReadDeliveryAsync(firing, fired, clock.SimTimeSeconds, ct).ConfigureAwait(false);
             if (delivery?.MeasuredKwh is not null)
             {
-                result.Add(new(firing.Entry.CircuitId, firing.Entry.TriggerSimTimeSeconds,
-                    firing.Entry.DurationSeconds, delivery.Devices, firing.Entry.Market, firing.Entry.TargetKw));
+                result.Add(new(entry.CircuitId, entry.TriggerSimTimeSeconds,
+                    entry.DurationSeconds, delivery.Devices, entry.Market, entry.TargetKw));
             }
-            else if (firing.Entry.Market is { } market && market.Product != "UtilityEvent"
-                && clock.SimTimeSeconds >= firing.Entry.TriggerSimTimeSeconds + firing.Entry.DurationSeconds
+            else if (entry.Market is { } market && market.Product != MarketProducts.UtilityEvent
+                && clock.SimTimeSeconds >= entry.TriggerSimTimeSeconds + entry.DurationSeconds
                 && (firing.Attempt.Result is not { } attempt || attempt.Outcomes.All(outcome => outcome.Command is null)))
             {
-                result.Add(new(firing.Entry.CircuitId, firing.Entry.TriggerSimTimeSeconds,
-                    firing.Entry.DurationSeconds, [], market, firing.Entry.TargetKw));
+                result.Add(new(entry.CircuitId, entry.TriggerSimTimeSeconds,
+                    entry.DurationSeconds, [], market, entry.TargetKw));
             }
         }
 

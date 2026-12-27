@@ -10,6 +10,9 @@ namespace Sim.Host;
 
 internal sealed partial class CityRun
 {
+    /// <summary>The size of one command as <see cref="DeviceCheckpoint"/> writes it.</summary>
+    private const int CommandBytes = 28;
+
     internal void SaveCheckpoint(string path)
     {
         ScenarioDefinition scenario = _scenario ?? throw new InvalidOperationException("Checkpoints require a scenario.");
@@ -67,12 +70,8 @@ internal sealed partial class CityRun
                 throw new InvalidDataException("A branch may only change script events at or after the checkpoint time.");
             }
 
-            _nextScriptedCommand = Array.FindIndex(scenario.Dispatch,
+            _nextScriptedCommand = ScenarioDefinition.CountBefore(scenario.Dispatch,
                 command => command.StartTimeSeconds >= State.SimTimeSeconds);
-            if (_nextScriptedCommand < 0)
-            {
-                _nextScriptedCommand = scenario.Dispatch.Length;
-            }
 
             _communications.ReadCheckpoint(reader);
             foreach (DeviceCommand command in scenario.Dispatch.AsSpan(_nextScriptedCommand))
@@ -85,7 +84,7 @@ internal sealed partial class CityRun
 
             _grid?.ReadCheckpoint(reader);
             _telemetry.ReadCheckpoint(reader);
-            int incoming = CheckpointColumns.ReadCount(reader, 28);
+            int incoming = CheckpointColumns.ReadCount(reader, CommandBytes);
             for (int index = 0; index < incoming; index++)
             {
                 DeviceCommand command = DeviceCheckpoint.ReadCommand(reader);

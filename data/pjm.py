@@ -16,6 +16,7 @@ from urllib.request import Request, urlopen
 
 from spokane import download as _download_pinned
 from spokane import verify, write_csv
+from xlsx import sheet_rows
 
 RPM_FILE = "rpm-auctions-resource-clearing-price-summary.xlsx"
 RPM_URL = (
@@ -33,11 +34,8 @@ KEYED_FEEDS = {
 
 OUTPUT_COLUMNS = ("product", "interval_start_utc", "interval_length_seconds", "price_usd")
 
-XLSX_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
-
 
 def download(raw):
-    raw.mkdir(parents=True, exist_ok=True)
     _download_pinned(raw, sources=((RPM_FILE, RPM_URL, RPM_SHA256),))
 
     key = os.environ.get("PJM_API_KEY")
@@ -58,34 +56,6 @@ def download(raw):
         print(f"pjm: fetched {cache_name} from {feed}")
 
 
-def _shared_strings(archive):
-    import zipfile
-    from xml.etree import ElementTree
-
-    with zipfile.ZipFile(archive) as package:
-        root = ElementTree.fromstring(package.read("xl/sharedStrings.xml"))
-        strings = []
-        for item in root.findall(f"{XLSX_NS}si"):
-            texts = item.findall(f".//{XLSX_NS}t")
-            strings.append("".join(t.text or "" for t in texts))
-
-        sheet = ElementTree.fromstring(package.read("xl/worksheets/sheet1.xml"))
-        return strings, sheet
-
-
-def _cell_value(cell, strings):
-    value = cell.find(f"{XLSX_NS}v")
-    if value is None or value.text is None:
-        return None
-    if cell.get("t") == "s":
-        return strings[int(value.text)]
-    return value.text
-
-
-def _column_letters(ref):
-    return "".join(ch for ch in ref if ch.isalpha())
-
-
 def read_capacity_rto(archive):
     """Yields (delivery_year_start, delivery_year_end, price) for each BRA's RTO clearing price.
 
@@ -95,13 +65,8 @@ def read_capacity_rto(archive):
     Base-Residual-Auction product (CP where it exists, else Annual, else the legacy single
     product) before any secondary product split (BASE GEN/BASE DR-EE, Ext Summer, Limited).
     """
-    strings, sheet = _shared_strings(archive)
     current_dy = None
-    for row in sheet.find(f"{XLSX_NS}sheetData").findall(f"{XLSX_NS}row"):
-        cells = {}
-        for cell in row.findall(f"{XLSX_NS}c"):
-            cells[_column_letters(cell.get("r"))] = _cell_value(cell, strings)
-
+    for cells in sheet_rows(archive):
         label = cells.get("A")
         if label and label.startswith("DY"):
             current_dy = label

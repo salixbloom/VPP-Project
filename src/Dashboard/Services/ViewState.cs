@@ -36,7 +36,7 @@ public sealed record PowerSample(long SimTimeSeconds, double UsedKw, double Sola
     {
         ArgumentNullException.ThrowIfNull(mix);
         double solar = mix.Kinds.Where(row => row.Kind == "SolarPv").Sum(row => row.SupplyKw);
-        double vpp = mix.Kinds.Sum(row => row.VppSupplyKw);
+        double vpp = mix.VppSupplyKw();
         return new(mix.SimTimeSeconds, mix.Kinds.Sum(row => row.DrawKw), solar, vpp,
             mix.Kinds.Where(row => row.Kind != "SolarPv").Sum(row => row.SupplyKw) - vpp, sunPercent);
     }

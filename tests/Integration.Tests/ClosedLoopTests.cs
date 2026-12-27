@@ -1,12 +1,10 @@
 using System.Diagnostics.Metrics;
 using Contracts;
 using Contracts.V1;
-using Google.Protobuf;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using MQTTnet;
-using MQTTnet.Formatter;
 using Shouldly;
 using Vpp.Dispatch;
 using Vpp.Fleet;
@@ -50,13 +48,6 @@ public sealed class ClosedLoopTests
 
     public ClosedLoopTests(MosquittoContainer broker) => _broker = broker;
 
-    private IConfiguration BrokerConfig() => new ConfigurationBuilder()
-        .AddInMemoryCollection([
-            new("MQTT_BROKER_HOST", _broker.Host),
-            new("MQTT_BROKER_PORT", _broker.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-        ])
-        .Build();
-
     private sealed class Pipeline : IAsyncDisposable
     {
         public required ClockTracker Clock { get; init; }
@@ -85,7 +76,7 @@ public sealed class ClosedLoopTests
 
     private async Task<Pipeline> StartPipelineAsync(DispatchSchedule schedule, CancellationToken ct)
     {
-        IConfiguration config = BrokerConfig();
+        IConfiguration config = _broker.Configuration();
 
         DeviceRegistry registry = new();
         ClockTracker clock = new();
@@ -134,33 +125,6 @@ public sealed class ClosedLoopTests
         };
     }
 
-    private async Task<IMqttClient> ConnectPublisherAsync(string clientId, CancellationToken ct)
-    {
-        IMqttClient publisher = new MqttClientFactory().CreateMqttClient();
-        await publisher.ConnectAsync(
-            new MqttClientOptionsBuilder()
-                .WithTcpServer(_broker.Host, _broker.Port)
-                .WithClientId(clientId)
-                .WithCleanSession()
-                .WithProtocolVersion(MqttProtocolVersion.V500)
-                .Build(),
-            ct);
-        return publisher;
-    }
-
-    private static async Task PublishAsync<T>(IMqttClient publisher, string topic, T message, CancellationToken ct)
-        where T : IMessage
-    {
-        byte[] payload;
-        using (PooledMessage pooled = MessageSerializer.Serialize(message))
-        {
-            payload = pooled.Span.ToArray();
-        }
-
-        await publisher.PublishAsync(
-            new MqttApplicationMessageBuilder().WithTopic(topic).WithPayload(payload).Build(), ct);
-    }
-
     /// <summary>Registers one enrolled battery on <see cref="CircuitId"/> and waits for both the
     /// registry and a fresh telemetry reading to actually land - the startup race every subscriber
     /// test in this solution has to account for (see CONTINUITY.md's dated entry on it).</summary>
@@ -184,7 +148,7 @@ public sealed class ClosedLoopTests
         };
 
         await Eventually.PublishUntilAsync(
-            () => PublishAsync(publisher, Topics.Registry, registry, ct),
+            () => publisher.PublishMessageAsync(Topics.Registry, registry, ct),
             () => pipeline.Registry.Find(DeviceId) is not null);
 
         TelemetryBatch batch = new()
@@ -196,7 +160,7 @@ public sealed class ClosedLoopTests
         };
 
         await Eventually.PublishUntilAsync(
-            () => PublishAsync(publisher, Topics.Telemetry(CircuitId), batch, ct),
+            () => publisher.PublishMessageAsync(Topics.Telemetry(CircuitId), batch, ct),
             () => pipeline.Fleet.Snapshot(DeviceId, 0) is not null);
     }
 
@@ -209,12 +173,12 @@ public sealed class ClosedLoopTests
         DispatchSchedule schedule = new([new DispatchScheduleEntry(CircuitId, TriggerSimTimeSeconds: 60, TargetKw: 3f, DurationSeconds: 300)]);
 
         await using Pipeline pipeline = await StartPipelineAsync(schedule, ct);
-        using IMqttClient publisher = await ConnectPublisherAsync("closed-loop-normal-day", ct);
+        using IMqttClient publisher = await _broker.ConnectClientAsync("closed-loop-normal-day", ct);
 
         await SeedFleetAsync(pipeline, publisher, ct);
 
         await Eventually.PublishUntilAsync(
-            () => PublishAsync(publisher, Topics.Clock, new ClockState { SimTimeSeconds = 60, Mode = ClockMode.AsFastAsPossible }, ct),
+            () => publisher.PublishMessageAsync(Topics.Clock, new ClockState { SimTimeSeconds = 60, Mode = ClockMode.AsFastAsPossible }, ct),
             () => pipeline.Driver.History.Count >= 1);
 
         ClosedLoopFiring firing = pipeline.Driver.History.Single();
@@ -233,18 +197,18 @@ public sealed class ClosedLoopTests
         DispatchSchedule schedule = new([new DispatchScheduleEntry(CircuitId, TriggerSimTimeSeconds: 60, TargetKw: 3f, DurationSeconds: 300)]);
 
         await using Pipeline pipeline = await StartPipelineAsync(schedule, ct);
-        using IMqttClient publisher = await ConnectPublisherAsync("closed-loop-peak-event", ct);
+        using IMqttClient publisher = await _broker.ConnectClientAsync("closed-loop-peak-event", ct);
 
         await SeedFleetAsync(pipeline, publisher, ct);
 
         await Eventually.PublishUntilAsync(
-            () => PublishAsync(
-                publisher, Topics.Constraints(CircuitId),
+            () => publisher.PublishMessageAsync(
+                Topics.Constraints(CircuitId),
                 new GridConstraint { CircuitId = CircuitId, Constrained = true, LoadingFraction = 1.1f }, ct),
             () => pipeline.Constraints.IsConstrained(CircuitId));
 
         await Eventually.PublishUntilAsync(
-            () => PublishAsync(publisher, Topics.Clock, new ClockState { SimTimeSeconds = 60, Mode = ClockMode.AsFastAsPossible }, ct),
+            () => publisher.PublishMessageAsync(Topics.Clock, new ClockState { SimTimeSeconds = 60, Mode = ClockMode.AsFastAsPossible }, ct),
             () => pipeline.Driver.History.Count >= 1);
 
         ClosedLoopFiring firing = pipeline.Driver.History.Single();
@@ -268,14 +232,14 @@ public sealed class ClosedLoopTests
         ]);
 
         await using Pipeline pipeline = await StartPipelineAsync(schedule, ct);
-        using IMqttClient publisher = await ConnectPublisherAsync("closed-loop-comms-outage", ct);
+        using IMqttClient publisher = await _broker.ConnectClientAsync("closed-loop-comms-outage", ct);
 
         await SeedFleetAsync(pipeline, publisher, ct);
 
         // No broadcast at 60 or anywhere in between - the outage. The first tick the subscriber
         // ever sees is already past both trigger times.
         await Eventually.PublishUntilAsync(
-            () => PublishAsync(publisher, Topics.Clock, new ClockState { SimTimeSeconds = 200, Mode = ClockMode.AsFastAsPossible }, ct),
+            () => publisher.PublishMessageAsync(Topics.Clock, new ClockState { SimTimeSeconds = 200, Mode = ClockMode.AsFastAsPossible }, ct),
             () => pipeline.Driver.History.Count >= 2);
 
         IReadOnlyList<ClosedLoopFiring> history = pipeline.Driver.History;

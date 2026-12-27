@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
-using System.Text;
 using Contracts;
 using Contracts.V1;
 using Google.Protobuf;
@@ -35,10 +34,12 @@ internal sealed partial class TelemetryPublisher : BackgroundService
 
     /// <summary>The one circuit the stub pretends to simulate.</summary>
     private const uint CircuitId = 1;
+    private const float StubBatteryMaxDischargeKw = 5.5f;
 
     private const int MaxConnectAttempts = 30;
     private const string DispatchWildcard = "vpp/dispatch/+";
     private static readonly TimeSpan BacklogPoll = TimeSpan.FromMilliseconds(5);
+    private static readonly TimeSpan PausePoll = TimeSpan.FromMilliseconds(200);
 
     private readonly ILogger<TelemetryPublisher> _logger;
     private readonly IConfiguration _config;
@@ -161,7 +162,7 @@ internal sealed partial class TelemetryPublisher : BackgroundService
                 {
                     pacer.Reset();
                     _control.ReportWaitingForVpp(false);
-                    await Task.Delay(TimeSpan.FromMilliseconds(200), stoppingToken).ConfigureAwait(false);
+                    await Task.Delay(PausePoll, stoppingToken).ConfigureAwait(false);
                     continue;
                 }
 
@@ -308,7 +309,7 @@ internal sealed partial class TelemetryPublisher : BackgroundService
             {
                 try
                 {
-                    await Task.Delay(TimeSpan.FromMilliseconds(200), stoppingToken).ConfigureAwait(false);
+                    await Task.Delay(PausePoll, stoppingToken).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -338,18 +339,7 @@ internal sealed partial class TelemetryPublisher : BackgroundService
                     .WithPayload(payload)
                     .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce);
 
-                // Attach the trace context so ingest can continue this trace rather than start
-                // its own. MQTT carries nothing like HTTP's traceparent header by itself.
-                Dictionary<string, string> carrier = [];
-                TraceContextCarrier.Inject(carrier);
-                foreach (KeyValuePair<string, string> field in carrier)
-                {
-                    // The string overload is obsolete in MQTTnet 5; trace context is ASCII, and
-                    // W3C traceparent is defined over US-ASCII, so the encoding is exact rather
-                    // than lossy.
-                    messageBuilder.WithUserProperty(
-                        field.Key, new ReadOnlyMemory<byte>(Encoding.ASCII.GetBytes(field.Value)));
-                }
+                CityRun.AddTraceContext(messageBuilder);
 
                 await RatedGridRun.PublishAsync(client, messageBuilder.Build(), stoppingToken).ConfigureAwait(false);
 
@@ -446,8 +436,6 @@ internal sealed partial class TelemetryPublisher : BackgroundService
     /// honest answer, not a demo number inflated to look busier than two fake devices are.
     /// </para>
     /// </summary>
-    private const float StubBatteryMaxDischargeKw = 5.5f;
-
     private static async Task PublishRegistryAsync(IMqttClient client, CancellationToken stoppingToken)
     {
         var registry = new Registry

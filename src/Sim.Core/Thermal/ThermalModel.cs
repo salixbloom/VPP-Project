@@ -47,9 +47,6 @@ namespace Sim.Core.Thermal;
 /// </summary>
 public static class ThermalModel
 {
-    /// <summary>Seconds per hour, since <c>R*C</c> is in hours and step lengths are in seconds.</summary>
-    private const double SecondsPerHour = 3600.0;
-
     /// <summary>
     /// Advances a home's indoor temperature by one step using the exact exponential solution.
     /// </summary>
@@ -124,7 +121,7 @@ public static class ThermalModel
         double stepSeconds)
     {
         double timeConstantHours = resistanceCPerKw * capacityKwhPerC;
-        return Math.Exp(-(stepSeconds / SecondsPerHour) / timeConstantHours);
+        return Math.Exp(-(stepSeconds / Units.SecondsPerHour) / timeConstantHours);
     }
 
     /// <summary>

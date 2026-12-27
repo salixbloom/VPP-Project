@@ -15,6 +15,8 @@ public static class Lighting
     /// <summary>Largest shift of one home's day either way, seconds, so homes do not switch in unison.</summary>
     public const int MaxShiftSeconds = 45 * 60;
 
+    private const int SecondsPerDay = 86_400;
+
     /// <summary>Level relative to the evening peak that stays on overnight or while nobody is home.</summary>
     private const double NightLevel = 0.06;
 
@@ -35,10 +37,10 @@ public static class Lighting
     public static float PowerKw(int localSecondOfDay, int shiftSeconds, bool occupied)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(localSecondOfDay);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(localSecondOfDay, 86_400);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(Math.Abs((long)shiftSeconds), 86_400);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(localSecondOfDay, SecondsPerDay);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(Math.Abs((long)shiftSeconds), SecondsPerDay);
 
-        return (float)(PeakKw * (occupied ? LevelAt((localSecondOfDay - shiftSeconds + 172_800) % 86_400 / 3600.0) : NightLevel));
+        return (float)(PeakKw * (occupied ? LevelAt((localSecondOfDay - shiftSeconds + (2 * SecondsPerDay)) % SecondsPerDay / 3600.0) : NightLevel));
     }
 
     private static double LevelAt(double hour)

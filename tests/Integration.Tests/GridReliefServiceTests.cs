@@ -102,10 +102,7 @@ public sealed class GridReliefServiceTests(MosquittoContainer broker)
 
     private async Task<Day> StartAsync(uint circuit, float[] expected)
     {
-        IConfiguration config = new ConfigurationBuilder().AddInMemoryCollection([
-            new("MQTT_BROKER_HOST", broker.Host),
-            new("MQTT_BROKER_PORT", broker.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-        ]).Build();
+        IConfiguration config = broker.Configuration();
         Registry roster = new() { RunId = 1 };
         for (uint home = 1; home <= Homes; home++)
         {

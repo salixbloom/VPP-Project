@@ -95,13 +95,7 @@ var simHost = builder.AddDotnetProject("sim-host", SimHostProject)
     .WithEnvironment("SIM_HOLD_WHEN_COMPLETE", "true")
     .WaitFor(mosquitto);
 
-foreach (string key in new[] { "SIM_SCENARIO_PATH", "SIM_CITY_PATH", "SIM_GRID_PATH" })
-{
-    if (builder.Configuration[key] is { Length: > 0 } value)
-    {
-        simHost.WithEnvironment(key, value);
-    }
-}
+ForwardConfiguration(simHost, "SIM_SCENARIO_PATH", "SIM_CITY_PATH", "SIM_GRID_PATH");
 
 // Receives it. The VPP side: messages only, no simulation types (PLAN.md 0.1, decision 0033).
 var vppIngest = builder.AddDotnetProject("vpp-ingest", VppIngestProject)
@@ -117,13 +111,7 @@ var vppIngest = builder.AddDotnetProject("vpp-ingest", VppIngestProject)
 // subscriptions. A healthy HTTP socket alone would drop the first city ticks.
 simHost.WaitFor(vppIngest);
 
-foreach (string key in new[] { "RULES_PROFILE", "DISPATCH_SCHEDULE_PATH", "GRID_NOTICE_PATH", "TELEMETRY_STORAGE" })
-{
-    if (builder.Configuration[key] is { Length: > 0 } value)
-    {
-        vppIngest.WithEnvironment(key, value);
-    }
-}
+ForwardConfiguration(vppIngest, "RULES_PROFILE", "DISPATCH_SCHEDULE_PATH", "GRID_NOTICE_PATH", "TELEMETRY_STORAGE");
 
 // Market.Sim owns the settlement ledger and can settle completed capacity dispatch events
 // against the durable home meters provided by ingest.
@@ -138,16 +126,10 @@ var marketSim = builder.AddDotnetProject("market-sim", MarketSimProject)
     .WaitFor(telemetryDb)
     .WaitFor(vppIngest);
 
-foreach (string key in new[] { "LIVE_CAPACITY_SETTLEMENT", "CAPACITY_PRICE_USD_PER_MW_DAY",
+ForwardConfiguration(marketSim, "LIVE_CAPACITY_SETTLEMENT", "CAPACITY_PRICE_USD_PER_MW_DAY",
     "CAPACITY_SHORTFALL_USD_PER_KW", "CUSTOMER_SHARE_PERCENT", "LIVE_MARKET_PRODUCT",
     "MARKET_DURATION_SECONDS", "MARKET_LIMIT_KW", "MARKET_MAX_CALLS", "MARKET_SAFETY_MARGIN",
-    "MARKET_ENERGY_PRICE", "MARKET_REALTIME_PRICE", "MARKET_RESERVES_PRICE", "UTILITY_EVENT_RATE", "UTILITY_PEAK_KW" })
-{
-    if (builder.Configuration[key] is { Length: > 0 } value)
-    {
-        marketSim.WithEnvironment(key, value);
-    }
-}
+    "MARKET_ENERGY_PRICE", "MARKET_REALTIME_PRICE", "MARKET_RESERVES_PRICE", "UTILITY_EVENT_RATE", "UTILITY_PEAK_KW");
 
 // PLAN-phase2.md 4: the dashboard polls these three over HTTP (decision 0069) rather than
 // subscribing to MQTT itself - it is an operator view, not another VPP-side message consumer, so
@@ -176,3 +158,16 @@ builder.AddDotnetProject("dashboard", DashboardProject)
     .WithExternalHttpEndpoints();
 
 await builder.Build().RunAsync().ConfigureAwait(false);
+
+// Passes on the settings that are set; an unset one leaves the service its own default.
+void ForwardConfiguration<TResource>(IResourceBuilder<TResource> service, params string[] keys)
+    where TResource : IResourceWithEnvironment
+{
+    foreach (string key in keys)
+    {
+        if (builder.Configuration[key] is { Length: > 0 } value)
+        {
+            service.WithEnvironment(key, value);
+        }
+    }
+}

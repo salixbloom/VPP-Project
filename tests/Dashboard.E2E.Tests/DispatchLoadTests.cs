@@ -3,42 +3,21 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Aspire.Hosting.Testing;
-using EndToEnd.Tests;
 using Microsoft.Playwright;
 using Shouldly;
 using Xunit;
 
 namespace Dashboard.E2E.Tests;
 
-public sealed class DispatchLoadFixture : IAsyncLifetime
+public sealed class DispatchLoadFixture : ScenarioFixture
 {
-    private string? _scenarioPath;
-    internal AppHostFixture Host { get; } = new();
-
-    public async ValueTask InitializeAsync()
+    public override async ValueTask InitializeAsync()
     {
         string source = Path.Combine(RepositoryLocator.Root, "scenarios", "dashboard-test-1k.json");
         JsonNode scenario = JsonNode.Parse(await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken))!;
         scenario["durationSeconds"] = 3600;
         scenario["speed"] = 5;
-        _scenarioPath = Path.GetTempFileName();
-        await File.WriteAllTextAsync(_scenarioPath, scenario.ToJsonString(), TestContext.Current.CancellationToken);
-        await Host.InitializeAsync([$"--SIM_SCENARIO_PATH={_scenarioPath}", "--RULES_PROFILE=RtoBaaja2108"]);
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        try
-        {
-            await Host.DisposeAsync();
-        }
-        finally
-        {
-            if (_scenarioPath is not null)
-            {
-                File.Delete(_scenarioPath);
-            }
-        }
+        await StartAsync(scenario, "--RULES_PROFILE=RtoBaaja2108");
     }
 }
 

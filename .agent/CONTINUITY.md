@@ -3,7 +3,14 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Latest handoff — 2026-12-27T01:36Z [TOOL]:** PR #69 (quiet test logs) is merged (`develop` 5cc76d5), all checks passed. 0097 is on `feature/varied-water-heaters` in `C:\Code\VPP-Project-worst-case`, uncommitted. Commit, PR and merge not yet approved.
+**Latest handoff — 2026-12-27T19:55Z [TOOL]:** Behavior-preserving cleanup of the whole codebase is on `feature/refactor-clarity` in `C:\Code\VPP-Project`, uncommitted. Commit, PR and merge not yet approved.
+- [USER] 2026-12-27T19:55Z Asked for a refactor for clarity and less repetition, with behavior, edge cases and public interfaces unchanged.
+- [CODE] 2026-12-27T19:55Z Shared now: MQTT subscriber lifecycle (`MqttConnection.RunSubscriptionAsync`), region dispatch in both engines, market product names, XLSX reading (`data/xlsx.py`), `host-path.sh`, broker and scenario test helpers. `map.js` was left alone: `feature/faster-ground` has uncommitted edits to it.
+- [DISCOVERIES] 2026-12-27T19:55Z [TOOL] Old and new simulator match byte for byte on both engines (180 homes, full day, 521,044 messages, checkpoints and a restore).
+- [DISCOVERIES] 2026-12-27T19:55Z [CODE] Suspected bugs from reading, none reproduced or fixed: ingest subscribers never reconnect after a broker drop; one occupant opt-out blocks a device until restart (0055 says temporary); a fired one-shot `SimTimer` cannot be re-armed; `coverage.sh` can skip a threshold silently; the main assertion of `The_state_hash_responds_to_the_state` cannot fail.
+- [OUTCOMES] 2026-12-27T19:55Z [TOOL] Release build 0 warnings, format clean, core 1214 passed/1 deliberate skip (same as before), Integration 45/45, EndToEnd 7/7, browser and load 11/11, data checks 15/15.
+
+**Earlier handoff — 2026-12-27T01:36Z [TOOL]:** PR #69 (quiet test logs) is merged (`develop` 5cc76d5), all checks passed. 0097 is on `feature/varied-water-heaters` in `C:\Code\VPP-Project-worst-case`, uncommitted. Commit, PR and merge not yet approved.
 - [USER] 2026-12-27T01:36Z Water heaters must not run in step: own heat loss, 120 to 140 °F settings, start near 95% of setting. Emergency calls must not pile up penalties when almost all batteries are busy.
 - [CODE] 2026-12-27T01:36Z Heater setting, loss and start come from `DrawPurpose.WaterHeater`. Backup calls promise what batteries accepted. Every device reports on the last tick of a run.
 - [DISCOVERIES] 2026-12-27T01:36Z [TOOL] 15,000-home day: heaters on at once 99% to 19%; homes out 1,338 to 0 with the VPP, 4,140 to 2,167 without; penalties $12,244 to $0; 45 calls, all met.

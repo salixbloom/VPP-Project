@@ -1,12 +1,9 @@
-using System.Buffers;
 using Contracts;
 using Contracts.V1;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MQTTnet;
-using MQTTnet.Formatter;
-using MQTTnet.Protocol;
 using Vpp.Fleet;
 
 namespace Vpp.Ingest;
@@ -37,51 +34,10 @@ internal sealed partial class ConstraintSubscriber : BackgroundService
         _readiness = readiness;
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        string host = _config["MQTT_BROKER_HOST"] ?? "localhost";
-        int port = int.TryParse(_config["MQTT_BROKER_PORT"], out int p) ? p : 1883;
-
-        var factory = new MqttClientFactory();
-        using IMqttClient client = factory.CreateMqttClient();
-
-        client.ApplicationMessageReceivedAsync += OnMessageAsync;
-
-        MqttClientOptions options = new MqttClientOptionsBuilder()
-            .WithTcpServer(host, port)
-            .WithClientId($"vpp-ingest-constraints-{Environment.ProcessId}")
-            .WithCleanSession()
-            .WithProtocolVersion(MqttProtocolVersion.V500)
-            .Build();
-
-        await MqttConnection.ConnectWithRetryAsync(
-            client, options, host, port, LogConnected, LogBrokerNotReady, stoppingToken)
-            .ConfigureAwait(false);
-
-        MqttClientSubscribeResult subscription = await client.SubscribeAsync(
-            new MqttClientSubscribeOptionsBuilder()
-                .WithTopicFilter(ConstraintsWildcard, MqttQualityOfServiceLevel.AtLeastOnce)
-                .Build(),
-            stoppingToken).ConfigureAwait(false);
-
-        _readiness?.MarkSubscribed(ConstraintsWildcard, client, subscription);
-        LogSubscribed(ConstraintsWildcard);
-
-        try
-        {
-            await Task.Delay(Timeout.InfiniteTimeSpan, stoppingToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // Normal shutdown.
-        }
-
-        if (client.IsConnected)
-        {
-            await client.DisconnectAsync(cancellationToken: CancellationToken.None)
-                .ConfigureAwait(false);
-        }
-    }
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        MqttConnection.RunSubscriptionAsync(
+            _config, $"vpp-ingest-constraints-{Environment.ProcessId}", ConstraintsWildcard, OnMessageAsync, _readiness,
+            LogConnected, LogBrokerNotReady, LogSubscribed, stoppingToken);
 
     private Task OnMessageAsync(MqttApplicationMessageReceivedEventArgs args)
     {
@@ -93,10 +49,7 @@ internal sealed partial class ConstraintSubscriber : BackgroundService
             return Task.CompletedTask;
         }
 
-        ReadOnlySequence<byte> sequence = args.ApplicationMessage.Payload;
-        ReadOnlySpan<byte> payload = sequence.IsSingleSegment
-            ? sequence.FirstSpan
-            : BuffersExtensions.ToArray(in sequence);
+        ReadOnlySpan<byte> payload = MqttConnection.PayloadOf(args.ApplicationMessage);
 
         if (!MessageSerializer.TryParse(GridConstraint.Parser, payload, out GridConstraint? constraint)
             || constraint is null)

@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace Sim.Core;
 
 /// <summary>
@@ -161,7 +159,7 @@ public sealed class SimTimeProvider : TimeProvider
                 "A scaled clock needs a finite, strictly positive multiplier.");
         }
 
-        List<SimTimer>? due = null;
+        List<SimTimer>? due;
 
         lock (_gate)
         {
@@ -177,12 +175,7 @@ public sealed class SimTimeProvider : TimeProvider
                 // Scenario restart: time legitimately resets, and anything scheduled against the
                 // old run is meaningless.
                 _runId = runId;
-                _simTimeSeconds = simTimeSeconds;
-                _mode = mode;
-                if (mode == SimClockMode.Scaled)
-                {
-                    _speedMultiplier = speedMultiplier;
-                }
+                SetClock(simTimeSeconds, mode, speedMultiplier);
 
                 foreach (SimTimer timer in _timers)
                 {
@@ -201,12 +194,7 @@ public sealed class SimTimeProvider : TimeProvider
                 return false;
             }
 
-            _simTimeSeconds = simTimeSeconds;
-            _mode = mode;
-            if (mode == SimClockMode.Scaled)
-            {
-                _speedMultiplier = speedMultiplier;
-            }
+            SetClock(simTimeSeconds, mode, speedMultiplier);
 
             due = CollectDue(simTimeSeconds);
         }
@@ -258,6 +246,17 @@ public sealed class SimTimeProvider : TimeProvider
         return timer;
     }
 
+    /// <summary>Adopts a command's time, mode and speed. The caller holds the lock.</summary>
+    private void SetClock(long simTimeSeconds, SimClockMode mode, double speedMultiplier)
+    {
+        _simTimeSeconds = simTimeSeconds;
+        _mode = mode;
+        if (mode == SimClockMode.Scaled)
+        {
+            _speedMultiplier = speedMultiplier;
+        }
+    }
+
     private List<SimTimer>? CollectDue(long now)
     {
         List<SimTimer>? due = null;
@@ -294,8 +293,4 @@ public sealed class SimTimeProvider : TimeProvider
             _timers.Remove(timer);
         }
     }
-
-    internal string Describe() => string.Create(
-        CultureInfo.InvariantCulture,
-        $"run {RunId} at {SimTimeSeconds}s, {Mode}, x{SpeedMultiplier}");
 }

@@ -45,10 +45,10 @@ public static class EnergyBidder
         bool circuitConstrained)
     {
         ArgumentNullException.ThrowIfNull(hours);
-        ValidateNonnegative(maxDischargeKw, nameof(maxDischargeKw));
-        ValidateNonnegative(maxChargeKw, nameof(maxChargeKw));
-        ValidateNonnegative(availableEnergyKwh, nameof(availableEnergyKwh));
-        ValidateNonnegative(headroomKwh, nameof(headroomKwh));
+        BidGuard.Nonnegative(maxDischargeKw, nameof(maxDischargeKw));
+        BidGuard.Nonnegative(maxChargeKw, nameof(maxChargeKw));
+        BidGuard.Nonnegative(availableEnergyKwh, nameof(availableEnergyKwh));
+        BidGuard.Nonnegative(headroomKwh, nameof(headroomKwh));
         if (hours.Select(hour => hour.HourStartSeconds).Distinct().Count() != hours.Count)
         {
             throw new ArgumentException("Hours must have distinct start times.", nameof(hours));
@@ -98,12 +98,4 @@ public static class EnergyBidder
     /// <summary>How many whole hours of <paramref name="rateKw"/> fit within <paramref name="energyKwh"/>, capped at <paramref name="availableHours"/>.</summary>
     private static int BudgetedHourCount(float energyKwh, float rateKw, int availableHours) =>
         rateKw <= 0f ? 0 : Math.Min(availableHours, (int)Math.Floor(energyKwh / rateKw));
-
-    private static void ValidateNonnegative(float value, string name)
-    {
-        if (!float.IsFinite(value) || value < 0f)
-        {
-            throw new ArgumentOutOfRangeException(name, value, "Must be finite and nonnegative.");
-        }
-    }
 }

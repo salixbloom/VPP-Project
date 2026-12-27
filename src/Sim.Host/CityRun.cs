@@ -32,6 +32,7 @@ internal sealed partial class CityRun
     private readonly DeviceCommunications _communications;
     private readonly PublishLag _lag;
     private readonly GridMonitor? _grid;
+    private readonly PowerCuts? _cuts;
     private readonly ScenarioDefinition? _scenario;
     private InteractiveWeather? _interactiveWeather;
     private readonly HashSet<ulong> _scriptedCommandIds;
@@ -43,26 +44,23 @@ internal sealed partial class CityRun
     private byte[]? _worldIdentity;
     private int _next;
     private int _nextScriptedCommand;
-    private readonly PowerCuts? _cuts;
 
     internal CityRun(ReferenceEngine engine, DeviceCommunications communications, PublishLag lag,
         GridMonitor? grid = null, ScenarioDefinition? scenario = null, PowerCuts? cuts = null)
-        : this(engine.State, () => engine.Step(), ScenarioEngine.Reference, communications, lag, grid, scenario)
+        : this(engine.State, () => engine.Step(), ScenarioEngine.Reference, communications, lag, grid, scenario, cuts)
     {
-        _cuts = cuts;
     }
 
     internal CityRun(EventDrivenEngine engine, DeviceCommunications communications, PublishLag lag,
         GridMonitor? grid, ScenarioDefinition? scenario = null, PowerCuts? cuts = null)
         : this(engine.State, () => engine.AdvanceTo(engine.State.SimTimeSeconds + 1),
-            ScenarioEngine.EventDriven, communications, lag, grid, scenario)
+            ScenarioEngine.EventDriven, communications, lag, grid, scenario, cuts)
     {
         _eventEngine = engine;
-        _cuts = cuts;
     }
 
     private CityRun(SimState state, Action step, ScenarioEngine engine, DeviceCommunications communications,
-        PublishLag lag, GridMonitor? grid, ScenarioDefinition? scenario)
+        PublishLag lag, GridMonitor? grid, ScenarioDefinition? scenario, PowerCuts? cuts)
     {
         State = state;
         Engine = engine;
@@ -70,6 +68,7 @@ internal sealed partial class CityRun
         _communications = communications;
         _lag = lag;
         _grid = grid;
+        _cuts = cuts;
         _scenario = scenario;
         _scriptedCommandIds = scenario?.Dispatch.Select(command => command.CommandId).ToHashSet() ?? [];
         _telemetry = new CityTelemetry(state, communications);
@@ -181,8 +180,7 @@ internal sealed partial class CityRun
     {
         string path = Path.GetFullPath(cityPath);
         SimState state = new(CityFile.ReadFile(path));
-        string sibling = Path.Combine(Path.GetDirectoryName(path)!, "grid.csv");
-        string? ratingPath = string.IsNullOrWhiteSpace(gridPath) ? File.Exists(sibling) ? sibling : null : gridPath;
+        string? ratingPath = string.IsNullOrWhiteSpace(gridPath) ? ScenarioFile.FindGridSidecar(path) : gridPath;
         GridMonitor? grid = ratingPath is null ? null : new GridMonitor(GridRatings.Load(state.City, ratingPath));
         DeviceCommunications link = new(state);
         InteractiveWeather weather = new(new ConstantWeather(state.OutdoorC, state.IrradianceWPerM2), CitySky.Over(state.City, seed: 1));
@@ -260,18 +258,8 @@ internal sealed partial class CityRun
             else if (_scenario is not null || clockSpeed.HasValue)
             {
                 double speed = clockSpeed ?? DefaultSpeed;
-                _outbox.Add(new Publication(Topics.Clock, new ClockState
-                {
-                    RunId = RunId,
-                    SimTimeSeconds = State.SimTimeSeconds,
-                    Mode = speed switch
-                    {
-                        0 => ClockMode.AsFastAsPossible,
-                        1 => ClockMode.RealTime,
-                        _ => ClockMode.Scaled,
-                    },
-                    SpeedMultiplier = speed,
-                }));
+                _outbox.Add(new Publication(Topics.Clock,
+                    ScenarioDefinition.CreateClock(RunId, State.SimTimeSeconds, speed)));
             }
 
             _lag.Seal(_outbox.Count);
@@ -420,12 +408,7 @@ internal sealed partial class CityRun
                 .WithPayloadSegment(new ArraySegment<byte>(payload, 0, size));
             if (activity is not null)
             {
-                Dictionary<string, string> carrier = [];
-                TraceContextCarrier.Inject(carrier);
-                foreach (KeyValuePair<string, string> entry in carrier)
-                {
-                    builder.WithUserProperty(entry.Key, new ReadOnlyMemory<byte>(Encoding.ASCII.GetBytes(entry.Value)));
-                }
+                AddTraceContext(builder);
             }
 
             using (SendStage.Measure())
@@ -436,6 +419,22 @@ internal sealed partial class CityRun
         finally
         {
             ArrayPool<byte>.Shared.Return(payload);
+        }
+    }
+
+    /// <summary>
+    /// Attaches the trace context so ingest can continue this trace rather than start its own. MQTT
+    /// carries nothing like HTTP's traceparent header by itself.
+    /// </summary>
+    internal static void AddTraceContext(MqttApplicationMessageBuilder builder)
+    {
+        Dictionary<string, string> carrier = [];
+        TraceContextCarrier.Inject(carrier);
+        foreach (KeyValuePair<string, string> field in carrier)
+        {
+            // The string overload is obsolete in MQTTnet 5; trace context is ASCII, and W3C
+            // traceparent is defined over US-ASCII, so the encoding is exact rather than lossy.
+            builder.WithUserProperty(field.Key, new ReadOnlyMemory<byte>(Encoding.ASCII.GetBytes(field.Value)));
         }
     }
 }

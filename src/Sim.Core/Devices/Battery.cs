@@ -214,11 +214,10 @@ public static class Battery
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(stepSeconds);
 
-        double hours = stepSeconds / 3600.0;
+        double hours = stepSeconds / Units.SecondsPerHour;
 
         if (requestKw > 0.0f)
         {
-            // --- Charging ---
             float ratedLimited = Math.Min(requestKw, spec.MaxChargeKw);
 
             // Room left, expressed at the meter: metered energy E puts E * eta into storage, so
@@ -241,7 +240,6 @@ public static class Battery
 
         if (requestKw < 0.0f)
         {
-            // --- Discharging ---
             float requestedMagnitude = -requestKw;
             float ratedLimited = Math.Min(requestedMagnitude, spec.MaxDischargeKw);
 
@@ -294,7 +292,7 @@ public static class Battery
         // Limited by stored energy above the floor, and by how much the rated power can move in the
         // window. Whichever binds first is the honest answer.
         double fromEnergy = spec.AvailableAboveReserveKwh(storedKwh) * spec.DischargeEfficiency;
-        double fromPower = spec.MaxDischargeKw * (windowSeconds / 3600.0);
+        double fromPower = spec.MaxDischargeKw * (windowSeconds / Units.SecondsPerHour);
 
         return Math.Min(fromEnergy, fromPower);
     }

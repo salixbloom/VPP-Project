@@ -35,7 +35,7 @@ public sealed class DailyWeatherTests
     [InlineData("winter", -7)]
     public void Checked_in_day_scenarios_start_at_five_in_the_morning(string season, float expectedC)
     {
-        string directory = Path.Combine(RepositoryRoot(), "scenarios");
+        string directory = ScenarioDirectory.FullPath;
         ScenarioDefinition scenario = ScenarioFile.Read(Path.Combine(directory, $"dashboard-{season}-day-1k.json")).Build(directory);
 
         (((scenario.ScheduleOffsetSeconds % 86_400) + 86_400) % 86_400).ShouldBe(5 * Hour);
@@ -79,16 +79,5 @@ public sealed class DailyWeatherTests
             UtcOffsetSeconds = 0,
             Weather = new WeatherInput { Daily = new DailyWeatherInput { LowC = 10, HighC = highC } },
         }.Build(".").WorldIdentity();
-    }
-
-    private static string RepositoryRoot()
-    {
-        DirectoryInfo? directory = new(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "SpokaneVpp.sln")))
-        {
-            directory = directory.Parent;
-        }
-
-        return directory!.FullName;
     }
 }

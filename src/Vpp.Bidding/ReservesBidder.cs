@@ -17,22 +17,9 @@ public static class ReservesBidder
         ulong bidId, long hourStartSeconds, float p90Kw, float alreadyCommittedKw,
         float safetyMarginFraction, bool circuitConstrained)
     {
-        if (!float.IsFinite(p90Kw) || p90Kw < 0f)
-        {
-            throw new ArgumentOutOfRangeException(nameof(p90Kw), p90Kw, "Must be finite and nonnegative.");
-        }
-
-        if (!float.IsFinite(alreadyCommittedKw) || alreadyCommittedKw < 0f)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(alreadyCommittedKw), alreadyCommittedKw, "Must be finite and nonnegative.");
-        }
-
-        if (!float.IsFinite(safetyMarginFraction) || safetyMarginFraction is < 0f or >= 1f)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(safetyMarginFraction), safetyMarginFraction, "Must be a fraction in [0, 1).");
-        }
+        BidGuard.Nonnegative(p90Kw, nameof(p90Kw));
+        BidGuard.Nonnegative(alreadyCommittedKw, nameof(alreadyCommittedKw));
+        BidGuard.Fraction(safetyMarginFraction, nameof(safetyMarginFraction));
 
         if (circuitConstrained)
         {

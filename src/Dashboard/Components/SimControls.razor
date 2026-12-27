@@ -45,7 +45,7 @@
         <label for="custom-speed">Custom speed</label>
         <input id="custom-speed" type="number" min="0.1" max="100" step="0.1" @bind="_customSpeed" />
         <button type="button" @onclick="() => SetSpeedAsync(_customSpeed)" disabled="@Locked">Set speed</button>
-        <button type="button" @onclick="UnpacedAsync" disabled="@(Status?.HeatSpikeSupported != true || Locked)">Max speed</button>
+        <button type="button" @onclick="UnpacedAsync" disabled="@CityControlsLocked">Max speed</button>
     </div>
     <h3>Communications</h3>
     <div class="controls-row">
@@ -92,9 +92,9 @@
         <input id="sunlight-factor" type="number" min="0" max="100" step="5" @bind="_sunlightPercent" />
         <label for="weather-duration">Duration (sim minutes)</label>
         <input id="weather-duration" type="number" min="1" max="1440" @bind="_durationMinutes" />
-        <button type="button" @onclick="ApplyWeatherAsync" disabled="@(Status?.HeatSpikeSupported != true || Locked)">Apply</button>
-        <button type="button" @onclick="HeatSpikeAsync" disabled="@(Status?.HeatSpikeSupported != true || Locked)">Heat spike: +8 °C, 1 h</button>
-        <button type="button" @onclick="ClearWeatherAsync" disabled="@(Status?.HeatSpikeSupported != true || Locked)">Reset weather</button>
+        <button type="button" @onclick="ApplyWeatherAsync" disabled="@CityControlsLocked">Apply</button>
+        <button type="button" @onclick="HeatSpikeAsync" disabled="@CityControlsLocked">Heat spike: +8 °C, 1 h</button>
+        <button type="button" @onclick="ClearWeatherAsync" disabled="@CityControlsLocked">Reset weather</button>
     </div>
     @if (_feedback is not null)
     {
@@ -119,6 +119,7 @@
     private string? _feedback;
     private bool _busy;
     private bool Locked => _busy || Status?.Completed == true;
+    private bool CityControlsLocked => Status?.HeatSpikeSupported != true || Locked;
     private double _customSpeed = 2;
     private float _temperatureChange = 5;
     private float _sunlightPercent = 100;

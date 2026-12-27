@@ -3,6 +3,15 @@ namespace Sim.Core.Communications;
 /// <summary>The shared binary encoding of device messages held by a checkpoint.</summary>
 public static class DeviceCheckpoint
 {
+    /// <summary>Encoded size of a command.</summary>
+    internal const int CommandBytes = 28;
+
+    /// <summary>Encoded size of an acknowledgement.</summary>
+    internal const int AckBytes = 25;
+
+    /// <summary>Encoded size of a reading that is present, including its presence flag.</summary>
+    internal const int ObservationBytes = 27;
+
     /// <summary>Writes a command queued at an engine or host boundary.</summary>
     public static void Write(BinaryWriter writer, DeviceCommand command)
     {

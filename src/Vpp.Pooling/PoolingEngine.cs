@@ -53,9 +53,7 @@ public sealed class PoolingEngine(
         FacilitySnapshot[] members = [.. known.HomesByCircuit[circuitId]
             .SelectMany(home => known.DevicesByHome[home.HomeId])
             .OrderBy(device => device.DeviceId)
-            .Select(device => fleetState.Snapshot(device.DeviceId, nowSimTimeSeconds) is { } snapshot
-                ? FacilitySnapshotBuilder.Build(device, snapshot)
-                : null)
+            .Select(device => FacilitySnapshotBuilder.Build(device, fleetState.Snapshot(device.DeviceId, nowSimTimeSeconds)))
             .Where(facility => facility is not null)
             .Select(facility => facility!.Value)
             .Where(facility => FacilityEligibility.Evaluate(facility, profile).IsEligible)];

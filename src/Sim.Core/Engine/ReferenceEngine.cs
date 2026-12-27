@@ -196,23 +196,25 @@ public sealed class ReferenceEngine
 
         _thermostatWeekOffsetSeconds = (((int)epochDayUtc + 6) % 7) * ThermostatSchedule.SecondsPerDay;
         _state = state;
-        _partition = partition ?? RegionPartition.PerCircuit(state.City);
-        _partition.Validate(state.City);
+        City city = state.City;
+        int homeCount = city.HomeCount;
+        _partition = partition ?? RegionPartition.PerCircuit(city);
+        _partition.Validate(city);
 
         _parallelOptions = new ParallelOptions
         {
             MaxDegreeOfParallelism = maxDegreeOfParallelism,
         };
 
-        _internalGainKw = new float[state.City.HomeCount];
-        _hotWaterDrawKwh = new double[state.City.HomeCount];
-        _hasWaterHeater = new bool[state.City.HomeCount];
+        _internalGainKw = new float[homeCount];
+        _hotWaterDrawKwh = new double[homeCount];
+        _hasWaterHeater = new bool[homeCount];
 
-        _hasLighting = new bool[state.City.HomeCount];
-        _occupied = new bool[state.City.HomeCount];
-        _lightingShiftSeconds = new int[state.City.HomeCount];
+        _hasLighting = new bool[homeCount];
+        _occupied = new bool[homeCount];
+        _lightingShiftSeconds = new int[homeCount];
 
-        foreach (DeviceTable table in state.City.Devices)
+        foreach (DeviceTable table in city.Devices)
         {
             if (table.Kind == DeviceKind.WaterHeater)
             {
@@ -227,16 +229,16 @@ public sealed class ReferenceEngine
                 {
                     _hasLighting[home] = true;
                     _lightingShiftSeconds[home] = (int)(Lighting.MaxShiftSeconds * SimRandom.UnitNoise(
-                        seed, state.City.HomeIds[home], DrawPurpose.LightingShift, simTimeSeconds: 0, drawIndex: 0));
+                        seed, city.HomeIds[home], DrawPurpose.LightingShift, simTimeSeconds: 0, drawIndex: 0));
                 }
             }
         }
 
         // Device model parameters, derived from immutable nameplates, so once is enough.
-        _deviceSpecs = new object?[state.City.Devices.Count][];
-        for (int t = 0; t < state.City.Devices.Count; t++)
+        _deviceSpecs = new object?[city.Devices.Count][];
+        for (int t = 0; t < city.Devices.Count; t++)
         {
-            DeviceTable table = state.City.Devices[t];
+            DeviceTable table = city.Devices[t];
             object?[] specs = new object?[table.Count];
 
             for (int i = 0; i < table.Count; i++)
@@ -246,7 +248,7 @@ public sealed class ReferenceEngine
                     DeviceKind.Battery => DeviceSpecs.Battery(table, i),
                     DeviceKind.EvCharger => DeviceSpecs.EvCharger(table, i),
                     DeviceKind.SolarPv => DeviceSpecs.SolarPv(table, i),
-                    DeviceKind.WaterHeater => DeviceSpecs.WaterHeater(table, i, seed, state.City.HomeIds[table.HomeIndices[i]]),
+                    DeviceKind.WaterHeater => DeviceSpecs.WaterHeater(table, i, seed, city.HomeIds[table.HomeIndices[i]]),
                     _ => null,
                 };
             }
@@ -290,20 +292,7 @@ public sealed class ReferenceEngine
 
         // Steps 2-6 per region, in parallel. Each region writes only its own home range and its own
         // transformer slots, so there are no locks and no false sharing (decision 0006).
-        if (_partition.RegionCount == 1 || _parallelOptions.MaxDegreeOfParallelism == 1)
-        {
-            // Single region or single thread: skip Parallel.For entirely. Not an optimisation -
-            // Parallel.For allocates, and the tests that assert determinism at one thread should
-            // exercise the same arithmetic without that noise.
-            for (int region = 0; region < _partition.RegionCount; region++)
-            {
-                _stepRegion(region);
-            }
-        }
-        else
-        {
-            Parallel.For(0, _partition.RegionCount, _parallelOptions, _stepRegion);
-        }
+        ForEachRegion(_stepRegion);
 
         // Step 7 continues: circuits and substations are rolled up SERIALLY, in index order.
         //
@@ -314,6 +303,26 @@ public sealed class ReferenceEngine
         // thread count and under any partition. Accumulating circuit totals inside the parallel
         // phase would be faster and would quietly break both properties 1.2 asks for.
         CompleteStep(endSeconds);
+    }
+
+    /// <summary>Runs one action for every region, in parallel when the partition and thread cap allow it.</summary>
+    /// <param name="advance">A cached delegate, so that a step allocates no closure.</param>
+    internal void ForEachRegion(Action<int> advance)
+    {
+        if (_partition.RegionCount == 1 || _parallelOptions.MaxDegreeOfParallelism == 1)
+        {
+            // Single region or single thread: skip Parallel.For entirely. Not an optimisation -
+            // Parallel.For allocates, and the tests that assert determinism at one thread should
+            // exercise the same arithmetic without that noise.
+            for (int region = 0; region < _partition.RegionCount; region++)
+            {
+                advance(region);
+            }
+        }
+        else
+        {
+            Parallel.For(0, _partition.RegionCount, _parallelOptions, advance);
+        }
     }
 
     internal void BeginStep(int stepSeconds)
@@ -447,7 +456,7 @@ public sealed class ReferenceEngine
     }
 
     /// <summary>
-    /// Step 2. <b>Implemented.</b> Occupant state for this step: whether each household is home,
+    /// Step 2. Occupant state for this step: whether each household is home,
     /// which decides internal gains, hot-water draws and whether its vehicle is plugged in.
     /// <para>
     /// Schedules are derived from seed, home ID and local day. Only the current step's internal
@@ -524,25 +533,15 @@ public sealed class ReferenceEngine
             ReadOnlySpan<int> homeIndices = table.HomeIndices;
             float[] power = states[t].PowerKwWritable;
 
-            for (int i = LowerBound(homeIndices, homes.Start); i < homeIndices.Length; i++)
+            for (int i = LowerBound(homeIndices, homes.Start); i < homeIndices.Length && homeIndices[i] < homes.End; i++)
             {
                 int home = homeIndices[i];
-
-                if (home < homes.Start)
-                {
-                    continue;
-                }
-
-                if (home >= homes.End)
-                {
-                    break;
-                }
 
                 HomeArchetype archetype = archetypes[archetypeIndex[home]];
 
                 power[i] = table.Kind switch
                 {
-                    DeviceKind.BaseLoad => BaseLoadPowerKw(archetype, homeIds[home], simTime, _hasLighting[home]),
+                    DeviceKind.BaseLoad => BaseLoadPowerKw(archetype, homeIds[home], simTime, secondOfDay, _hasLighting[home]),
                     DeviceKind.Lighting => Lighting.PowerKw(
                         secondOfDay, _lightingShiftSeconds[home], _occupied[home]),
                     DeviceKind.HeatPump => HvacPowerKw(
@@ -584,12 +583,11 @@ public sealed class ReferenceEngine
     /// <param name="archetype">The home's archetype, carrying its daily energy and profile.</param>
     /// <param name="homeId">The home's external id - the generator's home coordinate.</param>
     /// <param name="simTime">Sim time at the start of the step.</param>
+    /// <param name="secondOfDay">Local second of day at <paramref name="simTime"/>.</param>
     /// <param name="lightsSeparate">Whether the home's lights are a device of their own.</param>
     /// <returns>Base load, kW.</returns>
-    private float BaseLoadPowerKw(HomeArchetype archetype, uint homeId, long simTime, bool lightsSeparate)
+    private float BaseLoadPowerKw(HomeArchetype archetype, uint homeId, long simTime, int secondOfDay, bool lightsSeparate)
     {
-        int secondOfDay = ThermostatSchedule.LocalSecondOfDay(simTime, _utcOffsetSeconds);
-
         float noise = SimRandom.UnitNoise(
             _seed, homeId, DrawPurpose.BaseLoadNoise, simTime, drawIndex: 0);
 
@@ -818,19 +816,9 @@ public sealed class ReferenceEngine
             ReadOnlySpan<int> homeIndices = tables[t].HomeIndices;
             ReadOnlySpan<float> power = states[t].PowerKw;
 
-            for (int i = LowerBound(homeIndices, homes.Start); i < homeIndices.Length; i++)
+            for (int i = LowerBound(homeIndices, homes.Start); i < homeIndices.Length && homeIndices[i] < homes.End; i++)
             {
                 int home = homeIndices[i];
-
-                if (home < homes.Start)
-                {
-                    continue;
-                }
-
-                if (home >= homes.End)
-                {
-                    break;
-                }
 
                 netBeforeBattery[home - homes.Start] += power[i];
             }
@@ -841,19 +829,9 @@ public sealed class ReferenceEngine
         float[] batteryPower = states[batteryTable].PowerKwWritable;
         ReadOnlySpan<float> charge = states[batteryTable].StateOfChargeFraction;
 
-        for (int i = LowerBound(batteryHomes, homes.Start); i < batteryHomes.Length; i++)
+        for (int i = LowerBound(batteryHomes, homes.Start); i < batteryHomes.Length && batteryHomes[i] < homes.End; i++)
         {
             int home = batteryHomes[i];
-
-            if (home < homes.Start)
-            {
-                continue;
-            }
-
-            if (home >= homes.End)
-            {
-                break;
-            }
 
             BatterySpec spec = (BatterySpec)_deviceSpecs[batteryTable][i]!;
             double storedKwh = charge[i] * spec.CapacityKwh;
@@ -894,18 +872,9 @@ public sealed class ReferenceEngine
 
             ReadOnlySpan<int> batteryHomes = table.HomeIndices;
             float[] power = _state.DevicesWritable[tableIndex].PowerKwWritable;
-            for (int row = LowerBound(batteryHomes, homes.Start); row < batteryHomes.Length; row++)
+            for (int row = LowerBound(batteryHomes, homes.Start); row < batteryHomes.Length && batteryHomes[row] < homes.End; row++)
             {
-                int home = batteryHomes[row];
-                if (home >= homes.End)
-                {
-                    break;
-                }
-
-                if (home >= homes.Start)
-                {
-                    power[row] = communications.OverridePower(tableIndex, row, now, power[row]);
-                }
+                power[row] = communications.OverridePower(tableIndex, row, now, power[row]);
             }
         }
     }
@@ -1014,45 +983,30 @@ public sealed class ReferenceEngine
             ReadOnlySpan<int> homeIndices = table.HomeIndices;
             DeviceState state = states[t];
 
-            for (int i = LowerBound(homeIndices, homes.Start); i < homeIndices.Length; i++)
+            for (int i = LowerBound(homeIndices, homes.Start); i < homeIndices.Length && homeIndices[i] < homes.End; i++)
             {
                 int home = homeIndices[i];
 
-                if (home < homes.Start)
+                switch (table.Kind)
                 {
-                    continue;
-                }
-
-                if (home >= homes.End)
-                {
-                    break;
-                }
-
-                if (table.Kind == DeviceKind.Battery)
-                {
-                    IntegrateBattery((BatterySpec)_deviceSpecs[t][i]!, state, t, i);
-                }
-                else if (table.Kind == DeviceKind.WaterHeater)
-                {
-                    IntegrateWaterHeater(
-                        (WaterHeaterSpec)_deviceSpecs[t][i]!,
-                        state,
-                        i,
-                        _hotWaterDrawKwh[home],
-                        powered: _powerCuts?.IsOut(home) != true);
-                }
-                else if (table.Kind == DeviceKind.SolarPv)
-                {
-                    state.TemperatureCWritable[i] = SolarPanelHeat.Advance(
-                        state.TemperatureC[i], _state.OutdoorC, SunlightAt(home), _stepSeconds);
-                }
-                else
-                {
-                    EvChargerSpec spec = (EvChargerSpec)_deviceSpecs[t][i]!;
-                    double deliveredKwh = Math.Max(0f, state.PowerKw[i]) *
-                        (_stepSeconds / 3600.0) * spec.ChargeEfficiency;
-                    double[] need = state.RemainingNeedKwhWritable;
-                    need[i] = Math.Max(0.0, need[i] - deliveredKwh);
+                    case DeviceKind.Battery:
+                        IntegrateBattery((BatterySpec)_deviceSpecs[t][i]!, state, t, i);
+                        break;
+                    case DeviceKind.WaterHeater:
+                        IntegrateWaterHeater(
+                            (WaterHeaterSpec)_deviceSpecs[t][i]!,
+                            state,
+                            i,
+                            _hotWaterDrawKwh[home],
+                            powered: _powerCuts?.IsOut(home) != true);
+                        break;
+                    case DeviceKind.SolarPv:
+                        state.TemperatureCWritable[i] = SolarPanelHeat.Advance(
+                            state.TemperatureC[i], _state.OutdoorC, SunlightAt(home), _stepSeconds);
+                        break;
+                    case DeviceKind.EvCharger:
+                        IntegrateEvCharger((EvChargerSpec)_deviceSpecs[t][i]!, state, i);
+                        break;
                 }
             }
         }
@@ -1109,8 +1063,20 @@ public sealed class ReferenceEngine
         state.PowerKwWritable[index] = result.PowerKw;
     }
 
+    /// <summary>Counts one step of charging down from a vehicle's remaining need.</summary>
+    /// <param name="spec">The charger's precomputed parameters.</param>
+    /// <param name="state">That table's per-tick state.</param>
+    /// <param name="index">Row within the table.</param>
+    private void IntegrateEvCharger(EvChargerSpec spec, DeviceState state, int index)
+    {
+        double deliveredKwh = Math.Max(0f, state.PowerKw[index]) *
+            (_stepSeconds / 3600.0) * spec.ChargeEfficiency;
+        double[] need = state.RemainingNeedKwhWritable;
+        need[index] = Math.Max(0.0, need[index] - deliveredKwh);
+    }
+
     /// <summary>
-    /// Step 6. <b>Implemented.</b> A home's net load is the signed sum of its devices' power
+    /// Step 6. A home's net load is the signed sum of its devices' power
     /// (decision 0001: positive draws, negative exports).
     /// <para>
     /// Walks the device tables rather than the homes, which is the point of the struct-of-arrays
@@ -1122,10 +1088,7 @@ public sealed class ReferenceEngine
     {
         float[] netKw = _state.HomeNetKwWritable;
 
-        for (int home = homes.Start; home < homes.End; home++)
-        {
-            netKw[home] = 0f;
-        }
+        netKw.AsSpan(homes.Start, homes.Count).Clear();
 
         IReadOnlyList<DeviceTable> tables = _state.City.Devices;
         DeviceState[] states = _state.DevicesWritable;
@@ -1137,19 +1100,9 @@ public sealed class ReferenceEngine
             ReadOnlySpan<float> power = states[t].PowerKw;
 
             // Home indices ascend, so only the device rows in this home range contribute.
-            for (int i = LowerBound(homeIndices, homes.Start); i < homeIndices.Length; i++)
+            for (int i = LowerBound(homeIndices, homes.Start); i < homeIndices.Length && homeIndices[i] < homes.End; i++)
             {
                 int home = homeIndices[i];
-
-                if (home < homes.Start)
-                {
-                    continue;
-                }
-
-                if (home >= homes.End)
-                {
-                    break;
-                }
 
                 netKw[home] += power[i];
             }
@@ -1157,7 +1110,7 @@ public sealed class ReferenceEngine
     }
 
     /// <summary>
-    /// Step 7, first half. <b>Implemented.</b> Each transformer total is the sum of its homes.
+    /// Step 7, first half. Each transformer total is the sum of its homes.
     /// <para>
     /// Accumulated in <see cref="double"/> per decision 0007. Summed over the transformer's own
     /// contiguous home range, in index order, so the result does not depend on the partition.
@@ -1184,7 +1137,7 @@ public sealed class ReferenceEngine
     }
 
     /// <summary>
-    /// Step 7, second half. <b>Implemented, and deliberately serial</b> - see the comment at the
+    /// Step 7, second half. <b>Deliberately serial</b> - see the comment at the
     /// call site. Circuits are the sum of their transformers and substations the sum of their
     /// circuits, both walked in index order.
     /// </summary>
@@ -1195,15 +1148,8 @@ public sealed class ReferenceEngine
         double[] substationNetKw = _state.SubstationNetKwWritable;
         ReadOnlySpan<double> transformerNetKw = _state.TransformerNetKw;
 
-        for (int c = 0; c < circuitNetKw.Length; c++)
-        {
-            circuitNetKw[c] = 0.0;
-        }
-
-        for (int s = 0; s < substationNetKw.Length; s++)
-        {
-            substationNetKw[s] = 0.0;
-        }
+        Array.Clear(circuitNetKw);
+        Array.Clear(substationNetKw);
 
         // Transformer index order, not circuit order: this walks transformers once and adds each
         // into its circuit, so the addition order per circuit is the transformer numbering - fixed,

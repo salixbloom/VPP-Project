@@ -175,7 +175,7 @@ public static class WaterHeater
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(stepSeconds);
         ArgumentOutOfRangeException.ThrowIfNegative(drawKwh);
 
-        double hours = stepSeconds / 3600.0;
+        double hours = stepSeconds / Units.SecondsPerHour;
         double capacity = spec.TankCapacityKwhPerC;
 
         // Deadband hysteresis, the same shape as the thermostat in 1.3: the element fires at
@@ -250,6 +250,6 @@ public static class WaterHeater
         }
 
         double energyNeededKwh = (spec.SetpointC - fromC) * spec.TankCapacityKwhPerC;
-        return energyNeededKwh / spec.ElementKw * 3600.0;
+        return energyNeededKwh / spec.ElementKw * Units.SecondsPerHour;
     }
 }

@@ -53,10 +53,11 @@ public sealed partial class SimState
         _devices = new DeviceState[city.Devices.Count];
         for (int i = 0; i < city.Devices.Count; i++)
         {
-            _devices[i] = new DeviceState(city.Devices[i]);
-            if (_devices[i].Kind == DeviceKind.Battery)
+            DeviceState device = new(city.Devices[i]);
+            _devices[i] = device;
+            if (device.Kind == DeviceKind.Battery)
             {
-                Array.Fill(_devices[i].StateOfChargeFractionWritable, initialBatterySocFraction);
+                Array.Fill(device.StateOfChargeFractionWritable, initialBatterySocFraction);
             }
         }
 
@@ -83,8 +84,6 @@ public sealed partial class SimState
             _homeIndoorC[home] = comfort;
             _homeHvacMode[home] = HvacMode.Off;
         }
-
-        SimTimeSeconds = 0;
     }
 
     /// <summary>The city this state belongs to.</summary>

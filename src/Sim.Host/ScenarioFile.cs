@@ -87,39 +87,17 @@ internal sealed record ScenarioFile
         string? gridPath = Resolve(GridPath, baseDirectory);
         if (gridPath is null && cityPath is not null)
         {
-            string sidecar = Path.Combine(Path.GetDirectoryName(cityPath)!, "grid.csv");
-            gridPath = File.Exists(sidecar) ? sidecar : null;
+            gridPath = FindGridSidecar(cityPath);
         }
 
-        GridRatings? grid = gridPath is not null ? GridRatings.Load(city, gridPath)
-            : spokane is null ? SyntheticCity?.GridKwPerHome is { } kwPerHome ? GridRatings.PerHome(city, kwPerHome) : null
-            : new GridRatings(
-                spokane.Grid.Transformers.Select(item => (float)item.RatingKw).ToArray(),
-                spokane.Grid.Circuits.Select(item => (float)item.RatingKw).ToArray(),
-                spokane.Grid.Substations.Select(item => (float)item.RatingKw).ToArray());
+        GridRatings? grid = ReadRatings(city, gridPath, spokane);
         if (PowerCuts && grid is null)
         {
             throw new InvalidDataException("powerCuts needs a grid limit, such as syntheticCity.gridKwPerHome.");
         }
 
         string? weatherPath = Resolve(Weather.HistoricalDirectory, baseDirectory);
-        IWeatherSource weather;
-        if (weatherPath is null)
-        {
-            weather = Weather.Daily is { } daily
-                ? new DailyWeather(daily, epoch.ToUnixTimeSeconds() + UtcOffsetSeconds)
-                : new ConstantWeather(Weather.OutdoorC ?? 10f, Weather.IrradianceWPerM2 ?? 0f);
-        }
-        else
-        {
-            WeatherTrace trace = SpokaneWeather.Load(weatherPath, epoch);
-            if (trace.StartSeconds > 0 || trace.EndSeconds < DurationSeconds - 1)
-            {
-                throw new InvalidDataException("Historical weather must cover each simulated step from zero through durationSeconds - 1.");
-            }
-
-            weather = trace;
-        }
+        IWeatherSource weather = ReadWeather(weatherPath, epoch);
 
         DeviceCommand[] dispatch = Dispatch.OrderBy(input => input.AtSeconds).ThenBy(input => input.CommandId)
             .Select(input => new DeviceCommand(input.CommandId, input.DeviceId, input.AtSeconds,
@@ -154,6 +132,50 @@ internal sealed record ScenarioFile
         return new(this, city, grid, weather, epoch, dispatch, overrides, broadcasts, snapshotPath,
             Resolve(Snapshots?.RestorePath, baseDirectory), placement);
     }
+
+    /// <summary>The grid file beside a city file, or null if there is none.</summary>
+    internal static string? FindGridSidecar(string cityPath)
+    {
+        string sidecar = Path.Combine(Path.GetDirectoryName(cityPath)!, "grid.csv");
+        return File.Exists(sidecar) ? sidecar : null;
+    }
+
+    private GridRatings? ReadRatings(City city, string? gridPath, SpokaneCity? spokane)
+    {
+        if (gridPath is not null)
+        {
+            return GridRatings.Load(city, gridPath);
+        }
+
+        if (spokane is not null)
+        {
+            return new GridRatings(Kw(spokane.Grid.Transformers), Kw(spokane.Grid.Circuits), Kw(spokane.Grid.Substations));
+        }
+
+        return SyntheticCity?.GridKwPerHome is { } kwPerHome ? GridRatings.PerHome(city, kwPerHome) : null;
+
+        static float[] Kw(RatedRange[] assets) => assets.Select(asset => (float)asset.RatingKw).ToArray();
+    }
+
+    private IWeatherSource ReadWeather(string? weatherPath, DateTimeOffset epoch)
+    {
+        if (weatherPath is null)
+        {
+            return Weather.Daily is { } daily
+                ? new DailyWeather(daily, epoch.ToUnixTimeSeconds() + UtcOffsetSeconds)
+                : new ConstantWeather(Weather.OutdoorC ?? 10f, Weather.IrradianceWPerM2 ?? 0f);
+        }
+
+        WeatherTrace trace = SpokaneWeather.Load(weatherPath, epoch);
+        if (trace.StartSeconds > 0 || trace.EndSeconds < DurationSeconds - 1)
+        {
+            throw new InvalidDataException("Historical weather must cover each simulated step from zero through durationSeconds - 1.");
+        }
+
+        return trace;
+    }
+
+    private bool IsOutsideRun(long atSeconds) => atSeconds < 0 || atSeconds >= DurationSeconds;
 
     private void Validate()
     {
@@ -209,7 +231,7 @@ internal sealed record ScenarioFile
             throw new InvalidDataException("Weather requires historicalDirectory or finite constant inputs with nonnegative irradiance.");
         }
 
-        if (Weather.Overrides.Any(input => input is null || input.AtSeconds < 0 || input.AtSeconds >= DurationSeconds)
+        if (Weather.Overrides.Any(input => input is null || IsOutsideRun(input.AtSeconds))
             || Weather.Overrides.Distinct().Count() != Weather.Overrides.Length)
         {
             throw new InvalidDataException("Weather overrides must have distinct kind and atSeconds pairs inside the run.");
@@ -221,7 +243,7 @@ internal sealed record ScenarioFile
             throw new InvalidDataException("weather.daily requires either finite lowC no greater than highC, or temperatures with finite outdoorC at rising hours from 0 to 24. It also requires nonnegative peakIrradianceWPerM2, sunriseHour before sunsetHour within the day, and no other baseline weather.");
         }
 
-        if (Weather.Sky is null || Weather.Sky.Any(change => change is null || change.AtSeconds < 0 || change.AtSeconds >= DurationSeconds)
+        if (Weather.Sky is null || Weather.Sky.Any(change => change is null || IsOutsideRun(change.AtSeconds))
             || Weather.Sky.Select(change => change.AtSeconds).Distinct().Count() != Weather.Sky.Length
             || (Weather.Sky.Length > 0 && Weather.HistoricalDirectory is not null))
         {
@@ -233,8 +255,7 @@ internal sealed record ScenarioFile
             throw new InvalidDataException("frequencyGainKw must be finite and nonnegative.");
         }
 
-        if (GridSignals is null || GridSignals.Any(signal => signal is null || signal.AtSeconds < 0
-                || signal.AtSeconds >= DurationSeconds
+        if (GridSignals is null || GridSignals.Any(signal => signal is null || IsOutsideRun(signal.AtSeconds)
                 || (signal.BatteryTargetKw is float target && !float.IsFinite(target))
                 || !float.IsFinite(signal.FrequencyDeviation) || Math.Abs(signal.FrequencyDeviation) > 1f)
             || GridSignals.Select(signal => signal.AtSeconds).Distinct().Count() != GridSignals.Length)
@@ -243,7 +264,7 @@ internal sealed record ScenarioFile
         }
 
         if (Dispatch is null || Dispatch.Any(input => input is null || input.CommandId == 0 || input.DeviceId == 0
-                || input.AtSeconds < 0 || input.AtSeconds >= DurationSeconds || input.DurationSeconds == 0
+                || IsOutsideRun(input.AtSeconds) || input.DurationSeconds == 0
                 || !float.IsFinite(input.SetpointKw))
             || Dispatch.Select(input => input.CommandId).Distinct().Count() != Dispatch.Length)
         {

@@ -89,7 +89,7 @@
             {
                 _module = await JS.InvokeAsync<IJSObjectReference>("import", "./map.js");
                 _receiver = DotNetObjectReference.Create(this);
-                await _module.InvokeVoidAsync("startFleetMap", "fleet-map", DashboardHubPath, _receiver);
+                await _module.InvokeVoidAsync("startFleetMap", "fleet-map", DashboardHub.Path, _receiver);
                 _ready = true;
             }
             catch (JSDisconnectedException)
@@ -101,27 +101,13 @@
         if (_ready && Clock?.LocalStart is { } start && start != _shownStart)
         {
             _shownStart = start;
-            try
-            {
-                await _module!.InvokeVoidAsync("setLocalStart", new DateTimeOffset(start, TimeSpan.Zero).ToUnixTimeMilliseconds());
-            }
-            catch (JSDisconnectedException)
-            {
-                // The page has disconnected.
-            }
+            await TellMapAsync("setLocalStart", new DateTimeOffset(start, TimeSpan.Zero).ToUnixTimeMilliseconds());
         }
 
         if (_ready && Still != _shownStill)
         {
             _shownStill = Still;
-            try
-            {
-                await _module!.InvokeVoidAsync("setStill", Still);
-            }
-            catch (JSDisconnectedException)
-            {
-                // The page has disconnected.
-            }
+            await TellMapAsync("setStill", Still);
         }
 
         // Rounded, so a slowly moving sun does not resend an unchanged sky every second.
@@ -129,49 +115,30 @@
         if (_ready && sky != _shownSky)
         {
             _shownSky = sky;
-            try
-            {
-                await _module!.InvokeVoidAsync("setSky", sky.Field, Sky?.Columns ?? 0, sky.Light);
-            }
-            catch (JSDisconnectedException)
-            {
-                // The page has disconnected.
-            }
+            await TellMapAsync("setSky", sky.Field, Sky?.Columns ?? 0, sky.Light);
         }
     }
-
-    private const string DashboardHubPath = Dashboard.Services.DashboardHub.Path;
 
     [JSInvokable]
     public Task SelectHomeAsync(uint? circuitId, uint? homeId) =>
         OnSelection.InvokeAsync(new MapSelection(circuitId, homeId));
 
-    public async Task FocusAsync(MapSelection selection)
-    {
-        if (_module is not null)
-        {
-            try
-            {
-                await _module.InvokeVoidAsync("focusSelection", selection.CircuitId, selection.HomeId);
-            }
-            catch (JSDisconnectedException)
-            {
-                // The page has disconnected before the selection reaches it.
-            }
-        }
-    }
+    public async Task FocusAsync(MapSelection selection) =>
+        await TellMapAsync("focusSelection", selection.CircuitId, selection.HomeId);
 
-    public async Task SetReplayFrameAsync(long? time)
+    public async Task SetReplayFrameAsync(long? time) => await TellMapAsync("setReplayFrame", time);
+
+    private async Task TellMapAsync(string function, params object?[] arguments)
     {
         if (_module is not null)
         {
             try
             {
-                await _module.InvokeVoidAsync("setReplayFrame", time);
+                await _module.InvokeVoidAsync(function, arguments);
             }
             catch (JSDisconnectedException)
             {
-                // The page has disconnected.
+                // The page has disconnected before the call reaches it.
             }
         }
     }

@@ -73,8 +73,6 @@ public static class FacilityEligibility
     {
         ArgumentNullException.ThrowIfNull(profile);
 
-        List<EligibilityReason> reasons = [];
-
         if (!profile.WholesaleMarketAccess)
         {
             // Not a property of the device. Reported first and on its own, because listing a
@@ -83,6 +81,8 @@ public static class FacilityEligibility
             return new EligibilityResult(
                 facility.DeviceId, false, [EligibilityReason.NoWholesaleMarketAccess]);
         }
+
+        List<EligibilityReason> reasons = [];
 
         if (!IsEligibleResourceType(facility.Kind, profile))
         {

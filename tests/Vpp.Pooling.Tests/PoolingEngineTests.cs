@@ -18,13 +18,11 @@ public sealed class PoolingEngineTests
 {
     private readonly record struct DeviceSpec(uint DeviceId, uint CircuitId, float MaxDischargeKw, bool Enrolled);
 
-    private static (DeviceRegistry Registry, FleetState Fleet) BuildFleet(IEnumerable<DeviceSpec> devices)
+    private static DeviceRegistry BuildRegistry(IEnumerable<DeviceSpec> devices)
     {
-        DeviceSpec[] specs = [.. devices];
-
         DeviceRegistry registry = new();
         Registry published = new();
-        foreach (DeviceSpec spec in specs)
+        foreach (DeviceSpec spec in devices)
         {
             published.Devices.Add(new DeviceInfo
             {
@@ -41,7 +39,14 @@ public sealed class PoolingEngineTests
         }
 
         registry.Load(published);
+        return registry;
+    }
 
+    private static (DeviceRegistry Registry, FleetState Fleet) BuildFleet(IEnumerable<DeviceSpec> devices)
+    {
+        DeviceSpec[] specs = [.. devices];
+
+        DeviceRegistry registry = BuildRegistry(specs);
         FleetState fleet = new(registry);
         foreach (DeviceSpec spec in specs)
         {
@@ -327,24 +332,7 @@ public sealed class PoolingEngineTests
         DeviceSpec[] devices = [.. Enumerable.Range(0, DeviceCount)
             .Select(i => new DeviceSpec((uint)(i + 1), CircuitId, MaxDischargeKw: 20f, Enrolled: true))];
 
-        DeviceRegistry registry = new();
-        Registry published = new();
-        foreach (DeviceSpec spec in devices)
-        {
-            published.Devices.Add(new DeviceInfo
-            {
-                DeviceId = spec.DeviceId,
-                HomeId = spec.DeviceId,
-                Kind = DeviceKind.Battery,
-                Enrolled = true,
-                MaxChargeKw = spec.MaxDischargeKw,
-                MaxDischargeKw = spec.MaxDischargeKw,
-            });
-            published.Homes.Add(new HomeInfo { HomeId = spec.DeviceId, CircuitId = CircuitId });
-        }
-
-        registry.Load(published);
-
+        DeviceRegistry registry = BuildRegistry(devices);
         FleetState fleet = new(registry);
         for (int i = 0; i < DeviceCount; i++)
         {

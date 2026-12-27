@@ -121,7 +121,7 @@ public static class EvCharger
             return new EvChargeResult(0.0f, 0.0, need);
         }
 
-        double hours = stepSeconds / 3600.0;
+        double hours = stepSeconds / Units.SecondsPerHour;
 
         float powerKw = Math.Min(spec.MaxPowerKw, allowedPowerKw);
 
@@ -170,7 +170,7 @@ public static class EvCharger
         }
 
         double meteredKwh = need / spec.ChargeEfficiency;
-        return (float)(meteredKwh / (secondsLeft / 3600.0));
+        return (float)(meteredKwh / (secondsLeft / Units.SecondsPerHour));
     }
 
     /// <summary>

@@ -3,7 +3,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MQTTnet;
-using MQTTnet.Formatter;
 using Vpp.Dispatch;
 using Vpp.Pooling;
 using Vpp.Rules;
@@ -46,18 +45,13 @@ internal sealed partial class DispatchPublisherService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        string host = _config["MQTT_BROKER_HOST"] ?? "localhost";
-        int port = int.TryParse(_config["MQTT_BROKER_PORT"], out int p) ? p : 1883;
+        (string host, int port) = MqttConnection.BrokerAddress(_config);
 
         var factory = new MqttClientFactory();
         _client = factory.CreateMqttClient();
 
-        MqttClientOptions options = new MqttClientOptionsBuilder()
-            .WithTcpServer(host, port)
-            .WithClientId($"vpp-ingest-dispatch-{Environment.ProcessId}")
-            .WithCleanSession()
-            .WithProtocolVersion(MqttProtocolVersion.V500)
-            .Build();
+        MqttClientOptions options = MqttConnection.Options(
+            host, port, $"vpp-ingest-dispatch-{Environment.ProcessId}");
 
         await MqttConnection.ConnectWithRetryAsync(
             _client, options, host, port, LogConnected, LogBrokerNotReady, stoppingToken)
@@ -83,9 +77,10 @@ internal sealed partial class DispatchPublisherService : BackgroundService
 
     /// <summary>
     /// Unlike the other subscribers, whose <c>IMqttClient</c> is a local <c>using</c> inside
-    /// <see cref="ExecuteAsync"/>, this one must outlive that method as a field so
-    /// <see cref="DispatchAsync"/> - called from the HTTP endpoint, not from the background loop -
-    /// can publish through it. CA2213 (and simple correctness) requires disposing it here instead.
+    /// <see cref="MqttConnection.RunSubscriptionAsync"/>, this one must outlive
+    /// <see cref="ExecuteAsync"/> as a field so <see cref="DispatchAsync"/> - called from the HTTP
+    /// endpoint, not from the background loop - can publish through it. CA2213 (and simple
+    /// correctness) requires disposing it here instead.
     /// </summary>
     public override void Dispose()
     {

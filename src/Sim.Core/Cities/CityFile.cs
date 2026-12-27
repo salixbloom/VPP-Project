@@ -71,15 +71,15 @@ public static class CityFile
         WriteInt32(stream, city.SubstationCount);
         WriteInt32(stream, city.Devices.Count);
 
-        WriteUInt32Array(stream, city.HomeIds);
-        WriteInt32Array(stream, city.HomeTransformerIndex);
-        WriteInt32Array(stream, city.HomeCircuitIndex);
-        WriteInt32Array(stream, city.TransformerCircuitIndex);
-        WriteInt32Array(stream, city.CircuitSubstationIndex);
+        WriteColumn(stream, city.HomeIds);
+        WriteColumn(stream, city.HomeTransformerIndex);
+        WriteColumn(stream, city.HomeCircuitIndex);
+        WriteColumn(stream, city.TransformerCircuitIndex);
+        WriteColumn(stream, city.CircuitSubstationIndex);
         WriteRangeArray(stream, city.CircuitRanges);
         WriteRangeArray(stream, city.TransformerRanges);
-        WriteInt32Array(stream, city.HomeArchetypeIndex);
-        WriteInt32Array(stream, city.HomeScheduleIndex);
+        WriteColumn(stream, city.HomeArchetypeIndex);
+        WriteColumn(stream, city.HomeScheduleIndex);
 
         for (int i = 0; i < city.Devices.Count; i++)
         {
@@ -87,11 +87,11 @@ public static class CityFile
 
             WriteInt32(stream, (int)table.Kind);
             WriteInt32(stream, table.Count);
-            WriteUInt32Array(stream, table.DeviceIds);
-            WriteInt32Array(stream, table.HomeIndices);
-            WriteSingleArray(stream, table.MaxChargeKw);
-            WriteSingleArray(stream, table.MaxDischargeKw);
-            WriteDoubleArray(stream, table.CapacityKwh);
+            WriteColumn(stream, table.DeviceIds);
+            WriteColumn(stream, table.HomeIndices);
+            WriteColumn(stream, table.MaxChargeKw);
+            WriteColumn(stream, table.MaxDischargeKw);
+            WriteColumn(stream, table.CapacityKwh);
             WriteBoolArray(stream, table.Enrolled);
         }
 
@@ -100,11 +100,11 @@ public static class CityFile
             WriteInt32(stream, city.Thermostats.Length);
             foreach (HourlyThermostat profile in city.Thermostats)
             {
-                WriteSingleArray(stream, profile.Weekday);
-                WriteSingleArray(stream, profile.Weekend);
+                WriteColumn(stream, profile.Weekday);
+                WriteColumn(stream, profile.Weekend);
             }
 
-            WriteInt32Array(stream, city.HomeThermostatIndex);
+            WriteColumn(stream, city.HomeThermostatIndex);
         }
     }
 
@@ -142,20 +142,20 @@ public static class CityFile
         int substationCount = ReadCount(stream, "substation count");
         int tableCount = ReadCount(stream, "device table count");
 
-        uint[] homeIds = ReadUInt32Array(stream, homeCount, "home ids");
-        int[] homeTransformerIndex = ReadInt32Array(stream, homeCount, "home transformer index");
-        int[] homeCircuitIndex = ReadInt32Array(stream, homeCount, "home circuit index");
+        uint[] homeIds = ReadColumn<uint>(stream, homeCount, "home ids");
+        int[] homeTransformerIndex = ReadColumn<int>(stream, homeCount, "home transformer index");
+        int[] homeCircuitIndex = ReadColumn<int>(stream, homeCount, "home circuit index");
         int[] transformerCircuitIndex =
-            ReadInt32Array(stream, transformerCount, "transformer circuit index");
+            ReadColumn<int>(stream, transformerCount, "transformer circuit index");
         int[] circuitSubstationIndex =
-            ReadInt32Array(stream, circuitCount, "circuit substation index");
+            ReadColumn<int>(stream, circuitCount, "circuit substation index");
         RegionRange[] circuitRanges = ReadRangeArray(stream, circuitCount, "circuit ranges");
         RegionRange[] transformerRanges =
             ReadRangeArray(stream, transformerCount, "transformer ranges");
         int[] homeArchetypeIndex =
-            ReadInt32Array(stream, homeCount, "home archetype index");
+            ReadColumn<int>(stream, homeCount, "home archetype index");
         int[] homeScheduleIndex =
-            ReadInt32Array(stream, homeCount, "home schedule index");
+            ReadColumn<int>(stream, homeCount, "home schedule index");
 
         DeviceTable[] devices = new DeviceTable[tableCount];
         for (int i = 0; i < tableCount; i++)
@@ -174,11 +174,11 @@ public static class CityFile
 
             devices[i] = new DeviceTable(
                 (DeviceKind)kindValue,
-                ReadUInt32Array(stream, count, $"device table {i} ids"),
-                ReadInt32Array(stream, count, $"device table {i} home indices"),
-                ReadSingleArray(stream, count, $"device table {i} max charge"),
-                ReadSingleArray(stream, count, $"device table {i} max discharge"),
-                ReadDoubleArray(stream, count, $"device table {i} capacity"),
+                ReadColumn<uint>(stream, count, $"device table {i} ids"),
+                ReadColumn<int>(stream, count, $"device table {i} home indices"),
+                ReadColumn<float>(stream, count, $"device table {i} max charge"),
+                ReadColumn<float>(stream, count, $"device table {i} max discharge"),
+                ReadColumn<double>(stream, count, $"device table {i} capacity"),
                 ReadBoolArray(stream, count, $"device table {i} enrolled"));
         }
 
@@ -186,34 +186,7 @@ public static class CityFile
         int[]? homeThermostatIndex = null;
         if (version == CurrentVersion)
         {
-            int count = ReadCount(stream, "thermostat profile count");
-            if (count == 0 || count > homeCount)
-            {
-                throw new CityFileFormatException("The thermostat profile count must be between one and the home count.");
-            }
-
-            const int ValuesPerProfile = 2 * HourlyThermostat.ValuesPerDay;
-            float[] setpoints = ReadSingleArray(stream, checked(count * ValuesPerProfile), "thermostat profiles");
-            profiles = new HourlyThermostat[count];
-            for (int profile = 0; profile < count; profile++)
-            {
-                ReadOnlySpan<float> days = setpoints.AsSpan(profile * ValuesPerProfile, ValuesPerProfile);
-                try
-                {
-                    profiles[profile] = new HourlyThermostat(
-                        days[..HourlyThermostat.ValuesPerDay], days[HourlyThermostat.ValuesPerDay..]);
-                }
-                catch (ArgumentException error)
-                {
-                    throw new CityFileFormatException($"Invalid thermostat profile {profile}.", error);
-                }
-            }
-
-            homeThermostatIndex = ReadInt32Array(stream, homeCount, "home thermostat index");
-            if (homeThermostatIndex.Any(index => (uint)index >= (uint)count))
-            {
-                throw new CityFileFormatException("A home thermostat index is outside the profile table.");
-            }
+            (profiles, homeThermostatIndex) = ReadThermostats(stream, homeCount);
         }
 
         return new City(
@@ -230,6 +203,40 @@ public static class CityFile
             homeScheduleIndex,
             profiles,
             homeThermostatIndex);
+    }
+
+    private static (HourlyThermostat[] Profiles, int[] HomeIndex) ReadThermostats(Stream stream, int homeCount)
+    {
+        int count = ReadCount(stream, "thermostat profile count");
+        if (count == 0 || count > homeCount)
+        {
+            throw new CityFileFormatException("The thermostat profile count must be between one and the home count.");
+        }
+
+        const int ValuesPerProfile = 2 * HourlyThermostat.ValuesPerDay;
+        float[] setpoints = ReadColumn<float>(stream, checked(count * ValuesPerProfile), "thermostat profiles");
+        HourlyThermostat[] profiles = new HourlyThermostat[count];
+        for (int profile = 0; profile < count; profile++)
+        {
+            ReadOnlySpan<float> days = setpoints.AsSpan(profile * ValuesPerProfile, ValuesPerProfile);
+            try
+            {
+                profiles[profile] = new HourlyThermostat(
+                    days[..HourlyThermostat.ValuesPerDay], days[HourlyThermostat.ValuesPerDay..]);
+            }
+            catch (ArgumentException error)
+            {
+                throw new CityFileFormatException($"Invalid thermostat profile {profile}.", error);
+            }
+        }
+
+        int[] homeThermostatIndex = ReadColumn<int>(stream, homeCount, "home thermostat index");
+        if (homeThermostatIndex.Any(index => (uint)index >= (uint)count))
+        {
+            throw new CityFileFormatException("A home thermostat index is outside the profile table.");
+        }
+
+        return (profiles, homeThermostatIndex);
     }
 
     /// <summary>Writes a city to a file, replacing any existing one.</summary>
@@ -305,12 +312,6 @@ public static class CityFile
         stream.Write(buffer);
     }
 
-    private static void WriteUInt32Array(Stream stream, ReadOnlySpan<uint> values) =>
-        WriteColumn(stream, values);
-
-    private static void WriteInt32Array(Stream stream, ReadOnlySpan<int> values) =>
-        WriteColumn(stream, values);
-
     /// <summary>
     /// Writes ranges as two separate int columns rather than as a block of structs.
     /// <para>
@@ -334,12 +335,6 @@ public static class CityFile
         WriteColumn<int>(stream, starts);
         WriteColumn<int>(stream, counts);
     }
-
-    private static void WriteSingleArray(Stream stream, ReadOnlySpan<float> values) =>
-        WriteColumn(stream, values);
-
-    private static void WriteDoubleArray(Stream stream, ReadOnlySpan<double> values) =>
-        WriteColumn(stream, values);
 
     private static void WriteBoolArray(Stream stream, ReadOnlySpan<bool> values)
     {
@@ -389,12 +384,6 @@ public static class CityFile
         return value;
     }
 
-    private static uint[] ReadUInt32Array(Stream stream, int count, string what) =>
-        ReadColumn<uint>(stream, count, what);
-
-    private static int[] ReadInt32Array(Stream stream, int count, string what) =>
-        ReadColumn<int>(stream, count, what);
-
     private static RegionRange[] ReadRangeArray(Stream stream, int count, string what)
     {
         int[] starts = ReadColumn<int>(stream, count, $"{what} starts");
@@ -409,26 +398,13 @@ public static class CityFile
         return values;
     }
 
-    private static float[] ReadSingleArray(Stream stream, int count, string what) =>
-        ReadColumn<float>(stream, count, what);
-
-    private static double[] ReadDoubleArray(Stream stream, int count, string what) =>
-        ReadColumn<double>(stream, count, what);
-
     private static bool[] ReadBoolArray(Stream stream, int count, string what)
     {
-        bool[] values = new bool[count];
-
-        if (count == 0)
-        {
-            return values;
-        }
-
         // One bulk read, then validate. Reading straight into bool[] means a byte other than 0 or 1
         // would land in a bool, which is undefined behaviour territory in .NET, so the bytes are
-        // read into a span view and checked before being accepted.
+        // checked through a span view before being accepted.
+        bool[] values = ReadColumn<bool>(stream, count, what);
         Span<byte> bytes = MemoryMarshal.AsBytes(values.AsSpan());
-        ReadExactly(stream, bytes, what);
 
         for (int i = 0; i < bytes.Length; i++)
         {

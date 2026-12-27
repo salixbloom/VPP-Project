@@ -11,7 +11,7 @@ internal sealed class DeviceEventCalendar
     private readonly SimState _state;
     private readonly RegionPartition _partition;
     private readonly ulong _seed;
-    private readonly int _offset;
+    private readonly int _utcOffsetSeconds;
     private readonly PriorityQueue<int, long>[] _occupancy;
     private readonly bool[] _atHome;
     private readonly long[] _occupancyDeadline;
@@ -34,11 +34,13 @@ internal sealed class DeviceEventCalendar
         _state = state;
         _partition = partition;
         _seed = seed;
-        _offset = offset;
-        _atHome = new bool[state.City.HomeCount];
-        _occupancyDeadline = new long[state.City.HomeCount];
-        _thermal = new ThermalInterval[state.City.HomeCount];
-        _thermalDeadlines = new long[state.City.HomeCount];
+        _utcOffsetSeconds = offset;
+        City city = state.City;
+        int homeCount = city.HomeCount;
+        _atHome = new bool[homeCount];
+        _occupancyDeadline = new long[homeCount];
+        _thermal = new ThermalInterval[homeCount];
+        _thermalDeadlines = new long[homeCount];
         _thermalDecay = new double[HomeArchetype.All.Length];
         for (int index = 0; index < _thermalDecay.Length; index++)
         {
@@ -46,16 +48,16 @@ internal sealed class DeviceEventCalendar
             _thermalDecay[index] = ThermalModel.DecayFactor(archetype.ResistanceCPerKw, archetype.CapacityKwhPerC, 1);
         }
 
-        _chargers = new EvInterval[state.City.Devices.Count][];
-        _batteries = new long[state.City.Devices.Count][];
-        for (int table = 0; table < state.City.Devices.Count; table++)
+        _chargers = new EvInterval[city.Devices.Count][];
+        _batteries = new long[city.Devices.Count][];
+        for (int table = 0; table < city.Devices.Count; table++)
         {
-            DeviceTable devices = state.City.Devices[table];
+            DeviceTable devices = city.Devices[table];
             _chargers[table] = devices.Kind == DeviceKind.EvCharger ? new EvInterval[devices.Count] : [];
             _batteries[table] = devices.Kind == DeviceKind.Battery ? new long[devices.Count] : [];
         }
 
-        _homeRegion = new int[state.City.HomeCount];
+        _homeRegion = new int[homeCount];
         _occupancy = new PriorityQueue<int, long>[partition.RegionCount];
         _occupancyEvaluations = new long[partition.RegionCount];
         _thermalEvaluations = new long[partition.RegionCount];
@@ -110,9 +112,9 @@ internal sealed class DeviceEventCalendar
             queue.Dequeue();
             uint id = _state.City.HomeIds[home];
             OccupancyProfile profile = OccupancyProfile.All[_state.City.HomeScheduleIndex[home]];
-            _atHome[home] = Occupancy.IsHome(_seed, id, profile, now, _offset);
+            _atHome[home] = Occupancy.IsHome(_seed, id, profile, now, _utcOffsetSeconds);
             _occupancyEvaluations[region]++;
-            long next = NextOccupancyChange(_seed, id, profile, now, _offset);
+            long next = NextOccupancyChange(_seed, id, profile, now, _utcOffsetSeconds);
             _occupancyDeadline[home] = next;
             queue.Enqueue(home, next);
         }

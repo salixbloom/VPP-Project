@@ -20,9 +20,14 @@ internal static class EventDelivery
         && entry.TriggerSimTimeSeconds <= long.MaxValue - entry.DurationSeconds;
 
     internal static bool HasOverlap(DispatchScheduleEntry entry, IReadOnlyList<DispatchScheduleEntry> scheduled) =>
-        scheduled.Count(other => other.CircuitId == entry.CircuitId
-            && other.TriggerSimTimeSeconds < entry.TriggerSimTimeSeconds + entry.DurationSeconds
-            && other.TriggerSimTimeSeconds + other.DurationSeconds > entry.TriggerSimTimeSeconds) > 1;
+        scheduled.Count(other => Overlaps(other, entry.CircuitId,
+            entry.TriggerSimTimeSeconds, entry.TriggerSimTimeSeconds + entry.DurationSeconds)) > 1;
+
+    /// <summary>Whether the entry runs on this circuit at any point from start up to, not including, end.</summary>
+    internal static bool Overlaps(DispatchScheduleEntry entry, uint circuitId, long start, long end) =>
+        entry.CircuitId == circuitId
+        && entry.TriggerSimTimeSeconds < end
+        && entry.TriggerSimTimeSeconds + entry.DurationSeconds > start;
 
     internal static EventDeliveryResult Measure(DispatchScheduleEntry entry,
         IReadOnlyList<EventCommitment> commitments, IReadOnlyList<MeterInterval> readings,
@@ -41,9 +46,8 @@ internal static class EventDelivery
             MeterInterval[] baseline = [.. byHome[home.Key].Where(meter =>
                 meter.IntervalDurationSeconds == MeterSeconds && meter.IntervalStartSeconds >= start - BaselineSeconds
                 && meter.IntervalStartSeconds <= start - MeterSeconds
-                && !previousEvents.Any(previous => previous.CircuitId == entry.CircuitId
-                    && previous.TriggerSimTimeSeconds < meter.IntervalStartSeconds + MeterSeconds
-                    && previous.TriggerSimTimeSeconds + previous.DurationSeconds > meter.IntervalStartSeconds))];
+                && !previousEvents.Any(previous => Overlaps(previous, entry.CircuitId,
+                    meter.IntervalStartSeconds, meter.IntervalStartSeconds + MeterSeconds)))];
             MeterInterval[] during = [.. byHome[home.Key].Where(meter =>
                 meter.IntervalDurationSeconds == MeterSeconds && meter.IntervalStartSeconds >= start
                 && meter.IntervalStartSeconds < end).OrderBy(meter => meter.IntervalStartSeconds)];

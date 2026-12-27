@@ -98,5 +98,5 @@ public static class Settlements
     }
 
     private static decimal ParsePrice(string priceUsd) =>
-        decimal.Parse(priceUsd, NumberStyles.Number | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        decimal.Parse(priceUsd, NumberStyles.Number, CultureInfo.InvariantCulture);
 }

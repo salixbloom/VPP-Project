@@ -32,11 +32,11 @@
     }
     else
     {
-        decimal penalties = -Entries.Where(e => e.Service.StartsWith("CapacityPenalty", StringComparison.Ordinal)).Sum(e => e.TotalUsd);
+        decimal penalties = -Entries.Where(IsPenalty).Sum(e => e.TotalUsd);
         decimal net = Entries.Sum(e => e.TotalUsd);
         LedgerEntryDto[] matching = [.. Entries.Where(e => _interval.Length == 0 || e.IntervalStartSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture) == _interval)
             .OrderByDescending(e => e.IntervalStartSeconds).ThenBy(e => e.DeviceId).ThenBy(e => e.Service)];
-        int start = Math.Min(_page * PageSize, Math.Max(0, (matching.Length - 1) / PageSize * PageSize));
+        int start = Paging.StartOf(_page, PageSize, matching.Length);
         <div class="summary-grid">
             <div><span>Revenue</span><strong>$@((net + penalties).ToString("N2"))</strong></div>
             <div><span>Penalties</span><strong>$@penalties.ToString("N2")</strong></div>
@@ -60,8 +60,8 @@
                 @foreach (var group in Entries.Where(e => e.Service != "Access").GroupBy(e => e.IntervalStartSeconds).OrderByDescending(g => g.Key))
                 {
                     <tr><td>@At(group.Key)</td><td>@group.Select(e => e.DeviceId).Distinct().Count()</td>
-                        <td>$@group.Where(e => !e.Service.StartsWith("CapacityPenalty", StringComparison.Ordinal)).Sum(e => e.TotalUsd).ToString("N2")</td>
-                        <td>$@((-group.Where(e => e.Service.StartsWith("CapacityPenalty", StringComparison.Ordinal)).Sum(e => e.TotalUsd)).ToString("N2"))</td>
+                        <td>$@group.Where(e => !IsPenalty(e)).Sum(e => e.TotalUsd).ToString("N2")</td>
+                        <td>$@((-group.Where(IsPenalty).Sum(e => e.TotalUsd)).ToString("N2"))</td>
                         <td>$@group.Sum(e => e.TotalUsd).ToString("N2")</td></tr>
                 }
             </tbody>
@@ -119,6 +119,7 @@
     [CascadingParameter] public SimClock? Clock { get; set; }
     private const int PageSize = 30;
     private string At(long time) => (Clock ?? SimClock.None).At(time);
+    private static bool IsPenalty(LedgerEntryDto entry) => entry.Service.StartsWith("CapacityPenalty", StringComparison.Ordinal);
     private int _page;
     private string _interval = "";
     private void ResetPage() => _page = 0;

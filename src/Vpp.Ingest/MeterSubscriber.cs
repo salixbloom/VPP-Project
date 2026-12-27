@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Contracts;
@@ -7,9 +6,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MQTTnet;
-using MQTTnet.Formatter;
-using MQTTnet.Packets;
-using MQTTnet.Protocol;
 using OpenTelemetry.Context.Propagation;
 using ServiceDefaults;
 using Vpp.Ingest.Pipeline;
@@ -71,62 +67,19 @@ internal sealed partial class MeterSubscriber : BackgroundService
         _progress = progress;
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
         _stoppingToken = stoppingToken;
-        string host = _config["MQTT_BROKER_HOST"] ?? "localhost";
-        int port = int.TryParse(_config["MQTT_BROKER_PORT"], out int p) ? p : 1883;
-
-        var factory = new MqttClientFactory();
-        using IMqttClient client = factory.CreateMqttClient();
-
-        client.ApplicationMessageReceivedAsync += OnMessageAsync;
-        client.DisconnectedAsync += _ =>
-        {
-            _progress?.MetersDisconnected();
-            return Task.CompletedTask;
-        };
-
-        MqttClientOptions options = new MqttClientOptionsBuilder()
-            .WithTcpServer(host, port)
-            .WithClientId($"vpp-ingest-meters-{Environment.ProcessId}")
-            .WithCleanSession()
-            .WithProtocolVersion(MqttProtocolVersion.V500)
-            .Build();
-
-        await MqttConnection.ConnectWithRetryAsync(
-            client, options, host, port, LogConnected, LogBrokerNotReady, stoppingToken)
-            .ConfigureAwait(false);
-
-        MqttClientSubscribeResult subscription = await client.SubscribeAsync(
-            new MqttClientSubscribeOptionsBuilder()
-                .WithTopicFilter(MeterWildcard, MqttQualityOfServiceLevel.AtLeastOnce)
-                .Build(),
-            stoppingToken).ConfigureAwait(false);
-
-        _readiness?.MarkSubscribed(MeterWildcard, client, subscription);
-        LogSubscribed(MeterWildcard);
-
-        try
-        {
-            await Task.Delay(Timeout.InfiniteTimeSpan, stoppingToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // Normal shutdown.
-        }
-
-        if (client.IsConnected)
-        {
-            await client.DisconnectAsync(cancellationToken: CancellationToken.None)
-                .ConfigureAwait(false);
-        }
+        return MqttConnection.RunSubscriptionAsync(
+            _config, $"vpp-ingest-meters-{Environment.ProcessId}", MeterWildcard, OnMessageAsync, _readiness,
+            LogConnected, LogBrokerNotReady, LogSubscribed, stoppingToken,
+            onDisconnected: () => _progress?.MetersDisconnected());
     }
 
     private async Task OnMessageAsync(MqttApplicationMessageReceivedEventArgs args)
     {
         using StageScope handling = HandleStage.Measure();
-        PropagationContext parent = ExtractParent(args.ApplicationMessage);
+        PropagationContext parent = MqttConnection.ExtractParent(args.ApplicationMessage);
         using Activity? activity = Activity.StartActivity(
             "receive meter batch", ActivityKind.Consumer, parent.ActivityContext);
 
@@ -140,10 +93,7 @@ internal sealed partial class MeterSubscriber : BackgroundService
         }
 
         StageScope decoding = DecodeStage.Measure();
-        ReadOnlySequence<byte> sequence = args.ApplicationMessage.Payload;
-        ReadOnlySpan<byte> payload = sequence.IsSingleSegment
-            ? sequence.FirstSpan
-            : BuffersExtensions.ToArray(in sequence);
+        ReadOnlySpan<byte> payload = MqttConnection.PayloadOf(args.ApplicationMessage);
 
         if (!MessageSerializer.TryParse(MeterBatch.Parser, payload, out MeterBatch? batch) || batch is null)
         {
@@ -209,22 +159,6 @@ internal sealed partial class MeterSubscriber : BackgroundService
             default:
                 break;
         }
-    }
-
-    private static PropagationContext ExtractParent(MqttApplicationMessage message)
-    {
-        if (message.UserProperties is not { Count: > 0 } properties)
-        {
-            return default;
-        }
-
-        Dictionary<string, string> carrier = new(properties.Count, StringComparer.Ordinal);
-        foreach (MqttUserProperty property in properties)
-        {
-            carrier[property.Name] = property.ReadValueAsString();
-        }
-
-        return TraceContextCarrier.Extract(carrier);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Connected to broker at {Host}:{Port}")]

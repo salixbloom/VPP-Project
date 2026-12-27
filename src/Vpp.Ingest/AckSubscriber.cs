@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Diagnostics.Metrics;
 using Contracts;
 using Contracts.V1;
@@ -6,8 +5,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MQTTnet;
-using MQTTnet.Formatter;
-using MQTTnet.Protocol;
 using ServiceDefaults;
 using Vpp.Dispatch;
 
@@ -45,51 +42,10 @@ internal sealed partial class AckSubscriber : BackgroundService
         _readiness = readiness;
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        string host = _config["MQTT_BROKER_HOST"] ?? "localhost";
-        int port = int.TryParse(_config["MQTT_BROKER_PORT"], out int p) ? p : 1883;
-
-        var factory = new MqttClientFactory();
-        using IMqttClient client = factory.CreateMqttClient();
-
-        client.ApplicationMessageReceivedAsync += OnMessageAsync;
-
-        MqttClientOptions options = new MqttClientOptionsBuilder()
-            .WithTcpServer(host, port)
-            .WithClientId($"vpp-ingest-acks-{Environment.ProcessId}")
-            .WithCleanSession()
-            .WithProtocolVersion(MqttProtocolVersion.V500)
-            .Build();
-
-        await MqttConnection.ConnectWithRetryAsync(
-            client, options, host, port, LogConnected, LogBrokerNotReady, stoppingToken)
-            .ConfigureAwait(false);
-
-        MqttClientSubscribeResult subscription = await client.SubscribeAsync(
-            new MqttClientSubscribeOptionsBuilder()
-                .WithTopicFilter(AckWildcard, MqttQualityOfServiceLevel.AtLeastOnce)
-                .Build(),
-            stoppingToken).ConfigureAwait(false);
-
-        _readiness?.MarkSubscribed(AckWildcard, client, subscription);
-        LogSubscribed(AckWildcard);
-
-        try
-        {
-            await Task.Delay(Timeout.InfiniteTimeSpan, stoppingToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // Normal shutdown.
-        }
-
-        if (client.IsConnected)
-        {
-            await client.DisconnectAsync(cancellationToken: CancellationToken.None)
-                .ConfigureAwait(false);
-        }
-    }
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        MqttConnection.RunSubscriptionAsync(
+            _config, $"vpp-ingest-acks-{Environment.ProcessId}", AckWildcard, OnMessageAsync, _readiness,
+            LogConnected, LogBrokerNotReady, LogSubscribed, stoppingToken);
 
     private Task OnMessageAsync(MqttApplicationMessageReceivedEventArgs args)
     {
@@ -101,10 +57,7 @@ internal sealed partial class AckSubscriber : BackgroundService
             return Task.CompletedTask;
         }
 
-        ReadOnlySequence<byte> sequence = args.ApplicationMessage.Payload;
-        ReadOnlySpan<byte> payload = sequence.IsSingleSegment
-            ? sequence.FirstSpan
-            : BuffersExtensions.ToArray(in sequence);
+        ReadOnlySpan<byte> payload = MqttConnection.PayloadOf(args.ApplicationMessage);
 
         if (!MessageSerializer.TryParse(DispatchAck.Parser, payload, out DispatchAck? ack) || ack is null)
         {

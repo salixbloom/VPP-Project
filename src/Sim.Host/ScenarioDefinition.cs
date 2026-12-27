@@ -39,17 +39,19 @@ internal sealed record ScenarioDefinition(
     internal GridBroadcasts? BuildGridBroadcasts() =>
         Broadcasts.Length == 0 ? null : new GridBroadcasts(Broadcasts, File.FrequencyGainKw);
 
-    internal ClockState ClockAt(long time) => new()
+    internal ClockState ClockAt(long time) => CreateClock(File.RunId, time, File.Speed);
+
+    internal static ClockState CreateClock(uint runId, long time, double speed) => new()
     {
-        RunId = File.RunId,
+        RunId = runId,
         SimTimeSeconds = time,
-        Mode = File.Speed switch
+        Mode = speed switch
         {
             0 => ClockMode.AsFastAsPossible,
             1 => ClockMode.RealTime,
             _ => ClockMode.Scaled,
         },
-        SpeedMultiplier = File.Speed,
+        SpeedMultiplier = speed,
     };
 
     internal byte[] WorldIdentity() => Hash(writer =>
@@ -128,11 +130,7 @@ internal sealed record ScenarioDefinition(
 
     internal byte[] EventHistory(long time) => Hash(writer =>
     {
-        int commands = Array.FindIndex(Dispatch, command => command.StartTimeSeconds >= time);
-        if (commands < 0)
-        {
-            commands = Dispatch.Length;
-        }
+        int commands = CountBefore(Dispatch, command => command.StartTimeSeconds >= time);
 
         writer.Write(commands);
         for (int index = 0; index < commands; index++)
@@ -140,11 +138,7 @@ internal sealed record ScenarioDefinition(
             DeviceCheckpoint.Write(writer, Dispatch[index]);
         }
 
-        int overrides = Array.FindIndex(Overrides, item => item.AtSeconds >= time);
-        if (overrides < 0)
-        {
-            overrides = Overrides.Length;
-        }
+        int overrides = CountBefore(Overrides, item => item.AtSeconds >= time);
 
         writer.Write(overrides);
         for (int index = 0; index < overrides; index++)
@@ -153,11 +147,7 @@ internal sealed record ScenarioDefinition(
             writer.Write((int)Overrides[index].Kind);
         }
 
-        int broadcasts = Array.FindIndex(Broadcasts, item => item.SimTimeSeconds >= time);
-        if (broadcasts < 0)
-        {
-            broadcasts = Broadcasts.Length;
-        }
+        int broadcasts = CountBefore(Broadcasts, item => item.SimTimeSeconds >= time);
 
         // Only the events applied before this completed boundary constrain a branch.
         if (broadcasts > 0)
@@ -189,6 +179,13 @@ internal sealed record ScenarioDefinition(
             }
         }
     });
+
+    /// <summary>How many items come before the first that <paramref name="atOrAfter"/> matches: all of them if none does.</summary>
+    internal static int CountBefore<T>(T[] ordered, Predicate<T> atOrAfter)
+    {
+        int index = Array.FindIndex(ordered, atOrAfter);
+        return index < 0 ? ordered.Length : index;
+    }
 
     private static byte[] Hash(Action<BinaryWriter> write)
     {

@@ -40,7 +40,7 @@ public static class MarketClearing
             }
 
             if (TryClearingPrice(bid, prices, out decimal clearingPrice)
-                && decimal.Parse(bid.LimitPriceUsd, NumberStyles.Number | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture) <= clearingPrice)
+                && decimal.Parse(bid.LimitPriceUsd, NumberStyles.Number, CultureInfo.InvariantCulture) <= clearingPrice)
             {
                 awards.Add(new Award
                 {

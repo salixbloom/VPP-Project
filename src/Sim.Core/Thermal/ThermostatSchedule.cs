@@ -18,7 +18,7 @@ public readonly record struct SetpointWindow(int StartSecondOfDay, float Heating
 /// night and away periods are the same mechanism. Modelling it that way is what makes
 /// "setback recovery" detectable: the controller sees the setpoint step up when the next window
 /// begins, and that step is precisely the condition backup heat exists for (see
-/// <see cref="HeatPump"/>).
+/// <see cref="HvacEquipment.NeedsBackup"/>).
 /// </para>
 /// <para>
 /// <b>The schedule repeats daily and ignores the day of the week.</b> Weekday/weekend differences

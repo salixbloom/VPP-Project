@@ -49,6 +49,8 @@ internal static class HomeMapProjection
                 ? existing : new PowerMixRow(device.Kind.ToString(), 0, 0, 0, 0);
             DeviceSnapshot? reading = LiveReading(fleet, device.DeviceId, now);
             float? kw = reading?.LastPowerKw;
+            float drawKw = Math.Max(0, kw ?? 0);
+            float supplyKw = Math.Max(0, -(kw ?? 0));
             bool dispatched = reading?.UnderDispatch ?? false;
             bool idle = Math.Abs(kw ?? 0) < IdleKw;
             if (reading is not null && device is { Kind: DeviceKind.Battery, Enrolled: true })
@@ -59,12 +61,12 @@ internal static class HomeMapProjection
 
             kinds[device.Kind] = row with
             {
-                DrawKw = row.DrawKw + Math.Max(0, kw ?? 0),
-                SupplyKw = row.SupplyKw + Math.Max(0, -(kw ?? 0)),
+                DrawKw = row.DrawKw + drawKw,
+                SupplyKw = row.SupplyKw + supplyKw,
                 Devices = row.Devices + 1,
                 Reporting = row.Reporting + (kw.HasValue ? 1 : 0),
-                VppSupplyKw = row.VppSupplyKw + (dispatched ? Math.Max(0, -(kw ?? 0)) : 0),
-                VppDrawKw = row.VppDrawKw + (dispatched ? Math.Max(0, kw ?? 0) : 0),
+                VppSupplyKw = row.VppSupplyKw + (dispatched ? supplyKw : 0),
+                VppDrawKw = row.VppDrawKw + (dispatched ? drawKw : 0),
                 UnderDispatch = row.UnderDispatch + (dispatched && !idle ? 1 : 0),
                 Held = row.Held + (dispatched && idle ? 1 : 0),
                 Enrolled = row.Enrolled + (device.Enrolled ? 1 : 0),

@@ -39,7 +39,7 @@ if (settlementSettings.Enabled)
 {
     string ingestAddress = builder.Configuration["services:vpp-ingest:http:0"]
         ?? throw new InvalidOperationException("Live settlement requires the vpp-ingest service reference.");
-    builder.Services.AddHttpClient("vpp-ingest", client => client.BaseAddress = new Uri(ingestAddress));
+    builder.Services.AddHttpClient(HttpClientNames.Ingest, client => client.BaseAddress = new Uri(ingestAddress));
 }
 
 builder.Services.AddSingleton<LiveCapacitySettlement>();

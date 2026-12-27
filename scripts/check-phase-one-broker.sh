@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-host_path() {
-    if command -v cygpath >/dev/null; then
-        cygpath -am "$1"
-    else
-        realpath "$1"
-    fi
-}
+source "$(dirname -- "${BASH_SOURCE[0]}")/host-path.sh"
 
 case "${1:-}" in
     week) method=Reference_Spokane_heat_dome_week ;;

@@ -21,6 +21,15 @@ internal sealed record DispatchScheduleEntry(
 internal sealed record MarketCallTerms(string Product, ulong BidId, float ForecastKw,
     decimal ClearingPriceUsd, decimal RealTimePriceUsdPerMwh = 0);
 
+/// <summary>The values <see cref="MarketCallTerms.Product"/> takes for a scheduled call.</summary>
+internal static class MarketProducts
+{
+    internal const string UtilityEvent = "UtilityEvent";
+    internal const string DayAheadEnergy = "DayAheadEnergy";
+    internal const string Capacity = "Capacity";
+    internal const string Reserves = "Reserves";
+}
+
 /// <summary>
 /// An ordered set of <see cref="DispatchScheduleEntry"/>, driving <see cref="ClosedLoopDriver"/>.
 /// </summary>
