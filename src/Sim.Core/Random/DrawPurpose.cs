@@ -48,4 +48,7 @@ public enum DrawPurpose
 
     /// <summary>Where the clouds are. The home coordinate carries a cloud column instead (decision 0082).</summary>
     CloudField = 9,
+
+    /// <summary>A water heater's setting, heat loss and starting temperature (decision 0097).</summary>
+    WaterHeater = 10,
 }

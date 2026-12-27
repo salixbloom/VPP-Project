@@ -3,7 +3,13 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Latest handoff — 2026-12-26T19:50Z [TOOL]:** PR #68 (0096, 2.5 kW) is merged (`develop` ef530c0), all checks passed. Test log cleanup is on `feature/quiet-test-logs` in `C:\Code\VPP-Project-worst-case`; the user approved commit, push, PR and squash merge.
+**Latest handoff — 2026-12-27T01:36Z [TOOL]:** PR #69 (quiet test logs) is merged (`develop` 5cc76d5), all checks passed. 0097 is on `feature/varied-water-heaters` in `C:\Code\VPP-Project-worst-case`, uncommitted. Commit, PR and merge not yet approved.
+- [USER] 2026-12-27T01:36Z Water heaters must not run in step: own heat loss, 120 to 140 °F settings, start near 95% of setting. Emergency calls must not pile up penalties when almost all batteries are busy.
+- [CODE] 2026-12-27T01:36Z Heater setting, loss and start come from `DrawPurpose.WaterHeater`. Backup calls promise what batteries accepted. Every device reports on the last tick of a run.
+- [DISCOVERIES] 2026-12-27T01:36Z [TOOL] 15,000-home day: heaters on at once 99% to 19%; homes out 1,338 to 0 with the VPP, 4,140 to 2,167 without; penalties $12,244 to $0; 45 calls, all met.
+- [DISCOVERIES] 2026-12-27T01:58Z [TOOL] Nightly fails (seen 12-20 to 12-26). Likely cause: its solution step runs the browser tests without installing browsers (`ci.yml` does), so the Avista check is skipped. Mutation testing also hits its 3 h limit. Avista check run locally on 0097: 6 of 6, but close: 16,839 kWh a home of 16,869 allowed, June correlation 0.504 of 0.50 needed.
+
+**Earlier handoff — 2026-12-26T19:50Z [TOOL]:** PR #68 (0096, 2.5 kW) is merged (`develop` ef530c0), all checks passed. Test log cleanup is on `feature/quiet-test-logs` in `C:\Code\VPP-Project-worst-case`; the user approved commit, push, PR and squash merge.
 - [USER] 2026-12-26T19:50Z Hide test startup and shutdown noise unless something fails, and tidy the integration tests.
 - [CODE] 2026-12-26T19:50Z `HostLog` holds what the AppHost logs. A failed test shows what came after the stack was healthy; a stack that cannot start shows everything. Shared waits are in `Eventually` (30 s limit), schemas in `IsolatedSchema`.
 - [DISCOVERIES] 2026-12-26T19:50Z [TOOL] The old noise (255 `fail:` entries in the browser and load step of the #68 run on `develop`) was health checks before start and during shutdown, plus Postgres stderr that Aspire logs as errors.

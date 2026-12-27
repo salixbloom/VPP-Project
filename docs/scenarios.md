@@ -35,7 +35,9 @@ has 15,000 homes, and emergency maintenance at a power plant leaves 2.5 kW per h
 up to 28% of their output ([decision 0095](decisions/0095-panel-heat-and-the-worst-case-day.md)). Start it with
 `./scripts/run-dashboard-test.ps1 -Day WorstCase`. The VPP reads
 `scenarios/worst-case-notice.json`, charges its batteries overnight and plans its own calls. Homes lose power if a
-circuit stays over its limit ([decision 0096](decisions/0096-prepare-for-a-tight-day.md)).
+circuit stays over its limit ([decision 0096](decisions/0096-prepare-for-a-tight-day.md)). In every scenario each home
+has its own water heater setting, heat loss and starting temperature
+([decision 0097](decisions/0097-no-two-water-heaters-alike.md)).
 
 Use UTF-8 JSON with the field names shown below. Relative paths are relative to the scenario file.
 This example creates a synthetic city with an enrolled battery at every home.

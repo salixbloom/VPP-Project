@@ -246,7 +246,7 @@ public sealed class ReferenceEngine
                     DeviceKind.Battery => DeviceSpecs.Battery(table, i),
                     DeviceKind.EvCharger => DeviceSpecs.EvCharger(table, i),
                     DeviceKind.SolarPv => DeviceSpecs.SolarPv(table, i),
-                    DeviceKind.WaterHeater => DeviceSpecs.WaterHeater(table, i),
+                    DeviceKind.WaterHeater => DeviceSpecs.WaterHeater(table, i, seed, state.City.HomeIds[table.HomeIndices[i]]),
                     _ => null,
                 };
             }
@@ -321,9 +321,13 @@ public sealed class ReferenceEngine
         // Publish shared inputs before the workers advance any households.
         _stepSeconds = stepSeconds;
         SampleWeather();
-        if (_solarPanelsHeat && _state.SimTimeSeconds == 0)
+        if (_state.SimTimeSeconds == 0)
         {
-            StartPanelsAtOutdoorTemperature();
+            StartTanks();
+            if (_solarPanelsHeat)
+            {
+                StartPanelsAtOutdoorTemperature();
+            }
         }
 
         _hotWaterFactor = MunicipalWater.DrawFactor(_state.OutdoorC, WaterHeaterSpec.Resistance.SetpointC);
@@ -337,6 +341,29 @@ public sealed class ReferenceEngine
         }
 
         _communications?.BeforeStep(_state.SimTimeSeconds, _deviceSpecs);
+    }
+
+    private void StartTanks()
+    {
+        for (int t = 0; t < _state.City.Devices.Count; t++)
+        {
+            DeviceTable table = _state.City.Devices[t];
+            if (table.Kind != DeviceKind.WaterHeater)
+            {
+                continue;
+            }
+
+            float[] tanks = _state.DevicesWritable[t].TemperatureCWritable;
+            for (int i = 0; i < table.Count; i++)
+            {
+                // A temperature that is already set stands.
+                if (tanks[i] <= 0f)
+                {
+                    tanks[i] = DeviceSpecs.StartingTankC(
+                        (WaterHeaterSpec)_deviceSpecs[t][i]!, _seed, _state.City.HomeIds[table.HomeIndices[i]]);
+                }
+            }
+        }
     }
 
     private void StartPanelsAtOutdoorTemperature()
@@ -734,16 +761,8 @@ public sealed class ReferenceEngine
     private float WaterHeaterPowerKw(
         WaterHeaterSpec spec, DeviceState state, int index, double drawKwh)
     {
-
-        // Tank temperature lives in the device state's TemperatureC column. A tank initialised to
-        // zero would read as freezing and fire the element for hours, so an unset tank is treated
-        // as being at setpoint - the same reasoning as SimState seeding indoor temperature.
+        // Tank temperature lives in the device state's TemperatureC column.
         float tankC = state.TemperatureC[index];
-        if (tankC <= 0f)
-        {
-            tankC = spec.SetpointC;
-        }
-
         WaterHeaterResult result = WaterHeater.Step(
             spec,
             tankC,
@@ -1076,11 +1095,6 @@ public sealed class ReferenceEngine
         WaterHeaterSpec spec, DeviceState state, int index, double drawKwh, bool powered)
     {
         float tankC = state.TemperatureC[index];
-        if (tankC <= 0f)
-        {
-            tankC = spec.SetpointC;
-        }
-
         WaterHeaterResult result = WaterHeater.Step(
             spec,
             tankC,

@@ -157,6 +157,44 @@ public sealed class WorstCaseTests
         notice.RootElement.GetProperty("expectedKwPerHome").GetArrayLength().ShouldBe(24);
     }
 
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Every_device_reports_as_the_run_ends_so_a_call_that_ends_with_it_can_be_settled()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            // Regular reports come every 60 seconds, so none falls on second 100.
+            await File.WriteAllTextAsync(path, """
+                {"startUtc":"2021-06-29T19:00:00Z","durationSeconds":100,
+                "syntheticCity":{"homeCount":12,"circuitCount":2,"transformersPerCircuit":2,"homesPerTransformer":3,"adoption":{"battery":1}},
+                "weather":{"outdoorC":20}}
+                """, TestContext.Current.CancellationToken);
+            CityRun run = CityRun.LoadScenario(path, new PublishLag(new FakeTimeProvider()));
+            Dictionary<uint, long> last = [];
+            int beforeTheEnd = 0;
+            while (!run.Finished)
+            {
+                await run.StepAndPublishAsync((_, _) => Task.CompletedTask, (batch, _) =>
+                {
+                    foreach (Contracts.V1.DeviceReading reading in batch.Readings)
+                    {
+                        last[reading.DeviceId] = reading.SimTimeSeconds;
+                    }
+                }, null, TestContext.Current.CancellationToken);
+                beforeTheEnd = run.State.SimTimeSeconds == 99 ? last.Values.Count(time => time == 99) : beforeTheEnd;
+            }
+
+            last.Count.ShouldBe(run.State.City.Devices.Sum(table => table.Count));
+            last.Values.ShouldAllBe(time => time == 100);
+            beforeTheEnd.ShouldBeLessThan(last.Count, "only the end is reported in full");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Theory]
     [InlineData("reference")]
     [InlineData("eventDriven")]

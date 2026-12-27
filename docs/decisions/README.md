@@ -93,6 +93,7 @@ contributor would otherwise have to reverse-engineer from config files.
 | [0094](0094-real-ground.md) | Draw real terrain and plot borders under homes on real plots |
 | [0095](0095-panel-heat-and-the-worst-case-day.md) | Heat solar panels in the sun, and add a worst-case day |
 | [0096](0096-prepare-for-a-tight-day.md) | Prepare for a tight day, pay for batteries properly, and cut power when it is not enough |
+| [0097](0097-no-two-water-heaters-alike.md) | No two water heaters alike, and no promises beyond the batteries |
 
 ## Adding a record
 

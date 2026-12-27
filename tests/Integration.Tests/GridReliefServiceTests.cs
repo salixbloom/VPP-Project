@@ -73,6 +73,33 @@ public sealed class GridReliefServiceTests(MosquittoContainer broker)
         day.Driver.Entries.Count.ShouldBe(1, "a backup call already running is not repeated");
     }
 
+    [Fact]
+    public async Task A_backup_call_promises_only_what_the_batteries_still_have()
+    {
+        await using Day day = await StartAsync(circuit: 43, expected: [1f]);
+
+        // At their reserve they have nothing to give, so there is nothing to promise.
+        day.Report(300, 0.2f, 3f);
+        await day.Relief.CheckAsync(300, day.Token);
+        day.Driver.Entries.ShouldBeEmpty();
+        day.Driver.History.ShouldBeEmpty();
+
+        // Half a percent above it, ten 13.5 kWh batteries hold 0.675 kWh: 2.7 kW for 15 minutes, not the 3.3 asked for.
+        day.Report(600, 0.205f, 3f);
+        await day.Relief.CheckAsync(600, day.Token);
+        DispatchCommand[] called = await day.CommandsAsync(1);
+        double sentKw = called.Sum(command => -command.SetpointKw);
+        sentKw.ShouldBe(2.7, 0.01);
+        DispatchScheduleEntry call = day.Driver.Entries.ShouldHaveSingleItem();
+        ((double)call.TargetKw).ShouldBe(sentKw / 1.1, 0.01);
+        call.Market!.ForecastKw.ShouldBe(call.TargetKw);
+
+        // The last of it is already promised, so the next check has nothing to add.
+        day.Report(900, 0.2f, 3f);
+        await day.Relief.CheckAsync(900, day.Token);
+        day.Driver.Entries.Count.ShouldBe(1);
+    }
+
     private async Task<Day> StartAsync(uint circuit, float[] expected)
     {
         IConfiguration config = new ConfigurationBuilder().AddInMemoryCollection([
