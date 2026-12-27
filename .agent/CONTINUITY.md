@@ -3,7 +3,7 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Latest handoff — 2026-12-27T20:49Z [TOOL]:** The refactor is committed (64a14f0, `feature/refactor-clarity`). The architecture cleanup on top of it is on `feature/architecture-cleanup` in `C:\Code\VPP-Project`, uncommitted. Nothing is pushed; commit, PR and merge of the cleanup not yet approved.
+**Latest handoff — 2026-12-27T21:03Z [TOOL]:** `feature/architecture-cleanup` holds the refactor (64a14f0), the architecture cleanup (3239f50) and `feature/fix-nightly` with its uncommitted 0098 work. The user approved pushing it and one PR into `develop`. Merge not yet approved. `C:\Code\VPP-Project-worst-case` still has its own uncommitted copy of the 0098 work.
 - [USER] 2026-12-27T20:49Z Build all the architecture recommendations, keep the event engine's logic for skipping homes, remove the simulation clock if it has no use.
 - [DECISIONS] 2026-12-27T20:49Z [CODE] 0099: simulation clock removed. 0100: closed-loop orchestrator is now a test harness, eligibility is a folder of `Vpp.Pooling`, `Vpp.Settlement` owns product names and feed records, one exact dependency table in `DependencyRuleTests`. 0098 is taken by `feature/fix-nightly`.
 - [CODE] 2026-12-27T20:49Z Also: `RatedGridRun` gone (`CityRun` does it), `TelemetryPublisher` split into `BrokerConnection` and `StubTelemetry`, typed `DeviceModels`, `VehicleCharging`, `GridRollUp`, `MarketCandidates` required, ingest grouped into Mqtt/Calls/Views/Http. The `SimTimer` bug below is moot. `map.js` shaders wait for `feature/faster-ground`.
@@ -16,6 +16,11 @@ this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 - [DISCOVERIES] 2026-12-27T19:55Z [TOOL] Old and new simulator match byte for byte on both engines (180 homes, full day, 521,044 messages, checkpoints and a restore).
 - [DISCOVERIES] 2026-12-27T19:55Z [CODE] Suspected bugs from reading, none reproduced or fixed: ingest subscribers never reconnect after a broker drop; one occupant opt-out blocks a device until restart (0055 says temporary); a fired one-shot `SimTimer` cannot be re-armed; `coverage.sh` can skip a threshold silently; the main assertion of `The_state_hash_responds_to_the_state` cannot fail.
 - [OUTCOMES] 2026-12-27T19:55Z [TOOL] Release build 0 warnings, format clean, core 1214 passed/1 deliberate skip (same as before), Integration 45/45, EndToEnd 7/7, browser and load 11/11, data checks 15/15.
+
+**Earlier handoff — 2026-12-27T03:17Z [TOOL]:** PR #70 (0097) is merged (`develop` 7e0580a), all checks passed. The nightly fix is on `feature/fix-nightly`; the user asked for the fix and a manual nightly run. Merge not yet approved.
+- [CODE] 2026-12-27T03:17Z Nightly now installs the browser and runs the container suites one after another, as `ci.yml` does. All 10 failures of the 2026-12-26 run were "Executable doesn't exist". Mutation testing (2,390 mutants, over 3 h) is not fixed.
+- [DISCOVERIES] 2026-12-27T19:17Z [TOOL] Nightly run 52049592531 on the branch: full suite (Avista check included) and benchmarks passed; mutation testing cancelled at 3 h. 11 test cases (eight tests) were too slow to time, so Stryker ran them against all 2,510 mutants.
+- [DECISIONS] 2026-12-27T19:17Z [USER] Leave the slow tests out of mutation testing; no second job for them. [CODE] 0098 on `feature/fix-nightly`, uncommitted. Commit, push and merge not yet approved.
 
 **Earlier handoff — 2026-12-27T01:36Z [TOOL]:** PR #69 (quiet test logs) is merged (`develop` 5cc76d5), all checks passed. 0097 is on `feature/varied-water-heaters` in `C:\Code\VPP-Project-worst-case`, uncommitted. Commit, PR and merge not yet approved.
 - [USER] 2026-12-27T01:36Z Water heaters must not run in step: own heat loss, 120 to 140 °F settings, start near 95% of setting. Emergency calls must not pile up penalties when almost all batteries are busy.
