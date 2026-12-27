@@ -1,7 +1,8 @@
 namespace Vpp.Settlement;
 
 /// <summary>
-/// Well-known <see cref="LedgerEntry.Service"/> values. A plain string, not
+/// Well-known <see cref="LedgerEntry.Service"/> values, which are also the product names used in
+/// configuration and in <see cref="MarketCallTerms.Product"/>. A plain string, not
 /// <c>Contracts.V1.MarketProduct</c>, because the ledger also needs to be able to name things
 /// that are not wholesale products at all - mirroring decision 0063's reasoning for
 /// <c>UtilityEventPayment</c> not reusing <c>MarketProduct</c> either.
@@ -13,6 +14,16 @@ public static class LedgerServices
     public const string Capacity = "Capacity";
     public const string CapacityPenalty = "CapacityPenalty";
     public const string Reserves = "Reserves";
+    public const string UtilityEvent = "UtilityEvent";
+
+    /// <summary>The daily fee for access to an enrolled battery (decision 0096).</summary>
+    public const string Access = "Access";
+
+    /// <summary>A call made because a circuit nears its limit (decision 0096).</summary>
+    public const string Emergency = "Emergency";
+
+    /// <summary>Whether the product is sold in whole clock hours.</summary>
+    public static bool IsHourly(string product) => product is DayAheadEnergy or Reserves;
 }
 
 /// <summary>

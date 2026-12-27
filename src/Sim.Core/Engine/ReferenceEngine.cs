@@ -8,18 +8,32 @@ using Sim.Core.Thermal;
 namespace Sim.Core.Engine;
 
 /// <summary>
-/// The brute-force reference engine (<c>PLAN.md</c> 1.2). Steps every home every second, in a fixed
-/// order, with no event queue and no cleverness.
+/// The reference engine (<c>PLAN.md</c> 1.2). Steps every home every second, in a fixed order, as
+/// plain loops over ranges: its job is to be <b>obviously correct rather than fast</b>.
 /// <para>
-/// Its job is to be <b>obviously correct rather than fast</b>. 1.14 builds an event-driven engine
-/// and must be proven equivalent to this one, which only works if this one is simple enough to
-/// trust by reading. So every step is a plain loop over a range.
+/// <see cref="EventDrivenEngine"/> drives this same kernel. It attaches a
+/// <see cref="DeviceEventCalendar"/>, which reuses control decisions until their deadlines, and it
+/// skips homes where nothing changes. So the equivalence tests between the two engines check that
+/// caching and skipping, and cannot find a mistake in the physics both share. The analytical,
+/// property and conservation tests check the physics.
 /// </para>
 /// <para>
-/// <b>The step order is fixed and is a decision, not an implementation detail</b> - see record 0039
-/// and <see cref="StepOrder"/>. Reordering changes results: a controller that chooses power before
-/// weather is sampled sees last tick's weather, and dispatch applied before local control would be
-/// overwritten by it.
+/// <b>The step order is fixed and is a decision, not an implementation detail</b> (record 0039):
+/// </para>
+/// <list type="number">
+/// <item>Sample weather.</item>
+/// <item>Occupant events.</item>
+/// <item>Local controllers choose device power.</item>
+/// <item>Apply VPP dispatch overrides, then power cuts.</item>
+/// <item>Integrate physics.</item>
+/// <item>Compute home net load.</item>
+/// <item>Aggregate to transformer, circuit and substation.</item>
+/// <item>Grid checks.</item>
+/// <item>The host decides what to publish.</item>
+/// </list>
+/// <para>
+/// Reordering changes results: a controller that chooses power before weather is sampled sees last
+/// tick's weather, and dispatch applied before local control would be overwritten by it.
 /// </para>
 /// </summary>
 public sealed class ReferenceEngine
@@ -55,18 +69,7 @@ public sealed class ReferenceEngine
     private readonly int _thermostatWeekOffsetSeconds;
     private int _thermostatHourOfWeek;
 
-    /// <summary>
-    /// Per-device model parameters, built once at construction and indexed
-    /// <c>[table][deviceIndex]</c>.
-    /// <para>
-    /// <b>Built once because the specs are immutable and rebuilding them per step allocated.</b>
-    /// <c>BatterySpec</c> and friends are records - reference types - so every <c>with</c>
-    /// expression in <see cref="DeviceSpecs"/> is a heap allocation. Calling them inside the step
-    /// loop cost kilobytes per step and broke 1.2's zero-allocation property; the nameplates they
-    /// are derived from never change, so there was never a reason to recompute them.
-    /// </para>
-    /// </summary>
-    private readonly object?[][] _deviceSpecs;
+    private readonly DeviceModels _models;
 
     /// <summary>
     /// Per-home occupant-derived inputs for the current step, computed in step 2 and read by steps
@@ -87,6 +90,12 @@ public sealed class ReferenceEngine
     /// </summary>
     private readonly float[] _internalGainKw;
     private readonly double[] _hotWaterDrawKwh;
+
+    /// <summary>
+    /// Each home's load without its battery, scratch space for <see cref="ChooseBatteryPower"/>.
+    /// Regions use only their own home range, as with <see cref="_internalGainKw"/>.
+    /// </summary>
+    private readonly float[] _netBeforeBatteryKw;
 
     /// <summary>
     /// Which homes actually have a hot-water tank, precomputed from the city's device tables.
@@ -208,6 +217,7 @@ public sealed class ReferenceEngine
 
         _internalGainKw = new float[homeCount];
         _hotWaterDrawKwh = new double[homeCount];
+        _netBeforeBatteryKw = new float[homeCount];
         _hasWaterHeater = new bool[homeCount];
 
         _hasLighting = new bool[homeCount];
@@ -234,27 +244,7 @@ public sealed class ReferenceEngine
             }
         }
 
-        // Device model parameters, derived from immutable nameplates, so once is enough.
-        _deviceSpecs = new object?[city.Devices.Count][];
-        for (int t = 0; t < city.Devices.Count; t++)
-        {
-            DeviceTable table = city.Devices[t];
-            object?[] specs = new object?[table.Count];
-
-            for (int i = 0; i < table.Count; i++)
-            {
-                specs[i] = table.Kind switch
-                {
-                    DeviceKind.Battery => DeviceSpecs.Battery(table, i),
-                    DeviceKind.EvCharger => DeviceSpecs.EvCharger(table, i),
-                    DeviceKind.SolarPv => DeviceSpecs.SolarPv(table, i),
-                    DeviceKind.WaterHeater => DeviceSpecs.WaterHeater(table, i, seed, city.HomeIds[table.HomeIndices[i]]),
-                    _ => null,
-                };
-            }
-
-            _deviceSpecs[t] = specs;
-        }
+        _models = new DeviceModels(city, seed);
 
         // The delegate is created ONCE, here, not per tick. A lambda written inline at the
         // Parallel.For call site would allocate a closure every step, which is exactly what
@@ -294,14 +284,8 @@ public sealed class ReferenceEngine
         // transformer slots, so there are no locks and no false sharing (decision 0006).
         ForEachRegion(_stepRegion);
 
-        // Step 7 continues: circuits and substations are rolled up SERIALLY, in index order.
-        //
-        // This is the single most important line in the file for determinism. Floating-point
-        // addition is not associative, so summing the same values in a different order gives a
-        // different result - and the order workers finish in is not reproducible. Doing the
-        // cross-region roll-up here, in a fixed order, is what makes the totals identical at any
-        // thread count and under any partition. Accumulating circuit totals inside the parallel
-        // phase would be faster and would quietly break both properties 1.2 asks for.
+        // Step 7 continues: circuits and substations are rolled up SERIALLY, in index order, so the
+        // totals are identical at any thread count. See GridRollUp.
         CompleteStep(endSeconds);
     }
 
@@ -349,7 +333,7 @@ public sealed class ReferenceEngine
             _thermostatHourOfWeek = (int)((secondOfWeek + WeekSeconds) % WeekSeconds) / 3600;
         }
 
-        _communications?.BeforeStep(_state.SimTimeSeconds, _deviceSpecs);
+        _communications?.BeforeStep(_state.SimTimeSeconds, _models.Batteries);
     }
 
     private void StartTanks()
@@ -369,7 +353,7 @@ public sealed class ReferenceEngine
                 if (tanks[i] <= 0f)
                 {
                     tanks[i] = DeviceSpecs.StartingTankC(
-                        (WaterHeaterSpec)_deviceSpecs[t][i]!, _seed, _state.City.HomeIds[table.HomeIndices[i]]);
+                        _models.WaterHeaters[t][i], _seed, _state.City.HomeIds[table.HomeIndices[i]]);
                 }
             }
         }
@@ -395,7 +379,7 @@ public sealed class ReferenceEngine
 
     internal void CompleteStep(long endSeconds)
     {
-        RollUpCircuitsAndSubstations();
+        GridRollUp.RollUpCircuitsAndSubstations(_state);
 
         // Step 8.
         _gridObserver?.Observe(endSeconds, _stepSeconds, _state.TransformerNetKw,
@@ -428,7 +412,7 @@ public sealed class ReferenceEngine
     {
         _deviceCalendar?.RefreshOccupants(region);
         AdvanceHomes(_partition.HomeRanges[region]);
-        AggregateTransformers(_partition.TransformerRanges[region]);
+        GridRollUp.AggregateTransformers(_state, _partition.TransformerRanges[region]);
     }
 
     internal DeviceEventCalendar ScheduleDeviceControls() =>
@@ -553,17 +537,17 @@ public sealed class ReferenceEngine
                         simTime,
                         _internalGainKw[home]),
                     DeviceKind.SolarPv => SolarPv.Output(
-                        (SolarPvSpec)_deviceSpecs[t][i]!,
+                        _models.SolarArrays[t][i],
                         SunlightAt(home),
                         panelC: _solarPanelsHeat ? states[t].TemperatureC[i] : SolarPanelHeat.RatedAtC).PowerKw,
                     DeviceKind.WaterHeater => WaterHeaterPowerKw(
-                        (WaterHeaterSpec)_deviceSpecs[t][i]!,
+                        _models.WaterHeaters[t][i],
                         states[t],
                         i,
                         _hotWaterDrawKwh[home]),
 
                     DeviceKind.EvCharger => ScheduledEvChargerPowerKw(t, i, home,
-                        (EvChargerSpec)_deviceSpecs[t][i]!,
+                        _models.EvChargers[t][i],
                         states[t], homeIds[home], scheduleIndex[home], simTime),
 
                     // Unspecified is not a real device.
@@ -666,86 +650,15 @@ public sealed class ReferenceEngine
             return cachedPower;
         }
 
-        float power = EvChargerPowerKw(spec, state, row, id, scheduleIndex, now);
-        _deviceCalendar?.RememberEv(home, table, row, spec, power, state.RemainingNeedKwh[row]);
-        return power;
-    }
-
-    /// <summary>
-    /// An EV charger's draw this step, from its vehicle's session.
-    /// <para>
-    /// The session is derived rather than stored: the vehicle is plugged in from the household's
-    /// return until its next departure, and the need is a day's driving. The one piece of state is
-    /// the remaining need, which is reset on the step the vehicle arrives and counted down as it
-    /// charges - the arrival is detected by the return time falling inside this step rather than by
-    /// comparing against a previous occupancy flag, so it stays a function of sim time.
-    /// </para>
-    /// </summary>
-    /// <param name="spec">The charger's nameplate parameters.</param>
-    /// <param name="state">The charger table's per-tick state.</param>
-    /// <param name="index">Row within the table.</param>
-    /// <param name="homeId">The home's external id.</param>
-    /// <param name="scheduleIndex">Index into <see cref="OccupancyProfile.All"/>.</param>
-    /// <param name="simTime">Sim time at the start of the step.</param>
-    /// <returns>Metered draw, kW.</returns>
-    private float EvChargerPowerKw(
-        EvChargerSpec spec, DeviceState state, int index, uint homeId, int scheduleIndex, long simTime)
-    {
-        OccupancyProfile profile = OccupancyProfile.All[scheduleIndex];
-
-        long day = Occupancy.LocalDay(simTime, _utcOffsetSeconds);
-        if (!profile.AwayDuringDay)
+        VehicleChargingStep charging = VehicleCharging.Step(spec, OccupancyProfile.All[scheduleIndex],
+            state.RemainingNeedKwh[row], _seed, id, now, _utcOffsetSeconds, _stepSeconds);
+        if (charging.ResetNeedKwh is double need)
         {
-            return 0f;
+            state.RemainingNeedKwhWritable[row] = need;
         }
 
-        if (Occupancy.IsOnVacation(_seed, homeId, profile, day))
-        {
-            // The car is away with the household.
-            return 0f;
-        }
-
-        long dayStart = (day * Occupancy.SecondsPerDay) - _utcOffsetSeconds;
-        long departure = dayStart + Occupancy.DepartureSecond(_seed, homeId, profile, day);
-        long arrival;
-        if (simTime < departure)
-        {
-            if (state.RemainingNeedKwh[index] <= 0.0 ||
-                Occupancy.IsOnVacation(_seed, homeId, profile, day - 1))
-            {
-                return 0f;
-            }
-
-            arrival = dayStart - Occupancy.SecondsPerDay +
-                Occupancy.ReturnSecond(_seed, homeId, profile, day - 1);
-        }
-        else
-        {
-            arrival = dayStart + Occupancy.ReturnSecond(_seed, homeId, profile, day);
-            if (arrival >= simTime + _stepSeconds)
-            {
-                return 0f;
-            }
-
-            long nextDayStart = dayStart + Occupancy.SecondsPerDay;
-            departure = Occupancy.IsOnVacation(_seed, homeId, profile, day + 1)
-                ? nextDayStart
-                : nextDayStart + Occupancy.DepartureSecond(_seed, homeId, profile, day + 1);
-        }
-
-        // An arrival opens a new session. Charging itself is applied in step 5 using final power.
-        if (arrival >= simTime)
-        {
-            state.RemainingNeedKwhWritable[index] = profile.DailyDrivingKwh;
-        }
-
-        long activeStart = Math.Max(simTime, arrival);
-        long activeSeconds = Math.Min(simTime + _stepSeconds, departure) - activeStart;
-        EvSession session = new(arrival, departure, profile.DailyDrivingKwh);
-        EvChargeResult result = EvCharger.Step(
-            spec, session, state.RemainingNeedKwh[index], activeStart, activeSeconds);
-
-        return (float)((double)result.PowerKw * activeSeconds / _stepSeconds);
+        _deviceCalendar?.RememberEv(home, table, row, spec, charging.PowerKw, state.RemainingNeedKwh[row]);
+        return charging.PowerKw;
     }
 
     /// <summary>
@@ -800,10 +713,7 @@ public sealed class ReferenceEngine
         // The home's load excluding the battery, which is what self-consumption is defined
         // against. Summed here rather than reusing step 6's result, because step 6 has not run yet
         // and running it twice would be the only alternative.
-        Span<float> netBeforeBattery = homes.Count <= 1024
-            ? stackalloc float[homes.Count]
-            : new float[homes.Count];
-
+        Span<float> netBeforeBattery = _netBeforeBatteryKw.AsSpan(homes.Start, homes.Count);
         netBeforeBattery.Clear();
 
         for (int t = 0; t < tables.Count; t++)
@@ -833,7 +743,7 @@ public sealed class ReferenceEngine
         {
             int home = batteryHomes[i];
 
-            BatterySpec spec = (BatterySpec)_deviceSpecs[batteryTable][i]!;
+            BatterySpec spec = _models.Batteries[batteryTable][i];
             double storedKwh = charge[i] * spec.CapacityKwh;
 
             float request = Devices.Battery.Request(spec, storedKwh, BatteryMode.SelfConsumption,
@@ -990,11 +900,11 @@ public sealed class ReferenceEngine
                 switch (table.Kind)
                 {
                     case DeviceKind.Battery:
-                        IntegrateBattery((BatterySpec)_deviceSpecs[t][i]!, state, t, i);
+                        IntegrateBattery(_models.Batteries[t][i], state, t, i);
                         break;
                     case DeviceKind.WaterHeater:
                         IntegrateWaterHeater(
-                            (WaterHeaterSpec)_deviceSpecs[t][i]!,
+                            _models.WaterHeaters[t][i],
                             state,
                             i,
                             _hotWaterDrawKwh[home],
@@ -1005,7 +915,7 @@ public sealed class ReferenceEngine
                             state.TemperatureC[i], _state.OutdoorC, SunlightAt(home), _stepSeconds);
                         break;
                     case DeviceKind.EvCharger:
-                        IntegrateEvCharger((EvChargerSpec)_deviceSpecs[t][i]!, state, i);
+                        IntegrateEvCharger(_models.EvChargers[t][i], state, i);
                         break;
                 }
             }
@@ -1109,62 +1019,6 @@ public sealed class ReferenceEngine
         }
     }
 
-    /// <summary>
-    /// Step 7, first half. Each transformer total is the sum of its homes.
-    /// <para>
-    /// Accumulated in <see cref="double"/> per decision 0007. Summed over the transformer's own
-    /// contiguous home range, in index order, so the result does not depend on the partition.
-    /// </para>
-    /// </summary>
-    internal void AggregateTransformers(RegionRange transformers)
-    {
-        double[] transformerNetKw = _state.TransformerNetKwWritable;
-        ReadOnlySpan<float> homeNetKw = _state.HomeNetKw;
-        ReadOnlySpan<RegionRange> homeRanges = _state.City.TransformerRanges;
-
-        for (int t = transformers.Start; t < transformers.End; t++)
-        {
-            RegionRange range = homeRanges[t];
-            double total = 0.0;
-
-            for (int home = range.Start; home < range.End; home++)
-            {
-                total += homeNetKw[home];
-            }
-
-            transformerNetKw[t] = total;
-        }
-    }
-
-    /// <summary>
-    /// Step 7, second half. <b>Deliberately serial</b> - see the comment at the
-    /// call site. Circuits are the sum of their transformers and substations the sum of their
-    /// circuits, both walked in index order.
-    /// </summary>
-    private void RollUpCircuitsAndSubstations()
-    {
-        City city = _state.City;
-        double[] circuitNetKw = _state.CircuitNetKwWritable;
-        double[] substationNetKw = _state.SubstationNetKwWritable;
-        ReadOnlySpan<double> transformerNetKw = _state.TransformerNetKw;
-
-        Array.Clear(circuitNetKw);
-        Array.Clear(substationNetKw);
-
-        // Transformer index order, not circuit order: this walks transformers once and adds each
-        // into its circuit, so the addition order per circuit is the transformer numbering - fixed,
-        // and independent of how many regions there were.
-        for (int t = 0; t < transformerNetKw.Length; t++)
-        {
-            circuitNetKw[city.TransformerCircuitIndex[t]] += transformerNetKw[t];
-        }
-
-        for (int c = 0; c < circuitNetKw.Length; c++)
-        {
-            substationNetKw[city.CircuitSubstationIndex[c]] += circuitNetKw[c];
-        }
-    }
-
     private static int LowerBound(ReadOnlySpan<int> homeIndices, int start)
     {
         int lower = 0;
@@ -1184,44 +1038,4 @@ public sealed class ReferenceEngine
 
         return lower;
     }
-}
-
-/// <summary>
-/// The fixed step order from <c>PLAN.md</c> 1.2, named so that tests and documentation can refer to
-/// positions rather than repeating the list. Record 0039 explains why the order is what it is.
-/// </summary>
-public enum StepOrder
-{
-    /// <summary>
-    /// Not a step. Present because CA1008 requires a zero value, and because a default-initialised
-    /// <see cref="StepOrder"/> field meaning "step 1" would be a trap.
-    /// </summary>
-    None = 0,
-
-    /// <summary>Sample weather. <c>PLAN.md</c> 1.8.</summary>
-    SampleWeather = 1,
-
-    /// <summary>Occupant events. <c>PLAN.md</c> 1.6.</summary>
-    OccupantEvents = 2,
-
-    /// <summary>Local controllers choose device power. <c>PLAN.md</c> 1.3, 1.4.</summary>
-    LocalControl = 3,
-
-    /// <summary>Apply VPP dispatch overrides. Phase 3.</summary>
-    DispatchOverrides = 4,
-
-    /// <summary>Integrate physics. <c>PLAN.md</c> 1.3, 1.4.</summary>
-    IntegratePhysics = 5,
-
-    /// <summary>Compute home net load.</summary>
-    HomeNetLoad = 6,
-
-    /// <summary>Aggregate to transformer, circuit, substation.</summary>
-    Aggregate = 7,
-
-    /// <summary>Grid checks. <c>PLAN.md</c> 1.9.</summary>
-    GridChecks = 8,
-
-    /// <summary>Publisher decides what to report. <c>PLAN.md</c> 1.11.</summary>
-    Publish = 9,
 }

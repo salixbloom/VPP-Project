@@ -1,6 +1,6 @@
 # 0057. Pooling: per-circuit grouping, and what "respecting circuit limits" can mean at all
 
-Status: Accepted
+Status: Accepted. Eligibility now lives in this project ([0100](0100-projects-hold-what-runs.md))
 Date: 2026-12-19
 
 ## Context

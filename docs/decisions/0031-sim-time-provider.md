@@ -1,6 +1,6 @@
 # 0031. Sim time: a message-following provider, a wall-clock driver
 
-- **Status:** Accepted
+- **Status:** Superseded by [0099](0099-no-simulation-clock.md)
 - **Date:** 2026-12-09
 
 ## Context

@@ -45,16 +45,6 @@
         "resolved": "5.0.2",
         "contentHash": "CJoisq+jUWxiApcGww/SPVVvjnfEqY6M3VPeIrQWWHfd8LDPHsW/OiP+XvdVSzkIK1QLxPlSA7o9uhKXXzzGiw=="
       },
-      "Microsoft.AspNetCore.SignalR.Client": {
-        "type": "Direct",
-        "requested": "[11.0.1, )",
-        "resolved": "11.0.1",
-        "contentHash": "bLu97fW66E8IFmSliuOB8vxlkvP9J71gC1PohgITDJB9cu3BdFKA6vd7CAHisnAquHs9tja+6F2c6wLcZK4UxA==",
-        "dependencies": {
-          "Microsoft.AspNetCore.Http.Connections.Client": "11.0.1",
-          "Microsoft.AspNetCore.SignalR.Client.Core": "11.0.1"
-        }
-      },
       "Microsoft.Extensions.TimeProvider.Testing": {
         "type": "Direct",
         "requested": "[11.1.0, )",
@@ -329,57 +319,6 @@
         "resolved": "2.23.0",
         "contentHash": "nWArUZTdU7iqZLycLKWe0TDms48KKGE6pONH2terYNa8REXiqixrMOkf1sk5DHGMaUTqONU2YkS4SAXBhLStgw=="
       },
-      "Microsoft.AspNetCore.Connections.Abstractions": {
-        "type": "Transitive",
-        "resolved": "11.0.1",
-        "contentHash": "qxVd7gWDghGvppa7AmseuWZ5ezx/wEMnGAeSDMbWVxtAnFSvaQEKrNSi0CVn8Sh8+JU5bpNZY2ScBsfuS3AbuQ==",
-        "dependencies": {
-          "Microsoft.Extensions.Features": "11.0.1"
-        }
-      },
-      "Microsoft.AspNetCore.Http.Connections.Client": {
-        "type": "Transitive",
-        "resolved": "11.0.1",
-        "contentHash": "2q/j+99/wqAp6m41sz+VscdoldZZ5TAEBUG6VTFn38yC2bLOhW5Tle9qmNgM2pXuaDGw7OAgcfD4M9Vao7S6Yw==",
-        "dependencies": {
-          "Microsoft.AspNetCore.Http.Connections.Common": "11.0.1"
-        }
-      },
-      "Microsoft.AspNetCore.Http.Connections.Common": {
-        "type": "Transitive",
-        "resolved": "11.0.1",
-        "contentHash": "zMQzvKazsoLhlSGQ0mc/nZ42mtufT9RYddQauBtwCLzr5s4ROcO2KXzmwYBy2EpjuooharkgL+iSJOGNyW9mQA==",
-        "dependencies": {
-          "Microsoft.AspNetCore.Connections.Abstractions": "11.0.1"
-        }
-      },
-      "Microsoft.AspNetCore.SignalR.Client.Core": {
-        "type": "Transitive",
-        "resolved": "11.0.1",
-        "contentHash": "9yyRuyirN0jm9zt84I4k9K6QImS4TFYHWCCQZ7b12NygvaggwGWRbH0WiqPmKvvzF+BC/i2ADcnY0Tjs9V+1kg==",
-        "dependencies": {
-          "Microsoft.AspNetCore.SignalR.Common": "11.0.1",
-          "Microsoft.AspNetCore.SignalR.Protocols.Json": "11.0.1",
-          "Microsoft.Extensions.DependencyInjection": "11.0.1",
-          "Microsoft.Extensions.Logging": "11.0.1"
-        }
-      },
-      "Microsoft.AspNetCore.SignalR.Common": {
-        "type": "Transitive",
-        "resolved": "11.0.1",
-        "contentHash": "PGrh9ZAjIomyeaQLT+cl2oIjqGI5bOta/vwERKX87NgkF9wbvfFFSLXPG9fYGSgQNyviYk8NannI3f2WUO9ZCA==",
-        "dependencies": {
-          "Microsoft.AspNetCore.Connections.Abstractions": "11.0.1"
-        }
-      },
-      "Microsoft.AspNetCore.SignalR.Protocols.Json": {
-        "type": "Transitive",
-        "resolved": "11.0.1",
-        "contentHash": "dfXoK9s2PaovLhQ3rGUiDObgsP8bD4yNJ+3cCIklsLkScSagcPOWnl1LSvO3QjinSgC9MF4K1wmbdMnfuj9Fzg==",
-        "dependencies": {
-          "Microsoft.AspNetCore.SignalR.Common": "11.0.1"
-        }
-      },
       "Microsoft.Bcl.AsyncInterfaces": {
         "type": "Transitive",
         "resolved": "6.0.0",
@@ -491,11 +430,6 @@
         "type": "Transitive",
         "resolved": "11.0.1",
         "contentHash": "8/FN4Cz8PzxNO8CrRuaVS+W8lsJGjJxx8nI2cRXuyXH4TURy415I9p3QKhm7KLnkS7HH1OV8NvVl/8IBAWE+5A=="
-      },
-      "Microsoft.Extensions.Features": {
-        "type": "Transitive",
-        "resolved": "11.0.1",
-        "contentHash": "N7BkRa8oNgFeRekKcVBodEhbO9K/9gjYYA3WOm5ZVnhNXBYpgbLWX0K3hlEJFe3OkRqt5SDBrkmXhBBopKpanw=="
       },
       "Microsoft.Extensions.FileProviders.Physical": {
         "type": "Transitive",
@@ -948,8 +882,7 @@
         "dependencies": {
           "Contracts": "[1.0.0, )",
           "Npgsql": "[11.0.0, )",
-          "ServiceDefaults": "[1.0.0, )",
-          "Vpp.Settlement": "[1.0.0, )"
+          "ServiceDefaults": "[1.0.0, )"
         }
       },
       "endtoend.tests": {
@@ -973,6 +906,7 @@
           "Npgsql": "[11.0.0, )",
           "ServiceDefaults": "[1.0.0, )",
           "Vpp.Bidding": "[1.0.0, )",
+          "Vpp.Market": "[1.0.0, )",
           "Vpp.Settlement": "[1.0.0, )"
         }
       },
@@ -1022,7 +956,6 @@
       "tests.shared": {
         "type": "Project",
         "dependencies": {
-          "Contracts": "[1.0.0, )",
           "CsCheck": "[5.0.2, )",
           "Microsoft.Extensions.TimeProvider.Testing": "[11.1.0, )",
           "Shouldly": "[4.3.0, )",
@@ -1044,14 +977,6 @@
           "Vpp.Fleet": "[1.0.0, )"
         }
       },
-      "vpp.eligibility": {
-        "type": "Project",
-        "dependencies": {
-          "Contracts": "[1.0.0, )",
-          "Vpp.Fleet": "[1.0.0, )",
-          "Vpp.Rules": "[1.0.0, )"
-        }
-      },
       "vpp.fleet": {
         "type": "Project",
         "dependencies": {
@@ -1069,7 +994,6 @@
           "Npgsql": "[11.0.0, )",
           "ServiceDefaults": "[1.0.0, )",
           "Vpp.Dispatch": "[1.0.0, )",
-          "Vpp.Eligibility": "[1.0.0, )",
           "Vpp.Fleet": "[1.0.0, )",
           "Vpp.Forecast": "[1.0.0, )",
           "Vpp.Pooling": "[1.0.0, )",
@@ -1084,7 +1008,6 @@
         "type": "Project",
         "dependencies": {
           "Contracts": "[1.0.0, )",
-          "Vpp.Eligibility": "[1.0.0, )",
           "Vpp.Fleet": "[1.0.0, )",
           "Vpp.Rules": "[1.0.0, )"
         }

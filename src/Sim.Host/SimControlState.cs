@@ -14,6 +14,9 @@ internal sealed class SimControlState
     private const double MinSpeedMultiplier = 0.1;
     private const double MaxSpeedMultiplier = 100.0;
 
+    /// <summary>How long a paused publish loop waits before it checks again.</summary>
+    internal static readonly TimeSpan PausePoll = TimeSpan.FromMilliseconds(200);
+
     private volatile bool _paused;
     private volatile bool _commsOutage;
     private double _speedMultiplier = 1.0;

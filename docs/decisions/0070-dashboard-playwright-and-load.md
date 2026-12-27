@@ -94,3 +94,5 @@ against.
 - `Dashboard.E2E.Tests`'s sequential-by-design collections make it slower to run as a whole than it
   would be with parallelism - accepted deliberately, the same trade `ci.yml` already makes for
   EndToEnd vs. Integration.
+
+**Update 2026-12-27:** the `HubConnection` load test and its SignalR client package are gone. `DispatchLoadTests` makes the same ingest comparison with five real dashboard pages.

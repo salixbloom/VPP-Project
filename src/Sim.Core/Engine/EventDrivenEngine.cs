@@ -176,7 +176,7 @@ public sealed class EventDrivenEngine
 
             if (now >= _nextRebase)
             {
-                _kernel.AggregateTransformers(new RegionRange(0, State.City.TransformerCount));
+                GridRollUp.AggregateTransformers(State, new RegionRange(0, State.City.TransformerCount));
                 _nextRebase = DeviceDeadlines.At(now, RebaseIntervalSeconds);
             }
 

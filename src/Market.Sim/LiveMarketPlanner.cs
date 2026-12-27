@@ -19,21 +19,21 @@ internal sealed record LiveMarketSettings(string Product, uint DurationSeconds, 
     internal static LiveMarketSettings Read(IConfiguration config, CapacitySettlementSettings capacity)
     {
         string product = config["LIVE_MARKET_PRODUCT"] ?? "";
-        uint duration = LiveProducts.IsHourly(product) ? 3600u : config.GetValue("MARKET_DURATION_SECONDS", 600u);
+        uint duration = LedgerServices.IsHourly(product) ? 3600u : config.GetValue("MARKET_DURATION_SECONDS", 600u);
         decimal price = product switch
         {
-            LiveProducts.DayAheadEnergy => config.GetValue("MARKET_ENERGY_PRICE", 80m),
-            LiveProducts.Reserves => config.GetValue("MARKET_RESERVES_PRICE", 20m),
-            LiveProducts.UtilityEvent => config.GetValue("UTILITY_EVENT_RATE", 0.5m),
+            LedgerServices.DayAheadEnergy => config.GetValue("MARKET_ENERGY_PRICE", 80m),
+            LedgerServices.Reserves => config.GetValue("MARKET_RESERVES_PRICE", 20m),
+            LedgerServices.UtilityEvent => config.GetValue("UTILITY_EVENT_RATE", 0.5m),
             _ => capacity.PriceUsdPerMwDay,
         };
         LiveMarketSettings settings = new(product, duration, config.GetValue("MARKET_LIMIT_KW", 200f),
             config.GetValue("MARKET_MAX_CALLS", 2), config.GetValue("MARKET_SAFETY_MARGIN", 0.15f),
             price, config.GetValue("MARKET_REALTIME_PRICE", 100m), config.GetValue("UTILITY_PEAK_KW", 50d));
-        if (product is not ("" or LiveProducts.Capacity or LiveProducts.DayAheadEnergy or LiveProducts.Reserves or LiveProducts.UtilityEvent)
+        if (product is not ("" or LedgerServices.Capacity or LedgerServices.DayAheadEnergy or LedgerServices.Reserves or LedgerServices.UtilityEvent)
             || duration is < 300 or > 86400 || duration % 300 != 0 || !float.IsFinite(settings.LimitKw)
             || settings.LimitKw <= 0 || settings.MaximumCalls <= 0 || !float.IsFinite(settings.Margin)
-            || (product != LiveProducts.DayAheadEnergy && settings.Price < 0)
+            || (product != LedgerServices.DayAheadEnergy && settings.Price < 0)
             || settings.Margin is < 0 or >= 1 || !double.IsFinite(settings.UtilityPeakKw) || settings.UtilityPeakKw <= 0)
         {
             throw new InvalidOperationException("Invalid live market configuration.");
@@ -43,14 +43,9 @@ internal sealed record LiveMarketSettings(string Product, uint DurationSeconds, 
     }
 }
 
-internal sealed record MarketCircuitCandidate(uint CircuitId, float AvailableKw, float RatedKw,
-    double? MeteredLoadKw, IReadOnlyList<uint> DeviceIds);
-internal sealed record MarketCandidateFeed(string Profile, long SimTimeSeconds, IReadOnlyList<MarketCircuitCandidate> Circuits);
 internal sealed record MarketForecastPoint(long SimTimeSeconds, float? P90Kw, long? IssuedAtSeconds);
 internal sealed record MarketForecastSeries(uint CircuitId, IReadOnlyList<MarketForecastPoint> Points);
 internal sealed record MarketForecastFeed(long SimTimeSeconds, IReadOnlyList<MarketForecastSeries> Series);
-internal sealed record MarketCallTerms(string Product, ulong BidId, float ForecastKw,
-    decimal ClearingPriceUsd, decimal RealTimePriceUsdPerMwh = 0);
 internal sealed record ScheduledMarketCall(uint CircuitId, long TriggerSimTimeSeconds, float TargetKw,
     uint DurationSeconds, MarketCallTerms Market);
 
@@ -66,18 +61,18 @@ internal static class LiveBidPlanner
             return null;
         }
 
-        if (settings.Product == LiveProducts.UtilityEvent)
+        if (settings.Product == LedgerServices.UtilityEvent)
         {
             return candidate.MeteredLoadKw >= settings.UtilityPeakKw
                 ? new(candidate.CircuitId, start, feasible * (1 - settings.Margin), settings.DurationSeconds,
-                    new(LiveProducts.UtilityEvent, bidId, p90, settings.Price)) : null;
+                    new(LedgerServices.UtilityEvent, bidId, p90, settings.Price)) : null;
         }
 
         Bid? bid = settings.Product switch
         {
-            LiveProducts.Capacity => CapacityBidder.Bid(bidId, start, settings.DurationSeconds, feasible, settings.Margin, false),
-            LiveProducts.Reserves => ReservesBidder.Bid(bidId, start, feasible, 0, settings.Margin, false),
-            LiveProducts.DayAheadEnergy => EnergyBidder.Plan(bidId, [new HourPrice(start, settings.Price)],
+            LedgerServices.Capacity => CapacityBidder.Bid(bidId, start, settings.DurationSeconds, feasible, settings.Margin, false),
+            LedgerServices.Reserves => ReservesBidder.Bid(bidId, start, feasible, 0, settings.Margin, false),
+            LedgerServices.DayAheadEnergy => EnergyBidder.Plan(bidId, [new HourPrice(start, settings.Price)],
                 feasible * (1 - settings.Margin), 0, feasible, 0, false).DischargeBids is { Count: > 0 } bids ? bids[0] : null,
             _ => null,
         };
@@ -156,16 +151,16 @@ internal sealed partial class LiveMarketPlanner(IHttpClientFactory clients, Live
         }
 
         MarketCandidateFeed? candidates = await client.GetFromJsonAsync<MarketCandidateFeed>(
-            $"/market/candidates?duration={settings.DurationSeconds}&energyOnly={settings.Product == LiveProducts.DayAheadEnergy}", ct).ConfigureAwait(false);
-        if (candidates is null || (settings.Product == LiveProducts.UtilityEvent ? candidates.Profile != "SpokaneToday"
+            $"/market/candidates?duration={settings.DurationSeconds}&energyOnly={settings.Product == LedgerServices.DayAheadEnergy}", ct).ConfigureAwait(false);
+        if (candidates is null || (settings.Product == LedgerServices.UtilityEvent ? candidates.Profile != "SpokaneToday"
             : candidates.Profile != "RtoBaaja2108"))
         {
             return;
         }
 
         _lastForecastTime = forecast.SimTimeSeconds;
-        int alignment = LiveProducts.IsHourly(settings.Product) ? 3600 : 300;
-        int leadSeconds = settings.Product == LiveProducts.UtilityEvent ? 60 : 300;
+        int alignment = LedgerServices.IsHourly(settings.Product) ? 3600 : 300;
+        int leadSeconds = settings.Product == LedgerServices.UtilityEvent ? 60 : 300;
         long start = ((Math.Max(600, candidates.SimTimeSeconds + leadSeconds) + alignment - 1) / alignment) * alignment;
         foreach (MarketCircuitCandidate candidate in candidates.Circuits.OrderByDescending(circuit => circuit.AvailableKw)
             .ThenBy(circuit => circuit.CircuitId))

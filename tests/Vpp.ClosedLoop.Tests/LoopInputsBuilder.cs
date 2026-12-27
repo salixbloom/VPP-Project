@@ -1,5 +1,4 @@
 using Vpp.Bidding;
-using Vpp.ClosedLoop;
 using Vpp.Forecast;
 using Vpp.Market;
 using Vpp.Rules;

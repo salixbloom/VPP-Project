@@ -92,15 +92,17 @@ public sealed class MqttRoundTripTests
         City city = new TestCityBuilder().WithTransformer(0, 1).WithDevice(Sim.Core.Cities.DeviceKind.SolarPv, [0]).Build();
         SimState state = new(city) { IrradianceWPerM2 = 900f };
         GridMonitor grid = new(new GridRatings([10f], [1f], [100f]));
-        RatedGridRun run = new(new ReferenceEngine(state, gridObserver: grid), grid);
+        DeviceCommunications link = new(state);
+        CityRun run = new(new ReferenceEngine(state, communications: link, gridObserver: grid), link,
+            new PublishLag(TimeProvider.System), grid);
 
         async Task Send(MqttApplicationMessage message, CancellationToken ct) =>
-            await RatedGridRun.PublishAsync(publisher, message, ct);
+            await BrokerConnection.PublishAsync(publisher, message, ct);
 
-        await run.StepAndPublishAsync(Send, token);
-        await run.StepAndPublishAsync(Send, token);
+        await run.StepAndPublishAsync(Send, null, null, token);
+        await run.StepAndPublishAsync(Send, null, null, token);
         state.IrradianceWPerM2 = 0;
-        await run.StepAndPublishAsync(Send, token);
+        await run.StepAndPublishAsync(Send, null, null, token);
 
         GridConstraint entered = await received.Reader.ReadAsync(token).AsTask().WaitAsync(TimeSpan.FromSeconds(30), token);
         GridConstraint cleared = await received.Reader.ReadAsync(token).AsTask().WaitAsync(TimeSpan.FromSeconds(30), token);
@@ -150,7 +152,7 @@ public sealed class MqttRoundTripTests
         PublishLag lag = new(clock);
         CityRun run = new(new ReferenceEngine(state, communications: link), link, lag);
         async Task Send(MqttApplicationMessage message, CancellationToken ct) =>
-            await RatedGridRun.PublishAsync(publisher, message, ct);
+            await BrokerConnection.PublishAsync(publisher, message, ct);
 
         for (int i = 1; i < 300; i++)
         {
@@ -287,7 +289,7 @@ public sealed class MqttRoundTripTests
                 await release.Task.WaitAsync(cancellationToken);
             }
 
-            await RatedGridRun.PublishAsync(publisher, message, cancellationToken);
+            await BrokerConnection.PublishAsync(publisher, message, cancellationToken);
         }
 
         Task burst = run.StepAndPublishAsync(Send, null, null, ct);
@@ -352,7 +354,7 @@ public sealed class MqttRoundTripTests
                 .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)
                 .WithRetainFlag(retain)
                 .Build();
-            await RatedGridRun.PublishAsync(source, publication, ct);
+            await BrokerConnection.PublishAsync(source, publication, ct);
         }
 
         try

@@ -538,8 +538,7 @@
         "dependencies": {
           "Contracts": "[1.0.0, )",
           "Npgsql": "[11.0.0, )",
-          "ServiceDefaults": "[1.0.0, )",
-          "Vpp.Settlement": "[1.0.0, )"
+          "ServiceDefaults": "[1.0.0, )"
         }
       },
       "servicedefaults": {
@@ -558,23 +557,12 @@
       "tests.shared": {
         "type": "Project",
         "dependencies": {
-          "Contracts": "[1.0.0, )",
           "CsCheck": "[5.0.2, )",
           "Microsoft.Extensions.TimeProvider.Testing": "[11.1.0, )",
           "Shouldly": "[4.3.0, )",
           "Sim.Core": "[1.0.0, )",
           "Testcontainers": "[4.17.0, )",
           "xunit.v3.extensibility.core": "[4.0.4, )"
-        }
-      },
-      "vpp.market": {
-        "type": "Project"
-      },
-      "vpp.settlement": {
-        "type": "Project",
-        "dependencies": {
-          "Contracts": "[1.0.0, )",
-          "Vpp.Market": "[1.0.0, )"
         }
       },
       "Google.Protobuf": {

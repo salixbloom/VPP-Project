@@ -34,7 +34,7 @@ public sealed class LiveForecastTests
 
         registry.Load(roster);
         PoolingEngine pooling = new(registry, fleet, new CircuitConstraintTracker());
-        LiveForecast forecast = new(registry, fleet, new EventHistory(), pooling, RulesProfile.RtoBaaja2108);
+        LiveForecast forecast = Forecast(registry, fleet, new ClockTracker(), RulesProfile.RtoBaaja2108);
         foreach (DeviceInfo device in roster.Devices)
         {
             fleet.Record(new DeviceReading { DeviceId = device.DeviceId, SimTimeSeconds = 60 });
@@ -62,12 +62,45 @@ public sealed class LiveForecastTests
     }
 
     [Fact]
+    public void Without_market_access_capacity_comes_from_the_utility_candidates()
+    {
+        DeviceRegistry registry = new();
+        registry.Load(new Registry
+        {
+            RunId = 1,
+            Homes = { new HomeInfo { HomeId = 1, CircuitId = 1 } },
+            Devices =
+            {
+                new DeviceInfo
+                {
+                    DeviceId = 1,
+                    HomeId = 1,
+                    Kind = DeviceKind.Battery,
+                    CapacityKwh = 13.5,
+                    ReserveFloorFraction = 0.2f,
+                    MaxDischargeKw = 5,
+                    Enrolled = true,
+                },
+            },
+        });
+        FleetState fleet = new(registry);
+        ClockTracker clock = new();
+        LiveForecast forecast = Forecast(registry, fleet, clock, RulesProfile.SpokaneToday);
+        clock.Advanced += forecast.OnClockAdvanced;
+        fleet.Record(new DeviceReading { DeviceId = 1, SimTimeSeconds = 60, StateOfChargeFraction = 0.8f });
+
+        // No pool is ever eligible under this profile, so only the candidates can supply the 5 kW.
+        clock.Advance(60);
+
+        forecast.Snapshot().Series.Single(series => series.CircuitId == 1).Points.Single().ActualKw.ShouldBe(5);
+    }
+
+    [Fact]
     public void Issued_forecast_is_preserved_when_the_actual_observation_arrives()
     {
         DeviceRegistry registry = new();
         FleetState fleet = new(registry);
-        LiveForecast forecast = new(registry, fleet, new EventHistory(),
-            new PoolingEngine(registry, fleet, new CircuitConstraintTracker()), RulesProfile.RtoBaaja2108);
+        LiveForecast forecast = Forecast(registry, fleet, new ClockTracker(), RulesProfile.RtoBaaja2108);
 
         for (int i = 1; i <= 8; i++)
         {
@@ -80,5 +113,14 @@ public sealed class LiveForecastTests
         firstMatched.P90Kw.ShouldBe(12);
         firstMatched.ActualKw.ShouldBe(80);
         firstMatched.SampleCount.ShouldBe(3);
+    }
+
+    private static LiveForecast Forecast(DeviceRegistry registry, FleetState fleet, ClockTracker clock, RulesProfile profile)
+    {
+        EventHistory history = new();
+        CircuitConstraintTracker constraints = new();
+        PoolingEngine pooling = new(registry, fleet, constraints);
+        return new(registry, fleet, history, pooling, profile,
+            new MarketCandidates(registry, fleet, history, pooling, constraints, new HomeMapState(), clock, profile));
     }
 }

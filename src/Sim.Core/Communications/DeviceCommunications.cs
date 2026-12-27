@@ -189,7 +189,7 @@ public sealed partial class DeviceCommunications
     public bool TryReadAcknowledgement(out DeviceAcknowledgement acknowledgement) =>
         _deliveredAcks.TryDequeue(out acknowledgement);
 
-    internal void BeforeStep(long now, object?[][] deviceSpecs)
+    internal void BeforeStep(long now, BatterySpec[][] batterySpecs)
     {
         while (_commands.TryPeek(out CommandFrame frame, out (long Due, ulong Id) time) && time.Due <= now)
         {
@@ -209,7 +209,7 @@ public sealed partial class DeviceCommunications
                 }
             }
 
-            Decide(frame, now, deviceSpecs);
+            Decide(frame, now, batterySpecs);
         }
 
         DeliverAcks(now);
@@ -234,7 +234,7 @@ public sealed partial class DeviceCommunications
     internal void RecordBatteryPower(int table, int row, float actualKw) =>
         _batteries[table][row].RecordPower(actualKw);
 
-    private void Decide(CommandFrame frame, long now, object?[][] deviceSpecs)
+    private void Decide(CommandFrame frame, long now, BatterySpec[][] batterySpecs)
     {
         DeviceCommand command = frame.Command;
         DeviceLink link = frame.Link;
@@ -252,7 +252,7 @@ public sealed partial class DeviceCommunications
         }
         else
         {
-            result = AcceptBatteryCommand(command, link, (BatterySpec)deviceSpecs[link.Table][link.Row]!, end, now,
+            result = AcceptBatteryCommand(command, link, batterySpecs[link.Table][link.Row], end, now,
                 out acceptedKw);
         }
 

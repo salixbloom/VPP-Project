@@ -197,26 +197,4 @@ internal sealed record ScenarioDefinition(
         digest.FlushFinalBlock();
         return hash.Hash!;
     }
-
-    private sealed class WeatherTimeline(IWeatherSource baseline, WeatherOverride[] config) : IWeatherSource
-    {
-        private readonly WeatherExtreme[] _events = config.Select(item =>
-            new WeatherExtreme(baseline, item.Kind, item.AtSeconds)).ToArray();
-
-        public WeatherSample Sample(long simTimeSeconds)
-        {
-            WeatherSample weather = baseline.Sample(simTimeSeconds);
-            foreach (WeatherExtreme item in _events)
-            {
-                if (item.StartSeconds > simTimeSeconds)
-                {
-                    break;
-                }
-
-                weather = item.Apply(weather, simTimeSeconds);
-            }
-
-            return weather;
-        }
-    }
 }

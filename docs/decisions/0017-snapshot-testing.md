@@ -42,3 +42,5 @@ failed with `VerifyException` and wrote a `.received.txt`, the content was revie
 **Never hand-edit a snapshot.** Verify emits UTF-8 **with BOM** and **LF**, and compares byte for
 byte; editing one dropped the BOM and rewrote the newlines, leaving the test red with visually
 identical text. Approve by moving the generated `.received.*` file.
+
+**Update 2026-12-27:** the smoke test is gone. `WireFormatTests` now does this job.

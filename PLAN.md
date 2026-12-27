@@ -192,6 +192,8 @@ SpokaneVpp.sln
 
 ### 0.5 Sim time
 
+Built, then removed because no service ran on it (decision [0099](docs/decisions/0099-no-simulation-clock.md)).
+
 - [x] `SimTimeProvider : TimeProvider` that follows `ClockState` messages.
 - [x] Clock modes: real time, ×N, as fast as possible, paused, single step.
 

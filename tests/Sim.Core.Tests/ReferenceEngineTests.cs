@@ -31,7 +31,7 @@ namespace Sim.Core.Tests;
 // selection of unit tests, which is why one class per category is the end state.
 //
 // The end state is one class per category, which is already the convention elsewhere in this
-// project (SimTimeProviderTests and UnitsTests each split a Property class out). 1.3 adds
+// project (BatteryTests and UnitsTests each split a Property class out). 1.3 adds
 // Analytical, Property, Metamorphic and Golden tests for the thermal model and is where that
 // layout gets established for engine tests; splitting this file first would be churn for no
 // behaviour change.
@@ -550,6 +550,27 @@ public sealed class ReferenceEngineTests
         Should.Throw<ArgumentOutOfRangeException>(() => engine.Step(0));
         Should.Throw<ArgumentOutOfRangeException>(() => engine.Step(-1));
         Should.Throw<ArgumentOutOfRangeException>(() => engine.Run(0));
+    }
+
+    [Fact]
+    public void Stepping_a_region_with_many_batteries_allocates_nothing()
+    {
+        const int HomeCount = 1_500;
+        City city = new TestCityBuilder()
+            .WithTransformer(circuit: 0, HomeCount)
+            .WithDevice(DeviceKind.BaseLoad, Enumerable.Range(0, HomeCount))
+            .WithDevice(DeviceKind.Battery, Enumerable.Range(0, HomeCount))
+            .Build();
+        ReferenceEngine engine = new(new SimState(city), maxDegreeOfParallelism: 1);
+        engine.Partition.HomeRanges[0].Count.ShouldBe(HomeCount);
+
+        // The first steps initialize the models' static tables.
+        engine.Run(3);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        engine.Run(10);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        allocated.ShouldBe(0L);
     }
 
     /// <summary>

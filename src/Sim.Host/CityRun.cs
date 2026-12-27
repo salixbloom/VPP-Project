@@ -386,10 +386,20 @@ internal sealed partial class CityRun
 
         foreach (GridTransition change in _grid.Transitions)
         {
-            _outbox.Add(new Publication(Topics.Constraints(change.CircuitId), RatedGridRun.CreateConstraint(change,
+            _outbox.Add(new Publication(Topics.Constraints(change.CircuitId), CreateConstraint(change,
                 State.CircuitNetKw[(int)change.CircuitId - 1])));
         }
     }
+
+    internal static GridConstraint CreateConstraint(GridTransition change, double netKw) => new()
+    {
+        CircuitId = change.CircuitId,
+        SimTimeSeconds = change.SimTimeSeconds,
+        Constrained = change.Loading.Overloaded,
+        LoadingFraction = change.Loading.LoadingFraction,
+        OverloadMinutes = change.Loading.OverloadMinutes,
+        RelievedByDischarge = change.Loading.Overloaded && netKw > 0,
+    };
 
     internal static async Task SendAsync(
         Publication publication, Func<MqttApplicationMessage, CancellationToken, Task> send,

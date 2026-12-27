@@ -276,21 +276,12 @@
       "tests.shared": {
         "type": "Project",
         "dependencies": {
-          "Contracts": "[1.0.0, )",
           "CsCheck": "[5.0.2, )",
           "Microsoft.Extensions.TimeProvider.Testing": "[11.1.0, )",
           "Shouldly": "[4.3.0, )",
           "Sim.Core": "[1.0.0, )",
           "Testcontainers": "[4.17.0, )",
           "xunit.v3.extensibility.core": "[4.0.4, )"
-        }
-      },
-      "vpp.eligibility": {
-        "type": "Project",
-        "dependencies": {
-          "Contracts": "[1.0.0, )",
-          "Vpp.Fleet": "[1.0.0, )",
-          "Vpp.Rules": "[1.0.0, )"
         }
       },
       "vpp.fleet": {
@@ -303,7 +294,6 @@
         "type": "Project",
         "dependencies": {
           "Contracts": "[1.0.0, )",
-          "Vpp.Eligibility": "[1.0.0, )",
           "Vpp.Fleet": "[1.0.0, )",
           "Vpp.Rules": "[1.0.0, )"
         }

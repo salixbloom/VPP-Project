@@ -1,6 +1,5 @@
 using Contracts.V1;
 using Shouldly;
-using Vpp.ClosedLoop;
 using Vpp.Settlement;
 using Xunit;
 

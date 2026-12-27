@@ -24,7 +24,7 @@ namespace Integration.Tests;
 /// sim-time numbers the next delivered batch carries - never by waiting and asserting silence.
 /// <c>AGENTS.md</c> bars wall-clock time as a test's proof mechanism; this is the one Integration
 /// test in the solution whose subject genuinely paces itself by a real <c>Task.Delay</c> with no
-/// injectable clock (<c>PublishStubAsync</c> was built that way for Phase 0.6's live end-to-end
+/// injectable clock (<c>StubTelemetry.PublishAsync</c> was built that way for Phase 0.6's live end-to-end
 /// demo, before any control surface existed to pause it), so letting a short, real interval pass
 /// while paused/outaged is unavoidable staging - but nothing is asserted about that wait itself.
 /// Pausing means the next batch picks up exactly one interval after where it left off (nothing
@@ -94,7 +94,7 @@ public sealed class SimControlIntegrationTests : IClassFixture<MosquittoContaine
 
             // Pause immediately after observing the second batch - well inside the interval before
             // a third could ever be computed, so there is no race to win: the publisher cannot have
-            // started computing batch 3 yet (PublishStubAsync.Pause 0208's loop rechecks Paused only
+            // started computing batch 3 yet (StubTelemetry's loop rechecks Paused only
             // after this interval's own delay finishes).
             control.Pause();
 

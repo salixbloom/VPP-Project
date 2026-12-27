@@ -357,7 +357,6 @@
       "tests.shared": {
         "type": "Project",
         "dependencies": {
-          "Contracts": "[1.0.0, )",
           "CsCheck": "[5.0.2, )",
           "Microsoft.Extensions.TimeProvider.Testing": "[11.1.0, )",
           "Shouldly": "[4.3.0, )",
@@ -371,14 +370,6 @@
         "dependencies": {
           "Contracts": "[1.0.0, )",
           "Vpp.Fleet": "[1.0.0, )"
-        }
-      },
-      "vpp.eligibility": {
-        "type": "Project",
-        "dependencies": {
-          "Contracts": "[1.0.0, )",
-          "Vpp.Fleet": "[1.0.0, )",
-          "Vpp.Rules": "[1.0.0, )"
         }
       },
       "vpp.fleet": {
@@ -398,7 +389,6 @@
           "Npgsql": "[11.0.0, )",
           "ServiceDefaults": "[1.0.0, )",
           "Vpp.Dispatch": "[1.0.0, )",
-          "Vpp.Eligibility": "[1.0.0, )",
           "Vpp.Fleet": "[1.0.0, )",
           "Vpp.Forecast": "[1.0.0, )",
           "Vpp.Pooling": "[1.0.0, )",
@@ -413,7 +403,6 @@
         "type": "Project",
         "dependencies": {
           "Contracts": "[1.0.0, )",
-          "Vpp.Eligibility": "[1.0.0, )",
           "Vpp.Fleet": "[1.0.0, )",
           "Vpp.Rules": "[1.0.0, )"
         }

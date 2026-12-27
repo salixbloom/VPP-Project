@@ -125,15 +125,19 @@ public sealed class GridReliefServiceTests(MosquittoContainer broker)
         registry.Load(roster);
         FleetState fleet = new(registry);
         CircuitConstraintTracker constraints = new();
+        EventHistory history = new();
+        PoolingEngine pooling = new(registry, fleet, constraints);
+        ClockTracker clock = new();
+        RulesProfile profile = RulesProfile.RtoBaaja2108;
         // Day disposes both services.
 #pragma warning disable CA2000
         DispatchPublisherService dispatch = new(NullLogger<DispatchPublisherService>.Instance, config,
-            new Dispatcher(registry, fleet, new EventHistory(), constraints));
+            new Dispatcher(registry, fleet, history, constraints));
         ClosedLoopDriver driver = new(NullLogger<ClosedLoopDriver>.Instance, new DispatchSchedule([]), dispatch,
-            new PoolingEngine(registry, fleet, constraints), RulesProfile.RtoBaaja2108);
+            pooling, profile, new MarketCandidates(registry, fleet, history, pooling, constraints, new HomeMapState(), clock, profile));
         GridReliefService relief = new(NullLogger<GridReliefService>.Instance,
             new GridNotice { Reason = "test", GridKwPerHome = 3, ExpectedKwPerHome = expected },
-            registry, fleet, dispatch, driver, new BatteryCallMeter(), new ClockTracker());
+            registry, fleet, dispatch, driver, new BatteryCallMeter(), clock);
 #pragma warning restore CA2000
 
         ConcurrentQueue<DispatchCommand> received = new();

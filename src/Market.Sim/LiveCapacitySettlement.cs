@@ -37,10 +37,6 @@ internal sealed record CapacitySettlementSettings(bool Enabled, decimal PriceUsd
     }
 }
 
-internal sealed record EventDeviceDelivery(uint DeviceId, uint HomeId, float CommittedKw, decimal MeasuredKwh, bool NetMetered = false);
-internal sealed record CompletedCapacityEvent(uint CircuitId, long TriggerSimTimeSeconds, uint DurationSeconds,
-    IReadOnlyList<EventDeviceDelivery> Devices, MarketCallTerms? Market = null, float TargetKw = 0);
-internal sealed record CapacityEventFeed(string Profile, IReadOnlyList<CompletedCapacityEvent> Events);
 internal sealed record CapacitySettlementStatus(bool Enabled, decimal PriceUsdPerMwDay,
     decimal ShortfallUsdPerKw, decimal CustomerSharePercent, int SettledEvents, string? Product = null,
     int AccessFees = 0, decimal EmergencyShortfallUsdPerKwh = 0);
@@ -48,10 +44,10 @@ internal sealed record CapacitySettlementStatus(bool Enabled, decimal PriceUsdPe
 /// <summary>Turns a scheduled capacity commitment and actual metered delivery into ledger entries.</summary>
 internal static class CapacityEventSettlement
 {
-    internal static IReadOnlyList<LedgerEntry> Calculate(CompletedCapacityEvent completed, CapacitySettlementSettings settings)
+    internal static IReadOnlyList<LedgerEntry> Calculate(SettlementEvent completed, CapacitySettlementSettings settings)
     {
-        string product = completed.Market?.Product ?? LiveProducts.Capacity;
-        if (product == LiveProducts.Access)
+        string product = completed.Market?.Product ?? LedgerServices.Capacity;
+        if (product == LedgerServices.Access)
         {
             // The market pays for standby all day. The owner gets a fixed fee out of it and the VPP keeps the rest.
             decimal fee = completed.Market!.ClearingPriceUsd;
@@ -59,12 +55,12 @@ internal static class CapacityEventSettlement
                 completed.DurationSeconds, fee, ((decimal)device.CommittedKw / 1000m * settings.PriceUsdPerMwDay) - fee))];
         }
 
-        if (product == LiveProducts.Emergency)
+        if (product == LedgerServices.Emergency)
         {
             return SettleEmergency(completed, settings);
         }
 
-        if (product == LiveProducts.UtilityEvent)
+        if (product == LedgerServices.UtilityEvent)
         {
             return [.. completed.Devices.Select(device => SettleUtilityEvent(completed, device))];
         }
@@ -115,20 +111,20 @@ internal static class CapacityEventSettlement
         return entries;
     }
 
-    private static LedgerEntry SettleUtilityEvent(CompletedCapacityEvent completed, EventDeviceDelivery device)
+    private static LedgerEntry SettleUtilityEvent(SettlementEvent completed, EventDeviceDelivery device)
     {
         UtilityEventPayment payment = SpokaneTodayProgram.Pay(
             new PeakEvent(completed.TriggerSimTimeSeconds, completed.TriggerSimTimeSeconds + completed.DurationSeconds),
             Math.Max(0, device.MeasuredKwh), completed.Market!.ClearingPriceUsd);
-        return new(device.DeviceId, LiveProducts.UtilityEvent, completed.TriggerSimTimeSeconds,
+        return new(device.DeviceId, LedgerServices.UtilityEvent, completed.TriggerSimTimeSeconds,
             completed.DurationSeconds, payment.PaymentUsd, 0);
     }
 
     /// <summary>Owners are paid for what their batteries delivered. Only the VPP answers for what is missing.</summary>
-    private static List<LedgerEntry> SettleEmergency(CompletedCapacityEvent completed, CapacitySettlementSettings settings)
+    private static List<LedgerEntry> SettleEmergency(SettlementEvent completed, CapacitySettlementSettings settings)
     {
         List<LedgerEntry> entries = [.. completed.Devices.Where(device => device.MeasuredKwh > 0)
-            .Select(device => new LedgerEntry(device.DeviceId, LiveProducts.Emergency, completed.TriggerSimTimeSeconds,
+            .Select(device => new LedgerEntry(device.DeviceId, LedgerServices.Emergency, completed.TriggerSimTimeSeconds,
                 completed.DurationSeconds, device.MeasuredKwh * completed.Market!.ClearingPriceUsd, 0))];
         decimal missingKwh = ((decimal)completed.TargetKw * completed.DurationSeconds / 3600m)
             - completed.Devices.Sum(device => Math.Max(0, device.MeasuredKwh));
@@ -187,16 +183,16 @@ internal sealed partial class LiveCapacitySettlement(
     private async Task SettleAsync(CancellationToken ct)
     {
         using HttpClient client = clients.CreateClient(HttpClientNames.Ingest);
-        CapacityEventFeed? feed = await client.GetFromJsonAsync<CapacityEventFeed>("/settlement-events", ct)
+        SettlementEventFeed? feed = await client.GetFromJsonAsync<SettlementEventFeed>("/settlement-events", ct)
             .ConfigureAwait(false);
         if (feed is null)
         {
             return;
         }
 
-        foreach (CompletedCapacityEvent completed in feed.Events)
+        foreach (SettlementEvent completed in feed.Events)
         {
-            if (feed.Profile == "SpokaneToday" && completed.Market?.Product != LiveProducts.UtilityEvent)
+            if (feed.Profile == "SpokaneToday" && completed.Market?.Product != LedgerServices.UtilityEvent)
             {
                 continue;
             }
@@ -212,7 +208,7 @@ internal sealed partial class LiveCapacitySettlement(
                 .ConfigureAwait(false);
 
             _processed.Add(key);
-            _accessFees = _processed.Count(item => item.Product == LiveProducts.Access);
+            _accessFees = _processed.Count(item => item.Product == LedgerServices.Access);
             _settledEvents = _processed.Count;
             LogSettled(completed.CircuitId, completed.TriggerSimTimeSeconds, completed.Devices.Count);
         }

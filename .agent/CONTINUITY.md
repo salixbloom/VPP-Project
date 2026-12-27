@@ -3,7 +3,14 @@
 Canonical briefing for this workspace. Read before acting. See `AGENTS.md` for the rules governing
 this file (provenance tags, anti-bloat, supersede-don't-rewrite).
 
-**Latest handoff — 2026-12-27T19:55Z [TOOL]:** Behavior-preserving cleanup of the whole codebase is on `feature/refactor-clarity` in `C:\Code\VPP-Project`, uncommitted. Commit, PR and merge not yet approved.
+**Latest handoff — 2026-12-27T20:49Z [TOOL]:** The refactor is committed (64a14f0, `feature/refactor-clarity`). The architecture cleanup on top of it is on `feature/architecture-cleanup` in `C:\Code\VPP-Project`, uncommitted. Nothing is pushed; commit, PR and merge of the cleanup not yet approved.
+- [USER] 2026-12-27T20:49Z Build all the architecture recommendations, keep the event engine's logic for skipping homes, remove the simulation clock if it has no use.
+- [DECISIONS] 2026-12-27T20:49Z [CODE] 0099: simulation clock removed. 0100: closed-loop orchestrator is now a test harness, eligibility is a folder of `Vpp.Pooling`, `Vpp.Settlement` owns product names and feed records, one exact dependency table in `DependencyRuleTests`. 0098 is taken by `feature/fix-nightly`.
+- [CODE] 2026-12-27T20:49Z Also: `RatedGridRun` gone (`CityRun` does it), `TelemetryPublisher` split into `BrokerConnection` and `StubTelemetry`, typed `DeviceModels`, `VehicleCharging`, `GridRollUp`, `MarketCandidates` required, ingest grouped into Mqtt/Calls/Views/Http. The `SimTimer` bug below is moot. `map.js` shaders wait for `feature/faster-ground`.
+- [DISCOVERIES] 2026-12-27T20:49Z [TOOL] Regions over 1,024 homes allocated about 6 KB per step; fixed, with a test that fails on the old code. The dependency table showed `Market.Sim` using `Vpp.Market` undeclared.
+- [OUTCOMES] 2026-12-27T20:49Z [TOOL] Simulator output byte-identical on both engines; Release build 0 warnings; format clean; Docker-free tests by project 1155 passed/1 deliberate skip; Integration 57/57, EndToEnd 9/9 (both include Docker-free cases); browser and load 10/10; coverage, allocation and throughput gates pass; speed level with `develop`. Validation tests built, not run (no Spokane source data).
+
+**Earlier handoff — 2026-12-27T19:55Z [TOOL]:** Behavior-preserving cleanup of the whole codebase is on `feature/refactor-clarity` in `C:\Code\VPP-Project`, uncommitted. Commit, PR and merge not yet approved.
 - [USER] 2026-12-27T19:55Z Asked for a refactor for clarity and less repetition, with behavior, edge cases and public interfaces unchanged.
 - [CODE] 2026-12-27T19:55Z Shared now: MQTT subscriber lifecycle (`MqttConnection.RunSubscriptionAsync`), region dispatch in both engines, market product names, XLSX reading (`data/xlsx.py`), `host-path.sh`, broker and scenario test helpers. `map.js` was left alone: `feature/faster-ground` has uncommitted edits to it.
 - [DISCOVERIES] 2026-12-27T19:55Z [TOOL] Old and new simulator match byte for byte on both engines (180 homes, full day, 521,044 messages, checkpoints and a restore).
